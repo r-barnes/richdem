@@ -41,7 +41,7 @@ def run(monkeypatch, tool, *args):
         (
             cli.flow_accumulation,
             ["-m", "Holmgren", "-e", 4],
-            lambda d: rd.flow_accumulation(d, "Holmgren", -9999, exponent=4),
+            lambda d: rd.flow_accumulation(rd.flow_proportions_holmgren(d, 4, -9999)),
         ),
         (
             cli.terrain_attribute,
@@ -66,6 +66,15 @@ def test_tools(monkeypatch, tmp_path, dem, tool, args, expected):
     assert history[0] == "step one"
     assert len(history) == 2
     assert str(out) in history[1]
+
+
+@pytest.mark.parametrize(
+    "args", (["Holmgren"], ["D8", "-e", 4], ["Quinn", "-s", 1], ["Rho8", "-e", 4], ["Unknown"])
+)
+def test_flow_metric_options(monkeypatch, tmp_path, dem, args):
+    with pytest.raises(SystemExit) as error:
+        run(monkeypatch, cli.flow_accumulation, dem[0], tmp_path / "out.tif", "-m", *args)
+    assert error.value.code == 2
 
 
 def test_history_grows(monkeypatch, tmp_path, dem, capsys):

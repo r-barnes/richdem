@@ -24,6 +24,18 @@ except ImportError:
 
 HISTORY_TAG = "PROCESSING_HISTORY"
 
+#: Function for each flow metric and the option, if any, which it uses
+FLOW_METRICS = {
+    "D8": (rd.flow_proportions_d8, None),
+    "D4": (rd.flow_proportions_d4, None),
+    "Rho8": (rd.flow_proportions_rho8, "seed"),
+    "Rho4": (rd.flow_proportions_rho4, "seed"),
+    "Dinf": (rd.flow_proportions_dinf, None),
+    "Quinn": (rd.flow_proportions_quinn, None),
+    "Holmgren": (rd.flow_proportions_holmgren, "exponent"),
+    "Freeman": (rd.flow_proportions_freeman, "exponent"),
+}
+
 
 @dataclass
 class Raster:
@@ -138,20 +150,26 @@ def flow_accumulation() -> None:
     parser = _parser("Calculate the number of cells whose flow passes through each cell")
     _add_files(parser)
     parser.add_argument(
-        "-m", "--method", required=True, choices=rd.FLOW_METHODS, help="How to apportion flow"
+        "-m", "--method", required=True, choices=FLOW_METRICS, help="How to apportion flow"
     )
     parser.add_argument(
         "-e", "--exponent", type=float, help="Required by the Holmgren and Freeman methods"
     )
     parser.add_argument(
-        "-s", "--seed", type=int, default=0, help="Used by the Rho8 and Rho4 methods"
+        "-s", "--seed", type=int, help="Optional. Used by the Rho8 and Rho4 methods"
     )
     args = parser.parse_args()
 
+    metric, option = FLOW_METRICS[args.method]
+    options = {k: getattr(args, k) for k in ("exponent", "seed") if getattr(args, k) is not None}
+    for name in options:
+        if name != option:
+            parser.error(f"{args.method} doesn't use --{name}")
+    if option == "exponent" and not options:
+        parser.error(f"{args.method} requires --exponent")
+
     dem = read_raster(args.dem)
-    out = rd.flow_accumulation(
-        dem.cells, args.method, nodata=dem.nodata, exponent=args.exponent, seed=args.seed
-    )
+    out = rd.flow_accumulation(metric(dem.cells, nodata=dem.nodata, **options))
     write_raster(args.outname, out, np.nan, like=dem)
 
 

@@ -33,7 +33,6 @@ __all__ = [
     "Depression",
     "DepressionHierarchy",
     "Depressions",
-    "FLOW_METHODS",
     "NO_VALUE",
     "OCEAN",
     "TERRAIN_ATTRIBUTES",
@@ -44,8 +43,14 @@ __all__ = [
     "fill_spill_merge",
     "flow_accumulation",
     "flow_accumulation_from_d8",
-    "flow_accumulation_from_proportions",
-    "flow_proportions",
+    "flow_proportions_d4",
+    "flow_proportions_d8",
+    "flow_proportions_dinf",
+    "flow_proportions_freeman",
+    "flow_proportions_holmgren",
+    "flow_proportions_quinn",
+    "flow_proportions_rho4",
+    "flow_proportions_rho8",
     "has_depressions",
     "ocean_from_edge",
     "perlin_terrain",
@@ -53,9 +58,6 @@ __all__ = [
     "show",
     "terrain_attribute",
 ]
-
-#: Methods accepted by :py:func:`flow_proportions` and :py:func:`flow_accumulation`
-FLOW_METHODS: Tuple[str, ...] = tuple(_richdem.FlowMetric.__members__)
 
 #: Attributes accepted by :py:func:`terrain_attribute`
 TERRAIN_ATTRIBUTES: Tuple[str, ...] = tuple(_richdem.TerrainAttribute.__members__)
@@ -201,79 +203,176 @@ def resolve_flats(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarra
     return _richdem.resolve_flats(dem, _nodata(nodata, dem.dtype))
 
 
-def flow_proportions(
-    dem: np.ndarray,
-    method: str,
-    nodata: Optional[Number] = None,
-    exponent: Optional[float] = None,
-    seed: int = 0,
-) -> np.ndarray:
-    """Determine the proportion of each cell's flow each of its neighbours receives.
+def flow_proportions_d8(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Send all of each cell's flow to the steepest of its 8 neighbours.
 
-    Cells on the edge of the grid don't direct flow anywhere. Cells are assumed
-    to be square.
+    From O'Callaghan and Mark (1984).
+
+    All of the ``flow_proportions`` functions accept a DEM and return an array of
+    the same form. Cells on the edge of the grid don't direct flow anywhere. Cells
+    are assumed to be square.
 
     Args:
         dem: Elevations. Remove depressions and flats first, or flow will stop at
             them.
-        method: One of :py:data:`FLOW_METHODS`
         nodata: Value of cells which aren't part of the terrain
-        exponent: Required by the ``Holmgren`` and ``Freeman`` methods
-        seed: Used by the ``Rho8`` and ``Rho4`` methods, which are random. The
-            same seed always gives the same result.
 
     Returns:
         A ``float32`` array with the shape ``(height, width, 9)``. Element 0 of
         each cell is 0 if the cell produces flow, -1 if it doesn't, and -2 if it
         is NoData. Elements 1-8 are the proportions of the cell's flow which go to
         the corresponding neighbours. Those which aren't positive receive no flow.
+        Pass this to :py:func:`flow_accumulation`.
     """
     dem = _grid(dem, "DEM")
-    metric = _choice(_richdem.FlowMetric, method, "flow method")
-    return _richdem.flow_proportions(dem, metric, _nodata(nodata, dem.dtype), exponent, seed)
+    return _richdem.flow_proportions_d8(dem, _nodata(nodata, dem.dtype))
+
+
+def flow_proportions_d4(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Send all of each cell's flow to the steepest of its 4 neighbours.
+
+    From O'Callaghan and Mark (1984).
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_d4(dem, _nodata(nodata, dem.dtype))
+
+
+def flow_proportions_rho8(
+    dem: np.ndarray, nodata: Optional[Number] = None, seed: int = 0
+) -> np.ndarray:
+    """Send all of each cell's flow to one of its 8 neighbours, chosen with some randomness.
+
+    From Fairfield and Leymarie (1991).
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+        seed: The same seed always gives the same result
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_rho8(dem, _nodata(nodata, dem.dtype), seed)
+
+
+def flow_proportions_rho4(
+    dem: np.ndarray, nodata: Optional[Number] = None, seed: int = 0
+) -> np.ndarray:
+    """Send all of each cell's flow to one of its 4 neighbours, chosen with some randomness.
+
+    From Fairfield and Leymarie (1991).
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+        seed: The same seed always gives the same result
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_rho4(dem, _nodata(nodata, dem.dtype), seed)
+
+
+def flow_proportions_dinf(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Divide each cell's flow between the two neighbours nearest its downhill direction.
+
+    D-infinity, from Tarboton (1997).
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_dinf(dem, _nodata(nodata, dem.dtype))
+
+
+def flow_proportions_quinn(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Divide each cell's flow among all lower neighbours by slope and contour length.
+
+    From Quinn et al. (1991).
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_quinn(dem, _nodata(nodata, dem.dtype))
+
+
+def flow_proportions_holmgren(
+    dem: np.ndarray, exponent: float, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Divide each cell's flow among all lower neighbours by slope raised to an exponent.
+
+    From Holmgren (1994).
+
+    Args:
+        dem: Elevations
+        exponent: Greater values concentrate flow in steeper directions. Holmgren
+            recommends 4-6.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_holmgren(dem, exponent, _nodata(nodata, dem.dtype))
+
+
+def flow_proportions_freeman(
+    dem: np.ndarray, exponent: float, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Divide each cell's flow among all lower neighbours by slope raised to an exponent.
+
+    From Freeman (1991).
+
+    Args:
+        dem: Elevations
+        exponent: Greater values concentrate flow in steeper directions. Freeman
+            recommends about 1.1.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        An array like that returned by :py:func:`flow_proportions_d8`
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_proportions_freeman(dem, exponent, _nodata(nodata, dem.dtype))
 
 
 def flow_accumulation(
-    dem: np.ndarray,
-    method: str,
-    nodata: Optional[Number] = None,
-    exponent: Optional[float] = None,
-    weights: Optional[np.ndarray] = None,
-    seed: int = 0,
+    proportions: np.ndarray, weights: Optional[np.ndarray] = None
 ) -> np.ndarray:
     """Determine how much flow passes through each cell.
 
+    For instance::
+
+        rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=-9999))
+
     Args:
-        dem: Elevations. Remove depressions and flats first, or flow will stop at
-            them.
-        method: One of :py:data:`FLOW_METHODS`
-        nodata: Value of cells which aren't part of the terrain
-        exponent: Required by the ``Holmgren`` and ``Freeman`` methods
+        proportions: An array like that returned by :py:func:`flow_proportions_d8`
+            and similar functions. Cells on the edge of the grid mustn't direct
+            flow anywhere.
         weights: Flow generated by each cell. If None, each generates one unit.
-        seed: Used by the ``Rho8`` and ``Rho4`` methods, which are random. The
-            same seed always gives the same result.
 
     Returns:
         A ``float64`` array of the flow passing through each cell, including the
         flow the cell itself generates. Multiply this by the area of a cell to get
         the upstream area.
-    """
-    props = flow_proportions(dem, method, nodata=nodata, exponent=exponent, seed=seed)
-    return flow_accumulation_from_proportions(props, weights=weights)
-
-
-def flow_accumulation_from_proportions(
-    proportions: np.ndarray, weights: Optional[np.ndarray] = None
-) -> np.ndarray:
-    """Determine how much flow passes through each cell given custom proportions.
-
-    Args:
-        proportions: An array like that returned by :py:func:`flow_proportions`.
-            Cells on the edge of the grid mustn't direct flow anywhere.
-        weights: Flow generated by each cell. If None, each generates one unit.
-
-    Returns:
-        A ``float64`` array like that returned by :py:func:`flow_accumulation`
     """
     return _richdem.flow_accumulation(np.asarray(proportions), _weights(weights))
 

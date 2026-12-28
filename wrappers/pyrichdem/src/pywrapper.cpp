@@ -91,6 +91,18 @@ GridView<const double> weights_view(const MaybeWeights &weights){
 
 }
 
+///Calculates flow proportions using `metric(dem, props, no_data)`
+template<class F>
+py::object apportion(const py::array &dem, const py::object &no_data, const F &metric){
+  return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+    const auto iv = view(in);
+    py::array_t<float> props({in.shape(0), in.shape(1), py::ssize_t(9)});
+    float *const pv = props.mutable_data();
+    { py::gil_scoped_release release; metric(iv, pv, nd); }
+    return props;
+  });
+}
+
 PYBIND11_MODULE(_richdem, m) {
   m.doc() = "Internal library used by RichDEM for calculations";
 
@@ -101,16 +113,6 @@ PYBIND11_MODULE(_richdem, m) {
   py::enum_<Topology>(m, "Topology")
     .value("D8", Topology::D8)
     .value("D4", Topology::D4);
-
-  py::enum_<FlowMetric>(m, "FlowMetric")
-    .value("D8",       FlowMetric::D8)
-    .value("D4",       FlowMetric::D4)
-    .value("Rho8",     FlowMetric::Rho8)
-    .value("Rho4",     FlowMetric::Rho4)
-    .value("Dinf",     FlowMetric::Dinf)
-    .value("Quinn",    FlowMetric::Quinn)
-    .value("Holmgren", FlowMetric::Holmgren)
-    .value("Freeman",  FlowMetric::Freeman);
 
   py::enum_<TerrainAttribute>(m, "TerrainAttribute")
     .value("slope_riserun",      TerrainAttribute::SlopeRiserun)
@@ -165,15 +167,29 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
-  m.def("flow_proportions", [](const py::array &dem, FlowMetric metric, const py::object &no_data, std::optional<double> exponent, uint64_t seed){
-    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
-      using T = CellType<decltype(in)>;
-      const auto iv = view(in);
-      py::array_t<float> props({in.shape(0), in.shape(1), py::ssize_t(9)});
-      float *const pv = props.mutable_data();
-      { py::gil_scoped_release release; flow_proportions<T>(iv, pv, metric, nd, exponent, seed); }
-      return props;
-    });
+  m.def("flow_proportions_d8", [](const py::array &dem, const py::object &no_data){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_d8(iv, pv, nd); });
+  });
+  m.def("flow_proportions_d4", [](const py::array &dem, const py::object &no_data){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_d4(iv, pv, nd); });
+  });
+  m.def("flow_proportions_rho8", [](const py::array &dem, const py::object &no_data, uint64_t seed){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_rho8(iv, pv, nd, seed); });
+  });
+  m.def("flow_proportions_rho4", [](const py::array &dem, const py::object &no_data, uint64_t seed){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_rho4(iv, pv, nd, seed); });
+  });
+  m.def("flow_proportions_dinf", [](const py::array &dem, const py::object &no_data){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_dinf(iv, pv, nd); });
+  });
+  m.def("flow_proportions_quinn", [](const py::array &dem, const py::object &no_data){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_quinn(iv, pv, nd); });
+  });
+  m.def("flow_proportions_holmgren", [](const py::array &dem, double exponent, const py::object &no_data){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_holmgren(iv, pv, exponent, nd); });
+  });
+  m.def("flow_proportions_freeman", [](const py::array &dem, double exponent, const py::object &no_data){
+    return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_freeman(iv, pv, exponent, nd); });
   });
 
   m.def("flow_accumulation", [](const CArray<float> &props, const MaybeWeights &weights){

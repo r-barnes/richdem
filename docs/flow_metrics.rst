@@ -11,10 +11,11 @@ leaves it to the user to decide which is appropriate.
 
 Below, the various flow metrics included in RichDEM are discussed.
 
-A metric is chosen by passing its name to `richdem.flow_accumulation()` or
-`richdem.flow_proportions()` in Python, a member of `richdem::FlowMetric` to
-`richdem::flow_proportions()` in C++, or `--method` to `rd_flow_accumulation` on
-the command line.
+Each metric has its own function, such as `richdem.flow_proportions_d8()` in Python
+or `richdem::flow_proportions_d8()` in C++. These determine how each cell's flow is
+divided among its neighbours. Pass the result to `flow_accumulation()` to find how
+much flow passes through each cell. On the command line, choose a metric with the
+`--method` option of `rd_flow_accumulation`.
 
 Note that, in some cases, it is difficult or impossible to include a flow metric
 because the authors have included insufficient detail in their manuscript and
@@ -97,14 +98,14 @@ This is a convergent, deterministic flow method.
     dem = np.load('imgs/beauford.npz')['beauford']
 
     dem = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
-    accum_d8 = rd.flow_accumulation(dem, 'D8', nodata=-9999)
+    accum_d8 = rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=-9999))
     d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'D8')`
-C++               `richdem::FlowMetric::D8`
+Python            `richdem.flow_proportions_d8(dem)`
+C++               `richdem::flow_proportions_d8()`
 ================= ==================================================================
 
 
@@ -127,14 +128,14 @@ This is a convergent, deterministic flow method.
     :include-source:
     :context: close-figs
 
-    accum_d4 = rd.flow_accumulation(dem, 'D4', nodata=-9999)
+    accum_d4 = rd.flow_accumulation(rd.flow_proportions_d4(dem, nodata=-9999))
     d8_fig = rd.show(accum_d4, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'D4')`
-C++               `richdem::FlowMetric::D4`
+Python            `richdem.flow_proportions_d4(dem)`
+C++               `richdem::flow_proportions_d4()`
 ================= ==================================================================
 
 
@@ -162,14 +163,14 @@ This is a convergent, stochastic flow method.
     :include-source:
     :context: close-figs
 
-    accum_rho8 = rd.flow_accumulation(dem, 'Rho8', nodata=-9999)
+    accum_rho8 = rd.flow_accumulation(rd.flow_proportions_rho8(dem, nodata=-9999))
     rd.show(accum_rho8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'Rho8')`
-C++               `richdem::FlowMetric::Rho8`
+Python            `richdem.flow_proportions_rho8(dem)`
+C++               `richdem::flow_proportions_rho8()`
 ================= ==================================================================
 
 
@@ -197,14 +198,14 @@ This is a convergent, stochastic flow method.
     :include-source:
     :context: close-figs
 
-    accum_rho4 = rd.flow_accumulation(dem, 'Rho4', nodata=-9999)
+    accum_rho4 = rd.flow_accumulation(rd.flow_proportions_rho4(dem, nodata=-9999))
     rd.show(accum_rho4, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'Rho4')`
-C++               `richdem::FlowMetric::Rho4`
+Python            `richdem.flow_proportions_rho4(dem)`
+C++               `richdem::flow_proportions_rho4()`
 ================= ==================================================================
 
 
@@ -228,14 +229,14 @@ This is a divergent, deterministic flow method.
     :include-source:
     :context: close-figs
 
-    accum_quinn = rd.flow_accumulation(dem, 'Quinn', nodata=-9999)
+    accum_quinn = rd.flow_accumulation(rd.flow_proportions_quinn(dem, nodata=-9999))
     rd.show(accum_quinn, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'Quinn')`
-C++               `richdem::FlowMetric::Quinn`
+Python            `richdem.flow_proportions_quinn(dem)`
+C++               `richdem::flow_proportions_quinn()`
 ================= ==================================================================
 
 
@@ -264,14 +265,14 @@ This is a divergent, deterministic flow method.
     :include-source:
     :context: close-figs
 
-    accum_freeman = rd.flow_accumulation(dem, 'Freeman', nodata=-9999, exponent=1.1)
+    accum_freeman = rd.flow_accumulation(rd.flow_proportions_freeman(dem, exponent=1.1, nodata=-9999))
     rd.show(accum_freeman, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'Freeman', exponent=1.1)`
-C++               `richdem::FlowMetric::Freeman`
+Python            `richdem.flow_proportions_freeman(dem, exponent=1.1)`
+C++               `richdem::flow_proportions_freeman()`
 ================= ==================================================================
 
 
@@ -307,14 +308,14 @@ This is a divergent, deterministic flow method.
     :include-source:
     :context: close-figs
 
-    accum_holmgren = rd.flow_accumulation(dem, 'Holmgren', nodata=-9999, exponent=5)
+    accum_holmgren = rd.flow_accumulation(rd.flow_proportions_holmgren(dem, exponent=5, nodata=-9999))
     rd.show(accum_holmgren, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'Holmgren', exponent=5)`
-C++               `richdem::FlowMetric::Holmgren`
+Python            `richdem.flow_proportions_holmgren(dem, exponent=5)`
+C++               `richdem::flow_proportions_holmgren()`
 ================= ==================================================================
 
 
@@ -343,14 +344,14 @@ This is a divergent, deterministic flow method.
     :include-source:
     :context: close-figs
 
-    accum_dinf = rd.flow_accumulation(dem, 'Dinf', nodata=-9999)
+    accum_dinf = rd.flow_accumulation(rd.flow_proportions_dinf(dem, nodata=-9999))
     rd.show(accum_dinf, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
 ================= ==================================================================
-Python            `richdem.flow_accumulation(dem, 'Dinf')`
-C++               `richdem::FlowMetric::Dinf`
+Python            `richdem.flow_proportions_dinf(dem)`
+C++               `richdem::flow_proportions_dinf()`
 ================= ==================================================================
 
 
@@ -408,7 +409,7 @@ The foregoing flow proportions can be accessed as follows:
 
 .. code-block:: python
 
-    props = rd.flow_proportions(dem, 'D8', nodata=-9999)
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
 
 This command returns a matrix with the same width and height as the input, but
 an extra dimension which assigns each `(x,y)` cell 9 single-precision floating-

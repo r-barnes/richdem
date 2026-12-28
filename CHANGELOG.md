@@ -30,6 +30,10 @@ C++:
   `richdem/io/raster.hpp` instead.
 * NoData is optional and can be NaN.
 * Functions which depend on the size of a cell take a `CellSize`.
+* Each flow metric has one name. `FM_OCallaghan`, `FM_FairfieldLeymarie`, `FM_Tarboton`,
+  and the matching `FA_` functions are gone. Use `FM_D8`, `FM_D4`, `FM_Rho8`, `FM_Rho4`,
+  and `FM_Dinfinity`.
+* `flow_accumulation_from_d8` takes flat arrays and accumulates flow into edge cells.
 * The version is only defined in `richdem/common/version.hpp`.
 
 Python:
@@ -43,14 +47,15 @@ Python:
   | `FillDepressions`            | `fill_depressions`                   |
   | `BreachDepressions`          | `breach_depressions`                 |
   | `ResolveFlats`               | `resolve_flats`                      |
-  | `FlowProportions`            | `flow_proportions`                   |
-  | `FlowAccumulation`           | `flow_accumulation`                  |
-  | `FlowAccumFromProps`         | `flow_accumulation_from_proportions` |
+  | `FlowProportions`            | `flow_proportions_d8`, etc.          |
+  | `FlowAccumFromProps`         | `flow_accumulation`                  |
   | `TerrainAttribute`           | `terrain_attribute`                  |
   | `get_depression_hierarchy`   | `depression_hierarchy`               |
   | `generate_perlin_terrain`    | `perlin_terrain`                     |
   | `rdShow`                     | `show`                               |
 
+* Each flow metric has its own function which takes only the arguments it uses.
+  `FlowAccumulation(dem, 'D8')` is now `flow_accumulation(flow_proportions_d8(dem))`.
 * The command-line tools require rasterio: `pip install 'richdem[cli]'`.
 * `rd_breach_depressions` saves its result. Previously, it saved its input.
 

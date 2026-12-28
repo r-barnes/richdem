@@ -31,7 +31,7 @@ int PerformAlgorithm(std::string output, int algorithm, float param, std::string
       FA_Freeman(dem, accum, param);
       break;
     case 6:  // D∞     - Tarboton (1997)
-      FA_Tarboton(dem, accum);
+      FA_Dinfinity(dem, accum);
       break;
     case 7:  // MD∞    - Seibert & McGlynn (2007)
       std::cerr << "This FA is temporarily disabled.";

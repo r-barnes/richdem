@@ -25,7 +25,8 @@ D8 metric:
     dem = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
 
     #Get flow accumulation with no explicit weighting. The default will be 1.
-    accum_d8 = rd.flow_accumulation(dem, 'D8', nodata=-9999)
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
+    accum_d8 = rd.flow_accumulation(props)
     d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 But the amount of flow produced per cell can also be varied. For example, the
@@ -39,7 +40,7 @@ amount of flow generated could be uniform random:
     #Generate a random flow field
     weights = np.random.random(size=dem.shape)
 
-    accum = rd.flow_accumulation(dem, 'D8', nodata=-9999, weights=weights)
+    accum = rd.flow_accumulation(props, weights=weights)
 
     d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
@@ -60,7 +61,7 @@ localized rain event:
     #Take only those cells within a radius
     circle = (circle < 200**2).astype('float64')
 
-    accum = rd.flow_accumulation(dem, 'D8', nodata=-9999, weights=circle)
+    accum = rd.flow_accumulation(props, weights=circle)
 
     d8_fig = rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
 
@@ -81,26 +82,26 @@ mountain range were affecting weather:
     #Increase weights on right-hand side of field
     weights[xx>dem.shape[1]/2] *= 50
 
-    accum = rd.flow_accumulation(dem, 'D8', nodata=-9999, weights=weights)
+    accum = rd.flow_accumulation(props, weights=weights)
 
     d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 
 
-From Flow Proportions
----------------------
+Altering Flow Proportions
+-------------------------
 
-Flow accumulation can also be generated from raw flow proportions:
+Flow proportions can be altered before they're accumulated:
 
 .. plot::
     :width: 800pt
     :include-source:
     :context: close-figs
 
-    props = rd.flow_proportions(dem, 'Freeman', nodata=-9999, exponent=1.1)
+    props = rd.flow_proportions_freeman(dem, exponent=1.1, nodata=-9999)
 
     #30% of the flow moving along any route is absorbed
     props[props>0] *= 0.7
-    accum = rd.flow_accumulation_from_proportions(props)
+    accum = rd.flow_accumulation(props)
 
     rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))

@@ -71,18 +71,6 @@ namespace detail {
 template<class T>
 using NoData = std::optional<typename detail::identity<T>::type>;
 
-///Methods for apportioning a cell's flow among its neighbours
-enum class FlowMetric {
-  D8,       ///< All flow goes to the steepest of 8 neighbours. O'Callaghan and Mark (1984)
-  D4,       ///< All flow goes to the steepest of 4 neighbours. O'Callaghan and Mark (1984)
-  Rho8,     ///< Randomized D8. Fairfield and Leymarie (1991)
-  Rho4,     ///< Randomized D4. Fairfield and Leymarie (1991)
-  Dinf,     ///< Flow goes to one or two neighbours by angle. Tarboton (1997)
-  Quinn,    ///< Flow goes to all lower neighbours by slope and contour length. Quinn et al. (1991)
-  Holmgren, ///< Flow goes to all lower neighbours by slope raised to an exponent. Holmgren (1994)
-  Freeman   ///< Flow goes to all lower neighbours. Freeman (1991). Uses an exponent.
-};
-
 ///Properties of the terrain which can be calculated
 enum class TerrainAttribute {
   SlopeRiserun,       ///< Horn (1981)
@@ -94,9 +82,6 @@ enum class TerrainAttribute {
   PlanformCurvature,  ///< Zevenbergen and Thorne (1987)
   ProfileCurvature    ///< Zevenbergen and Thorne (1987)
 };
-
-///Whether \p metric requires an exponent
-bool uses_exponent(FlowMetric metric);
 
 /**
   @brief Raise the cells of each depression to the level of its outlet
@@ -163,10 +148,12 @@ void resolve_flats(
 );
 
 /**
-  @brief Determine the proportion of each cell's flow each neighbour receives
+  @brief Determine how D8 apportions each cell's flow among its neighbours
 
-  Cells on the edge of the grid don't direct flow anywhere. Cells are assumed to
-  be square.
+  All flow goes to the steepest of 8 neighbours. O'Callaghan and Mark (1984).
+
+  All of the `flow_proportions` functions share these conventions. Cells on the
+  edge of the grid don't direct flow anywhere. Cells are assumed to be square.
 
   @param[in]  dem      Elevations
   @param[out] props    Array of `height*width*9` values. The first value of each
@@ -174,23 +161,45 @@ void resolve_flats(
                        The remaining values are the proportions of the cell's
                        flow which go to neighbours 1-8 (see constants.hpp).
                        Values which aren't positive indicate no flow.
-  @param[in]  metric   How to apportion flow
   @param[in]  no_data  Value of cells which aren't part of the terrain
-  @param[in]  exponent Required by the Holmgren and Freeman metrics
-  @param[in]  seed     Used by the Rho8 and Rho4 metrics
 */
 template<class T>
-void flow_proportions(
-  GridView<const T> dem,
-  float *props,
-  FlowMetric metric,
-  NoData<T> no_data              = std::nullopt,
-  std::optional<double> exponent = std::nullopt,
-  uint64_t seed                  = 0
-);
+void flow_proportions_d8(GridView<const T> dem, float *props, NoData<T> no_data = std::nullopt);
+
+///All flow goes to the steepest of 4 neighbours. O'Callaghan and Mark (1984).
+template<class T>
+void flow_proportions_d4(GridView<const T> dem, float *props, NoData<T> no_data = std::nullopt);
+
+///Randomized D8. Fairfield and Leymarie (1991).
+///The same `seed` always gives the same result.
+template<class T>
+void flow_proportions_rho8(GridView<const T> dem, float *props, NoData<T> no_data = std::nullopt, uint64_t seed = 0);
+
+///Randomized D4. Fairfield and Leymarie (1991).
+///The same `seed` always gives the same result.
+template<class T>
+void flow_proportions_rho4(GridView<const T> dem, float *props, NoData<T> no_data = std::nullopt, uint64_t seed = 0);
+
+///Flow goes to one or two neighbours by angle. Tarboton (1997).
+template<class T>
+void flow_proportions_dinf(GridView<const T> dem, float *props, NoData<T> no_data = std::nullopt);
+
+///Flow goes to all lower neighbours by slope and contour length. Quinn et al. (1991).
+template<class T>
+void flow_proportions_quinn(GridView<const T> dem, float *props, NoData<T> no_data = std::nullopt);
+
+///Flow goes to all lower neighbours by slope raised to an exponent. Holmgren (1994).
+///Recommends an `exponent` of 4-6.
+template<class T>
+void flow_proportions_holmgren(GridView<const T> dem, float *props, double exponent, NoData<T> no_data = std::nullopt);
+
+///Flow goes to all lower neighbours by slope raised to an exponent. Freeman (1991).
+///Recommends an `exponent` of about 1.1.
+template<class T>
+void flow_proportions_freeman(GridView<const T> dem, float *props, double exponent, NoData<T> no_data = std::nullopt);
 
 /**
-  @brief Accumulate flow using the output of flow_proportions()
+  @brief Accumulate flow using flow proportions, such as those of flow_proportions_d8()
 
   @param[in]  props    Array of `height*width*9` proportions
   @param[out] accum    Flow passing through each cell, including the flow it

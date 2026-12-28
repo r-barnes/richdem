@@ -9,6 +9,8 @@
 
 namespace richdem {
 
+namespace detail {
+
 //TODO: Add Marks et al (1984)
 template <Topology topo, class elev_t>
 void FM_OCallaghan(
@@ -81,18 +83,20 @@ void FM_OCallaghan(
   progress.stop();
 }
 
+}
+
 
 
 template<class elev_t>
 void FM_D8(const Array2D<elev_t> &elevations, Array3D<float> &props){
-  FM_OCallaghan<Topology::D8>(elevations, props);
+  detail::FM_OCallaghan<Topology::D8>(elevations, props);
 }
 
 
 
 template<class elev_t>
 void FM_D4(const Array2D<elev_t> &elevations, Array3D<float> &props){
-  FM_OCallaghan<Topology::D4>(elevations, props);
+  detail::FM_OCallaghan<Topology::D4>(elevations, props);
 }
 
 }

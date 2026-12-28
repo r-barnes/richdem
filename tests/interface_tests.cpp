@@ -74,7 +74,7 @@ TEST_CASE("Interface: D4 flow accumulation"){
   };
   std::vector<float>  props(9*dem.size());
   std::vector<double> accum(dem.size());
-  flow_proportions(cview(dem, 5), props.data(), FlowMetric::D4);
+  flow_proportions_d4(cview(dem, 5), props.data());
   flow_accumulation(props.data(), view(accum, 5));
   CHECK(accum==expected);
 }
@@ -94,6 +94,38 @@ TEST_CASE("D8 flow directions follow the steepest slope"){
   dem(2,2) = 80;
   d8_flow_directions(dem, flowdirs);
   CHECK(int(flowdirs(1,1))==6);
+}
+
+
+
+TEST_CASE("Interface: Flow accumulation from D8"){
+  SUBCASE("All left"){
+    const std::vector<int> flowdirs(7*5, 1);
+    std::vector<double> accum(flowdirs.size());
+    flow_accumulation_from_d8(cview(flowdirs, 7), view(accum, 7));
+    for(size_t i=0;i<accum.size();i++)
+      CHECK(accum[i]==7-i%7);
+  }
+
+  SUBCASE("Snake"){
+    const std::vector<int> flowdirs = {
+      0, 0, 0, 0, 0, 0, 0,
+      0, 7, 1, 7, 1, 7, 0,
+      0, 7, 3, 7, 3, 7, 0,
+      0, 1, 3, 1, 3, 1, 0,
+      0, 0, 0, 0, 0, 0, 0
+    };
+    const std::vector<double> expected = {
+       1,  1,  1, 1, 1, 1, 1,
+       1, 13, 12, 7, 6, 1, 1,
+       1, 14, 11, 8, 5, 2, 1,
+      16, 15, 10, 9, 4, 3, 1,
+       1,  1,  1, 1, 1, 1, 1
+    };
+    std::vector<double> accum(flowdirs.size());
+    flow_accumulation_from_d8(cview(flowdirs, 7), view(accum, 7));
+    CHECK(accum==expected);
+  }
 }
 
 

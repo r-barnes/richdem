@@ -28,7 +28,7 @@ Finding rivers
     # float64 ensures that there's enough precision to slope the filled areas.
     drained = rd.fill_depressions(dem.astype("float64"), nodata=-9999, epsilon=True)
 
-    accum = rd.flow_accumulation(drained, "D8", nodata=-9999)
+    accum = rd.flow_accumulation(rd.flow_proportions_d8(drained, nodata=-9999))
 
     rivers = accum > 1000
 

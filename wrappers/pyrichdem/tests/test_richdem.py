@@ -7,7 +7,16 @@ import richdem as rd
 FLOATS = (np.float32, np.float64)
 INTS = (np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32, np.uint64)
 SHAPES = ((1, 1), (1, 7), (7, 1), (2, 2), (2, 9), (3, 3), (3, 8), (17, 23), (40, 31))
-EXPONENTS = {"Holmgren": 5.0, "Freeman": 1.1}
+FLOW_METRICS = {
+    "D8": rd.flow_proportions_d8,
+    "D4": rd.flow_proportions_d4,
+    "Rho8": rd.flow_proportions_rho8,
+    "Rho4": rd.flow_proportions_rho4,
+    "Dinf": rd.flow_proportions_dinf,
+    "Quinn": rd.flow_proportions_quinn,
+    "Holmgren": lambda dem, nodata=None: rd.flow_proportions_holmgren(dem, 5, nodata=nodata),
+    "Freeman": lambda dem, nodata=None: rd.flow_proportions_freeman(dem, 1.1, nodata=nodata),
+}
 
 
 def terrains():
@@ -99,8 +108,8 @@ def test_resolving_flats_drains_everywhere(case, dtype):
 GRID_FUNCTIONS = {
     "fill": lambda dem, nd: rd.fill_depressions(dem, nodata=nd),
     "breach": lambda dem, nd: rd.breach_depressions(dem, nodata=nd),
-    "accumulation": lambda dem, nd: rd.flow_accumulation(dem, "D8", nodata=nd),
-    "proportions": lambda dem, nd: rd.flow_proportions(dem, "Dinf", nodata=nd),
+    "accumulation": lambda dem, nd: rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=nd)),
+    "proportions": lambda dem, nd: rd.flow_proportions_dinf(dem, nodata=nd),
     "slope": lambda dem, nd: rd.terrain_attribute(dem, "slope_riserun", nodata=nd),
 }
 KEEPS_ELEVATIONS = ("fill", "breach")
@@ -209,11 +218,11 @@ def test_all_nodata(function):
 # --- Flow ---
 
 
-@pytest.mark.parametrize("method", rd.FLOW_METHODS)
+@pytest.mark.parametrize("method", FLOW_METRICS)
 def test_proportions(case, method):
     dem, valid = case
     dem = no_flats(dem, valid)
-    props = rd.flow_proportions(dem, method, nodata=-9999, exponent=EXPONENTS.get(method))
+    props = FLOW_METRICS[method](dem, nodata=-9999)
     assert props.shape == dem.shape + (9,)
     status, flow = props[:, :, 0], np.maximum(props[:, :, 1:], 0)
 
@@ -245,7 +254,7 @@ def test_proportions(case, method):
 @pytest.mark.parametrize("topology", ("D8", "D4"))
 def test_d8_flows_to_steepest_neighbour(topology):
     dem = np.random.default_rng(3).random((20, 30))
-    props = rd.flow_proportions(dem, topology)
+    props = FLOW_METRICS[topology](dem)
     neighbours = np.array(list(ref.NEIGHBOURS[topology]))
     slopes = np.stack(
         [(dem - ref.shift(dem, n, np.inf)) / np.hypot(ref.DX[n], ref.DY[n]) for n in neighbours]
@@ -261,7 +270,7 @@ def test_d8_accounts_for_diagonal_distance(dtype, diagonal, receiver):
     # The southeast neighbour is always the lowest, but the east neighbour is
     # steeper unless the drop to the southeast is sqrt(2) times greater
     dem = np.array([[120, 120, 120], [120, 100, 90], [120, 120, diagonal]], dtype=dtype)
-    assert np.argmax(rd.flow_proportions(dem, "D8")[1, 1, 1:]) + 1 == receiver
+    assert np.argmax(rd.flow_proportions_d8(dem)[1, 1, 1:]) + 1 == receiver
 
 
 def test_d8_extreme_integers():
@@ -270,13 +279,21 @@ def test_d8_extreme_integers():
     dem = np.full((3, 3), info.max, dtype=np.int32)
     dem[1, 2] = info.min
     dem[2, 2] = 0
-    assert np.argmax(rd.flow_proportions(dem, "D8")[1, 1, 1:]) + 1 == 5
+    assert np.argmax(rd.flow_proportions_d8(dem)[1, 1, 1:]) + 1 == 5
 
 
-@pytest.mark.parametrize("method,power", (("Quinn", 1), ("Holmgren", 1), ("Holmgren", 4)))
+@pytest.mark.parametrize(
+    "method,power",
+    (("Quinn", 1), ("Holmgren", 1), ("Holmgren", 4), ("Freeman", 1.1), ("Freeman", 4)),
+)
 def test_multiple_flow_directions(method, power):
     dem = np.random.default_rng(4).random((20, 30))
-    props = rd.flow_proportions(dem, method, exponent=None if method == "Quinn" else power)
+    if method == "Quinn":
+        props = rd.flow_proportions_quinn(dem)
+    elif method == "Holmgren":
+        props = rd.flow_proportions_holmgren(dem, power)
+    else:
+        props = rd.flow_proportions_freeman(dem, power)
     expected = np.zeros(dem.shape + (9,))
     for n in range(1, 9):
         diagonal = ref.DX[n] != 0 and ref.DY[n] != 0
@@ -289,25 +306,13 @@ def test_multiple_flow_directions(method, power):
     np.testing.assert_allclose(np.maximum(props[interior], 0), expected, atol=1e-5)
 
 
-def test_freeman():
-    dem = np.random.default_rng(5).random((20, 30))
-    props = rd.flow_proportions(dem, "Freeman", exponent=1.1)
-    expected = np.zeros(dem.shape + (9,))
-    for n in range(1, 9):
-        distance = np.hypot(ref.DX[n], ref.DY[n])
-        expected[:, :, n] = (np.maximum(dem - ref.shift(dem, n, np.inf), 0) / distance) ** 1.1
-    interior = ~ref.edge_mask(dem.shape) & (expected.sum(axis=2) > 0)
-    expected = expected[interior] / expected[interior].sum(axis=1, keepdims=True)
-    np.testing.assert_allclose(np.maximum(props[interior], 0), expected, atol=1e-5)
-
-
 @pytest.mark.parametrize("degrees", range(0, 360, 15))
 def test_dinf_on_planes(degrees):
     """On a plane, the average direction of flow is directly downhill"""
     angle = np.radians(degrees)
     y, x = np.mgrid[0:7, 0:9]
     dem = 100 - (np.cos(angle) * x + np.sin(angle) * y)
-    flow = np.maximum(rd.flow_proportions(dem, "Dinf")[3, 4], 0)
+    flow = np.maximum(rd.flow_proportions_dinf(dem)[3, 4], 0)
     flow[0] = 0
     directions = np.arctan2(ref.DY, ref.DX)
     receivers = np.nonzero(flow > 1e-5)[0]
@@ -319,10 +324,10 @@ def test_dinf_on_planes(degrees):
 
 def test_random_methods_are_reproducible():
     dem = np.random.default_rng(6).random((50, 60))
-    for method in ("Rho8", "Rho4"):
-        a = rd.flow_proportions(dem, method, seed=1)
-        np.testing.assert_array_equal(a, rd.flow_proportions(dem, method, seed=1))
-        assert np.any(a != rd.flow_proportions(dem, method, seed=2))
+    for metric in (rd.flow_proportions_rho8, rd.flow_proportions_rho4):
+        a = metric(dem, seed=1)
+        np.testing.assert_array_equal(a, metric(dem, seed=1))
+        assert np.any(a != metric(dem, seed=2))
 
 
 def test_rho8_is_unbiased():
@@ -331,37 +336,36 @@ def test_rho8_is_unbiased():
     y, x = np.mgrid[0:200, 0:200]
     angle = np.radians(25)
     dem = 1000 - (np.cos(angle) * x + np.sin(angle) * y)
-    flow = np.maximum(rd.flow_proportions(dem, "Rho8", seed=7)[1:-1, 1:-1], 0)
+    flow = np.maximum(rd.flow_proportions_rho8(dem, seed=7)[1:-1, 1:-1], 0)
     flow[:, :, 0] = 0
     dx = (flow * ref.DX).sum()
     dy = (flow * ref.DY).sum()
     assert np.degrees(np.arctan2(dy, dx)) == pytest.approx(25, abs=3)
 
 
-@pytest.mark.parametrize("method", rd.FLOW_METHODS)
+@pytest.mark.parametrize("method", FLOW_METRICS)
 def test_accumulation_matches_reference(method):
     rng = np.random.default_rng(8)
     for dem, valid in CASES[:-18] + [(rng.random((15, 18)), rng.random((15, 18)) > 0.1)]:
         dem = no_flats(dem, valid)
         weights = rng.random(dem.shape)
-        kwargs = dict(nodata=-9999, exponent=EXPONENTS.get(method))
-        props = rd.flow_proportions(dem, method, **kwargs)
-        accum = rd.flow_accumulation(dem, method, weights=weights, **kwargs)
+        props = FLOW_METRICS[method](dem, nodata=-9999)
+        accum = rd.flow_accumulation(props, weights=weights)
         np.testing.assert_allclose(accum, ref.accumulate(props, weights), rtol=1e-5)
-        accum = rd.flow_accumulation(dem, method, **kwargs)
+        accum = rd.flow_accumulation(props)
         np.testing.assert_allclose(accum, ref.accumulate(props, np.ones(dem.shape)), rtol=1e-5)
 
 
 def test_accumulation_from_d8_matches_proportions(case):
     dem, valid = case
     dem = no_flats(dem, valid)
-    props = rd.flow_proportions(dem, "D8", nodata=-9999)
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
     d8 = np.where(props[:, :, 0] == 0, np.argmax(props[:, :, 1:], axis=2) + 1, 0)
     d8 = np.where(valid, d8, 255).astype(np.uint8)
     weights = np.random.default_rng(9).random(dem.shape)
     np.testing.assert_allclose(
         rd.flow_accumulation_from_d8(d8, nodata=255, weights=weights),
-        rd.flow_accumulation(dem, "D8", nodata=-9999, weights=weights),
+        rd.flow_accumulation(props, weights=weights),
     )
 
 
@@ -542,13 +546,12 @@ def test_ocean_from_edge():
         lambda d: rd.fill_depressions(d.astype(np.int16), nodata=np.nan),
         lambda d: rd.fill_depressions(d.astype(np.float32), nodata=1e300),
         lambda d: rd.resolve_flats(d.astype(int)),
-        lambda d: rd.flow_accumulation(d, "Unknown"),
-        lambda d: rd.flow_accumulation(d, "Holmgren"),
-        lambda d: rd.flow_accumulation(d, "Holmgren", exponent=-1),
-        lambda d: rd.flow_accumulation(d, "D8", exponent=1),
-        lambda d: rd.flow_accumulation(d, "D8", weights=np.ones((2, 2))),
-        lambda d: rd.flow_accumulation_from_proportions(np.ones((4, 4, 9))),
-        lambda d: rd.flow_accumulation_from_proportions(np.ones((4, 4))),
+        lambda d: rd.flow_proportions_holmgren(d, -1),
+        lambda d: rd.flow_proportions_freeman(d, np.nan),
+        lambda d: rd.flow_accumulation(d),
+        lambda d: rd.flow_accumulation(rd.flow_proportions_d8(d), weights=np.ones((2, 2))),
+        lambda d: rd.flow_accumulation(np.ones((4, 4, 9))),
+        lambda d: rd.flow_accumulation(np.ones((4, 4))),
         lambda d: rd.terrain_attribute(d, "Unknown"),
         lambda d: rd.terrain_attribute(d, "aspect", cell_size=0),
         lambda d: rd.terrain_attribute(d, "aspect", cell_size=(1, -1)),

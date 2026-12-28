@@ -11,7 +11,7 @@
 namespace richdem {
 
 template<class elev_t>
-void FM_Tarboton(
+void FM_Dinfinity(
   const Array2D<elev_t> &elevations,
   Array3D<float> &props
 ){
@@ -133,11 +133,6 @@ void FM_Tarboton(
     }
   }
   progress.stop();
-}
-
-template<class E>
-void FM_Dinfinity(const Array2D<E> &elevations, Array3D<float> &props){
-  FM_Tarboton(elevations, props);
 }
 
 }

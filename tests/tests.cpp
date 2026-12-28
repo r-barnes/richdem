@@ -469,13 +469,10 @@ TEST_CASE("Checking flow accumulation") {
   beauford.setNoData(-9999);
   PriorityFlood_Wei2018(beauford);
 
-  SUBCASE("FA_Tarboton")            {Array2D<double> accum(beauford); FA_Tarboton            (beauford, accum); }
   SUBCASE("FA_Dinfinity")           {Array2D<double> accum(beauford); FA_Dinfinity           (beauford, accum); }
   SUBCASE("FA_Holmgren")            {Array2D<double> accum(beauford); FA_Holmgren            (beauford, accum, 0.8); }
   SUBCASE("FA_Quinn")               {Array2D<double> accum(beauford); FA_Quinn               (beauford, accum); }
   SUBCASE("FA_Freeman")             {Array2D<double> accum(beauford); FA_Freeman             (beauford, accum, 0.8); }
-  SUBCASE("FA_FairfieldLeymarieD8") {Array2D<double> accum(beauford); FA_FairfieldLeymarieD8 (beauford, accum); }
-  SUBCASE("FA_FairfieldLeymarieD4") {Array2D<double> accum(beauford); FA_FairfieldLeymarieD4 (beauford, accum); }
   SUBCASE("FA_Rho8")                {Array2D<double> accum(beauford); FA_Rho8                (beauford, accum); }
   SUBCASE("FA_Rho4")                {Array2D<double> accum(beauford); FA_Rho4                (beauford, accum); }
   SUBCASE("FA_D8")                  {Array2D<double> accum(beauford); FA_D8                  (beauford, accum); }
@@ -565,54 +562,6 @@ TEST_CASE("DirectionsMatchExpectations"){
     CHECK(!std::equal(dx_func.begin(), dx_func.end(), dy_func.begin()));
 
     CHECK(get_nmax_for_topology<Topology::D4>() == 4);
-  }
-}
-
-TEST_CASE("flow_accumulation_from_d8"){
-  SUBCASE("All left"){
-    const Array2D<int> d8s = {
-        {1, 1, 1, 1, 1, 1, 1},
-        {1, 1, 1, 1, 1, 1, 1},
-        {1, 1, 1, 1, 1, 1, 1},
-        {1, 1, 1, 1, 1, 1, 1},
-        {1, 1, 1, 1, 1, 1, 1},
-    };
-
-    Array2D<uint32_t> expected = {
-        {0, 0, 0, 0, 0, 0, 0},
-        {0, 5, 4, 3, 2, 1, 0},
-        {0, 5, 4, 3, 2, 1, 0},
-        {0, 5, 4, 3, 2, 1, 0},
-        {0, 0, 0, 0, 0, 0, 0},
-    };
-    expected.setNoData(ACCUM_NO_DATA);
-
-    const auto ret = flow_accumulation_from_d8(d8s);
-
-    CHECK(ret==expected);
-  }
-
-  SUBCASE("Snake"){
-    const Array2D<int> d8s = {
-        {0, 0, 0, 0, 0, 0, 0},
-        {0, 7, 1, 7, 1, 7, 0},
-        {0, 7, 3, 7, 3, 7, 0},
-        {0, 1, 3, 1, 3, 1, 0},
-        {0, 0, 0, 0, 0, 0, 0},
-    };
-
-    Array2D<uint32_t> expected = {
-        {0,  0,  0, 0, 0, 0, 0},
-        {0, 13, 12, 7, 6, 1, 0},
-        {0, 14, 11, 8, 5, 2, 0},
-        {0, 15, 10, 9, 4, 3, 0},
-        {0,  0,  0, 0, 0, 0, 0},
-    };
-    expected.setNoData(ACCUM_NO_DATA);
-
-    const auto ret = flow_accumulation_from_d8(d8s);
-
-    CHECK(ret==expected);
   }
 }
 

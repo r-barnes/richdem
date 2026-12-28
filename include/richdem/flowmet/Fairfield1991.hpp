@@ -20,9 +20,11 @@ inline double fairfield_random(const uint64_t seed, const uint64_t ci, const uin
   return (z >> 11)*0x1.0p-53;
 }
 
+namespace detail {
+
 ///@param[in] seed  Results are the same whenever the same seed is used
 template <Topology topo, class elev_t>
-void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
+void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed){
   RDLOG_ALG_NAME<<"Fairfield (1991) Rho8/Rho4 Flow Accumulation";
   RDLOG_CITATION<<"Fairfield, J., Leymarie, P., 1991. Drainage networks from grid digital elevation models. Water resources research 27, 709–717.";
 
@@ -91,12 +93,14 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
   progress.stop();
 }
 
+}
+
 
 
 template<class elev_t>
 void FM_Rho8(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
   //Algorithm headers are taken care of in FM_FairfieldLeymarie()
-  FM_FairfieldLeymarie<Topology::D8>(elevations, props, seed);
+  detail::FM_FairfieldLeymarie<Topology::D8>(elevations, props, seed);
 }
 
 
@@ -104,7 +108,7 @@ void FM_Rho8(const Array2D<elev_t> &elevations, Array3D<float> &props, const uin
 template<class elev_t>
 void FM_Rho4(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
   //Algorithm headers are taken care of in FM_FairfieldLeymarie()
-  FM_FairfieldLeymarie<Topology::D4>(elevations, props, seed);
+  detail::FM_FairfieldLeymarie<Topology::D4>(elevations, props, seed);
 }
 
 }

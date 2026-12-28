@@ -141,16 +141,25 @@ void accumulate(const Array3D<float> &props, const GridView<double> &accum){
       accum.data[i] = NaN;
 }
 
+///Calculates flow proportions using `metric(elevations, props)`
+template<class T, class F>
+void apportion(const GridView<const T> &dem, float *const props, const std::optional<T> &no_data, const F metric){
+  if(props==nullptr)
+    throw std::invalid_argument("The proportions have no data!");
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  Array3D<float> out(props, dem.width, dem.height);
+  metric(work, out);
+}
+
+void check_exponent(const double exponent){
+  if(!(exponent>0) || !std::isfinite(exponent))
+    throw std::invalid_argument("The exponent must be positive!");
+}
+
 [[noreturn]] void bad_enum(const std::string &name){
   throw std::invalid_argument("Unrecognised "+name+"!");
 }
 
-}
-
-
-
-bool uses_exponent(const FlowMetric metric){
-  return metric==FlowMetric::Holmgren || metric==FlowMetric::Freeman;
 }
 
 
@@ -228,32 +237,45 @@ void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
 
 
 template<class T>
-void flow_proportions(GridView<const T> dem, float *props, FlowMetric metric, NoData<T> no_data, std::optional<double> exponent, uint64_t seed){
-  if(uses_exponent(metric)){
-    if(!exponent)
-      throw std::invalid_argument("This flow metric requires an exponent!");
-    if(!(*exponent>0) || !std::isfinite(*exponent))
-      throw std::invalid_argument("The exponent must be positive!");
-  } else if(exponent) {
-    throw std::invalid_argument("This flow metric doesn't use an exponent!");
-  }
-  if(props==nullptr)
-    throw std::invalid_argument("The proportions have no data!");
+void flow_proportions_d8(GridView<const T> dem, float *props, NoData<T> no_data){
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_D8(elevations, out); });
+}
 
-  const auto work = to_work<T>(dem, no_data, "The DEM");
-  Array3D<float> out(props, dem.width, dem.height);
+template<class T>
+void flow_proportions_d4(GridView<const T> dem, float *props, NoData<T> no_data){
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_D4(elevations, out); });
+}
 
-  switch(metric){
-    case FlowMetric::D8:       FM_OCallaghan<Topology::D8>(work, out);  break;
-    case FlowMetric::D4:       FM_OCallaghan<Topology::D4>(work, out);  break;
-    case FlowMetric::Rho8:     FM_Rho8    (work, out, seed);            break;
-    case FlowMetric::Rho4:     FM_Rho4    (work, out, seed);            break;
-    case FlowMetric::Dinf:     FM_Tarboton(work, out);                  break;
-    case FlowMetric::Quinn:    FM_Quinn   (work, out);                  break;
-    case FlowMetric::Holmgren: FM_Holmgren(work, out, *exponent);       break;
-    case FlowMetric::Freeman:  FM_Freeman (work, out, *exponent);       break;
-    default: bad_enum("flow metric");
-  }
+template<class T>
+void flow_proportions_rho8(GridView<const T> dem, float *props, NoData<T> no_data, uint64_t seed){
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Rho8(elevations, out, seed); });
+}
+
+template<class T>
+void flow_proportions_rho4(GridView<const T> dem, float *props, NoData<T> no_data, uint64_t seed){
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Rho4(elevations, out, seed); });
+}
+
+template<class T>
+void flow_proportions_dinf(GridView<const T> dem, float *props, NoData<T> no_data){
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_Dinfinity(elevations, out); });
+}
+
+template<class T>
+void flow_proportions_quinn(GridView<const T> dem, float *props, NoData<T> no_data){
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_Quinn(elevations, out); });
+}
+
+template<class T>
+void flow_proportions_holmgren(GridView<const T> dem, float *props, double exponent, NoData<T> no_data){
+  check_exponent(exponent);
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Holmgren(elevations, out, exponent); });
+}
+
+template<class T>
+void flow_proportions_freeman(GridView<const T> dem, float *props, double exponent, NoData<T> no_data){
+  check_exponent(exponent);
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Freeman(elevations, out, exponent); });
 }
 
 
@@ -266,7 +288,7 @@ void flow_accumulation(const float *props, GridView<double> accum, GridView<cons
   Array3D<float> props_in(const_cast<float*>(props), accum.width, accum.height);
   props_in.setNoData(NO_DATA_GEN);
 
-  //The proportions may not have come from flow_proportions(), so make sure that
+  //The proportions may not have come from RichDEM, so make sure that
   //they don't send flow off of the grid
   bool leaves_grid = false;
   const auto check = [&](const int x, const int y){
@@ -492,7 +514,14 @@ void fill_spill_merge(
   template void breach_depressions       <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                                 \
   template bool has_depressions          <T>(GridView<const T>, NoData<T>, Topology);                                              \
   template void resolve_flats            <T>(GridView<const T>, GridView<T>, NoData<T>);                                           \
-  template void flow_proportions         <T>(GridView<const T>, float*, FlowMetric, NoData<T>, std::optional<double>, uint64_t);   \
+  template void flow_proportions_d8       <T>(GridView<const T>, float*, NoData<T>);                                               \
+  template void flow_proportions_d4       <T>(GridView<const T>, float*, NoData<T>);                                               \
+  template void flow_proportions_rho8     <T>(GridView<const T>, float*, NoData<T>, uint64_t);                                     \
+  template void flow_proportions_rho4     <T>(GridView<const T>, float*, NoData<T>, uint64_t);                                     \
+  template void flow_proportions_dinf     <T>(GridView<const T>, float*, NoData<T>);                                               \
+  template void flow_proportions_quinn    <T>(GridView<const T>, float*, NoData<T>);                                               \
+  template void flow_proportions_holmgren <T>(GridView<const T>, float*, double, NoData<T>);                                       \
+  template void flow_proportions_freeman  <T>(GridView<const T>, float*, double, NoData<T>);                                       \
   template void flow_accumulation_from_d8<T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>);              \
   template void terrain_attribute        <T>(GridView<const T>, GridView<float>, TerrainAttribute, CellSize, NoData<T>, double);
 
