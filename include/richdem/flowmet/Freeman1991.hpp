@@ -6,6 +6,9 @@
 #include <richdem/common/Array3D.hpp>
 #include <richdem/common/ProgressBar.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace richdem {
 
 template<class E>
@@ -39,7 +42,9 @@ void FM_Freeman(
 
     const E e    = elevations(x,y);
 
-    double C = 0;
+    double grad[9]  = {0,0,0,0,0,0,0,0,0};
+    double max_grad = 0;
+
     for(int n=1;n<=8;n++){
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
@@ -52,28 +57,27 @@ void FM_Freeman(
       const E ne = elevations(nx,ny);
 
       if(ne<e){
-        const double rise = e-ne;
-        const double run  = dr[n];
-        const double grad = rise/run;
-        const auto cval   = std::pow(grad,xparam);
-        props(x,y,n)      = cval;
-        C                += cval;
+        grad[n]  = static_cast<double>(e-ne);
+        max_grad = std::max(max_grad, grad[n]);
       }
     }
 
-    if(C>0){
-      props(x,y,0) = HAS_FLOW_GEN;
+    if(max_grad==0)
+      continue;
 
-      C = 1/C; //TODO
-
-      for(int n=1;n<=8;n++){
-        auto &this_por = props(x,y,n);
-        if(this_por>0)
-          this_por *= C;
-        else
-          this_por = 0;
+    //Dividing by the greatest drop doesn't affect the proportions, but prevents
+    //the powers of gentle slopes from underflowing, which would stop the flow
+    double C = 0;
+    for(int n=1;n<=8;n++){
+      if(grad[n]>0){
+        grad[n] = std::pow(grad[n]/max_grad/dr[n], xparam);
+        C      += grad[n];
       }
     }
+
+    props(x,y,0) = HAS_FLOW_GEN;
+    for(int n=1;n<=8;n++)
+      props(x,y,n) = grad[n]/C;
   }
   progress.stop();
 }

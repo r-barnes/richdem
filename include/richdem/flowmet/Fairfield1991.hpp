@@ -9,8 +9,20 @@
 
 namespace richdem {
 
+///Hash a cell's address to a number in [0,1). This makes the random flow metrics
+///reproducible regardless of the number of threads used.
+inline double fairfield_random(const uint64_t seed, const uint64_t ci, const uint64_t n){
+  //SplitMix64
+  uint64_t z = seed + 0x9e3779b97f4a7c15ULL*(9*ci+n+1);
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+  z =  z ^ (z >> 31);
+  return (z >> 11)*0x1.0p-53;
+}
+
+///@param[in] seed  Results are the same whenever the same seed is used
 template <Topology topo, class elev_t>
-void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &props){
+void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
   RDLOG_ALG_NAME<<"Fairfield (1991) Rho8/Rho4 Flow Accumulation";
   RDLOG_CITATION<<"Fairfield, J., Leymarie, P., 1991. Drainage networks from grid digital elevation models. Water resources research 27, 709–717.";
 
@@ -57,11 +69,12 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
 
       double rho_slope = (e-ne);
       if(topo==Topology::D8 && n8_diag[n])
-        rho_slope *= 1/(2-uniform_rand_real(0,1));
+        rho_slope *= 1/(2-fairfield_random(seed, elevations.xyToI(x,y), n));
       else if(topo==Topology::D4 && (n==D4_NORTH || n==D4_SOUTH))
-        rho_slope *= 1/(1/uniform_rand_real(0,1)-1);
+        rho_slope *= 1/(1/fairfield_random(seed, elevations.xyToI(x,y), n)-1);
 
-      if(rho_slope>greatest_slope){
+      //rho_slope is zero if the drop is tiny enough to underflow
+      if(greatest_n==0 || rho_slope>greatest_slope){
         greatest_n     = n;
         greatest_slope = rho_slope;
       }
@@ -71,7 +84,7 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
       continue;
 
     props(x,y,0)          = HAS_FLOW_GEN;
-    props(x,y,greatest_n) = 1;
+    props(x,y,topo==Topology::D4 ? d4_to_d8[greatest_n] : greatest_n) = 1;
 
     assert(elevations(x,y)>=elevations(x+dx[greatest_n],y+dy[greatest_n])); //Ensure flow goes downhill
   }
@@ -81,17 +94,17 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
 
 
 template<class elev_t>
-void FM_Rho8(const Array2D<elev_t> &elevations, Array3D<float> &props){
+void FM_Rho8(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
   //Algorithm headers are taken care of in FM_FairfieldLeymarie()
-  FM_FairfieldLeymarie<Topology::D8>(elevations, props);
+  FM_FairfieldLeymarie<Topology::D8>(elevations, props, seed);
 }
 
 
 
 template<class elev_t>
-void FM_Rho4(const Array2D<elev_t> &elevations, Array3D<float> &props){
+void FM_Rho4(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
   //Algorithm headers are taken care of in FM_FairfieldLeymarie()
-  FM_FairfieldLeymarie<Topology::D4>(elevations, props);
+  FM_FairfieldLeymarie<Topology::D4>(elevations, props, seed);
 }
 
 }

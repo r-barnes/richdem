@@ -59,6 +59,8 @@ constexpr int D8_SOUTH   = 7;
 constexpr std::array<int, 5> d4x = {0, -1,  0, 1, 0}; ///< x offsets of D4 neighbours, from a central cell
 constexpr std::array<int, 5> d4y = {0,  0, -1, 0, 1}; ///< y offsets of D4 neighbours, from a central cell
 constexpr std::array<double, 5> d4r = {0, 1, 1, 1, 1};
+///D8 number of each D4 neighbour. Flow proportions always use D8 numbering.
+constexpr std::array<int, 5> d4_to_d8 = {0, 1, 3, 5, 7};
 constexpr std::array<bool, 5> n4_diag = {false, false, false, false, false};
 constexpr int D4_WEST  = 1;
 constexpr int D4_NORTH = 2;

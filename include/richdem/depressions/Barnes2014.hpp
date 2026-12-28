@@ -6,6 +6,7 @@
 */
 #pragma once
 
+#include <richdem/depressions/flood_seeds.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/grid_cell.hpp>
@@ -31,8 +32,8 @@ namespace richdem {
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @return True if the DEM contains depressions; otherwise, false.
 
@@ -61,18 +62,7 @@ bool HasDepressions(const Array2D<elev_t> &elevations){
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding perimeter cells to the priority queue...";
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Searching for depressions...";
   progress.start( elevations.size() );
@@ -121,8 +111,8 @@ bool HasDepressions(const Array2D<elev_t> &elevations){
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @post
     1. **elevations** contains the elevations of every cell or a value _NoData_
@@ -156,18 +146,7 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding perimeter cells to the priority queue...";
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing the original Priority Flood...";
   progress.start( elevations.size() );
@@ -215,8 +194,8 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @post
     1. **elevations** contains the elevations of every cell or a value _NoData_
@@ -252,18 +231,7 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
 
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing the improved Priority-Flood...";
   progress.start( elevations.size() );
@@ -320,8 +288,8 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @post
     1. **elevations** contains the elevations of every cell or a value _NoData_
@@ -355,18 +323,7 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
   Array2D<int8_t> closed(elevations.width(),elevations.height(),false);
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing Priority-Flood+Epsilon...";
   progress.start( elevations.size() );
@@ -400,10 +357,7 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
         continue;
       closed(nx,ny)=true;
 
-      if(elevations.isNoData(nx,ny))
-        pit.push(GridCellZ<elev_t>(nx,ny,elevations.noData()));
-
-      else if(elevations(nx,ny)<=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())){
+      if(elevations(nx,ny)<=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())){
         if(have_pit_top && PitTop<elevations(nx,ny) && std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())>=elevations(nx,ny))
           ++false_pit_cells;
         ++pitc;
@@ -581,8 +535,8 @@ void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @post
     1. **pit_mask** contains a 1 for each cell which is in a pit and a 0 for
@@ -615,24 +569,15 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
   RDLOG_PROGRESS<<"Setting up the pit mask matrix...";
   pit_mask.resize(elevations.width(),elevations.height());
   pit_mask.setNoData(3);
+  for(auto i=elevations.i0();i<elevations.size();i++)
+    pit_mask(i) = elevations.isNoData(i) ? pit_mask.noData() : 0;
 
   RDLOG_MEM_USE<<"The priority queue will require approximately "
            <<(elevations.width()*2+elevations.height()*2)*((long)sizeof(GridCellZ<elev_t>))/1024/1024
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing the pit mask...";
   progress.start( elevations.size() );
@@ -667,9 +612,6 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
       }
     }
 
-    if(elevations.isNoData(c.x,c.y))
-      pit_mask(c.x,c.y) = pit_mask.noData();
-
     progress.update(processed_cells);
   }
   RDLOG_TIME_USE<<"Succeeded in "<<progress.stop()<<" s";
@@ -700,8 +642,8 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @post
     1. **elevations** contains no depressions or digital dams, if
@@ -744,18 +686,7 @@ void PriorityFloodWatersheds_Barnes2014(
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing Priority-Flood+Watershed Labels...";
   progress.start( elevations.size() );
@@ -832,8 +763,8 @@ void PriorityFloodWatersheds_Barnes2014(
 
   @pre
     1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
+       for cells not part of the DEM. Water can drain into
+       these.
 
   @post
     1. **elevations** contains the elevations of every cell or a value _NoData_
@@ -872,18 +803,7 @@ void PriorityFlood_Barnes2014_max_dep(
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
 
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0) );
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1) );
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y)  );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
+  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   elev_t dep_elev = 0;             //Elevation of the rim/spill point of the depression we're in
   std::vector<GridCell> dep_cells; //Cells comprising the depression we're in

@@ -281,7 +281,7 @@ static void MoveWaterIntoPits(
 
     //Coordinates of downstream neighbour, if any
     const auto ndir = flowdirs(c); //Neighbour direction
-    int n = NO_FLOW;               //Neighbour address
+    int n = -1;                    //Neighbour address. 0 is a valid address, so test `ndir` for NO_FLOW
     if(ndir!=NO_FLOW){
       const auto [x, y] = topo.iToxy(c);
       const int nx = x+d8x[ndir];
@@ -290,7 +290,7 @@ static void MoveWaterIntoPits(
       assert(n>=0);
     }
 
-    if(n == NO_FLOW){    //If this is a pit cell, move the water to the appropriate depression's water_vol.
+    if(ndir == NO_FLOW){ //If this is a pit cell, move the water to the appropriate depression's water_vol.
       //Note that OCEAN cells have NO_FLOW so this will route water to the OCEAN
       //depression. This can be used to find out how much total run-off made it
       //into the ocean.

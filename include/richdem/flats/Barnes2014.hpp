@@ -318,7 +318,7 @@ static void FindFlatEdges(
 
   progress.start( flats.size() );
 
-  #pragma omp parallel for collapse(2)
+  #pragma omp parallel for collapse(2) reduction(+:cells_without_flow)
   for(int y=0;y<flats.height();y++)
   for(int x=0;x<flats.width();x++){
     ++progress;
@@ -504,7 +504,7 @@ void ResolveFlatsEpsilon_Barnes2014(
 
   int raise_warn = 0;
 
-  #pragma omp parallel for collapse(2)
+  #pragma omp parallel for collapse(2) reduction(+:raise_warn)
   for(int y=1;y<flat_mask.height()-1;y++)
   for(int x=1;x<flat_mask.width()-1;x++){
     ++progress;
@@ -602,8 +602,8 @@ void ResolveFlatsFlowdirs_Barnes2014(
   progress.start( flat_mask.size() );
 
   #pragma omp parallel for collapse(2)
-  for(int y=1;y<flat_mask.width()-1;y++)
-  for(int x=1;x<flat_mask.height()-1;x++){
+  for(int y=1;y<flat_mask.height()-1;y++)
+  for(int x=1;x<flat_mask.width()-1;x++){
     const int ci = y*flat_mask.width()+x;
 
     if(flat_mask.isNoData(x,y))

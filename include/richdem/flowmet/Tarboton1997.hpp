@@ -117,26 +117,19 @@ void FM_Tarboton(
 
     props(x,y,0) = HAS_FLOW_GEN;
 
-    if(af[nmax]==1 && rmax==0)
-      rmax = dang;
-    else if(af[nmax]==1 && rmax==dang)
-      rmax = 0;
-    else if(af[nmax]==1)
-      rmax = M_PI/4-rmax;
-
-    //Code used by Tarboton to calculate the angle Rg. This should give the same
-    //result despite the rearranged table
-    // double rg = NO_FLOW;
-    // if(nmax!=-1)
-    //   rg = (af[nmax]*rmax+ac[nmax]*M_PI/2);
+    //Each facet lies between a cardinal neighbour (e1) and a diagonal one (e2).
+    //rmax is the angle of flow from the cardinal towards the diagonal. The closer
+    //the flow is to a neighbour, the more of it that neighbour receives.
+    const int cardinal = (af[nmax]==-1) ? nmax : nwrap(nmax+1);
+    const int diagonal = (af[nmax]==-1) ? nwrap(nmax+1) : nmax;
 
     if(rmax==0){
-      props(x,y,nmax) = 1;
+      props(x,y,cardinal) = 1;
     } else if(rmax==dang){
-      props(x,y,nwrap(nmax+1)) = 1;
+      props(x,y,diagonal) = 1;
     } else {
-      props(x,y,nmax)          = rmax/(M_PI/4.);
-      props(x,y,nwrap(nmax+1)) = 1-rmax/(M_PI/4.);
+      props(x,y,cardinal) = 1-rmax/(M_PI/4.);
+      props(x,y,diagonal) = rmax/(M_PI/4.);
     }
   }
   progress.stop();

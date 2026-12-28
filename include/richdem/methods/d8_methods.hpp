@@ -86,8 +86,11 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
         continue;
 
       //Neighbour is valid and is part of the grid. The neighbour depends on this
-      //cell, so increment its dependency count.
-      ++dependency(nx,ny);
+      //cell, so increment its dependency count. Cells handled by other threads
+      //may flow into the same neighbour.
+      auto &neighbour_deps = dependency(nx,ny);
+      #pragma omp atomic
+      ++neighbour_deps;
     }
   }
   RDLOG_TIME_USE<<"Dependency calculation time = "<<progress.stop()<<" s";

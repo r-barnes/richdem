@@ -168,10 +168,16 @@ void dinf_upslope_area(
         nlx = x+dinf_dx[n_low];
         nly = y+dinf_dy[n_low];
       }
-      if( n_low!=-1 && flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly) )
-        dependency(nlx,nly)++;
-      if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) )
-        dependency(nhx,nhy)++;
+      if( n_low!=-1 && flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly) ){
+        auto &neighbour_deps = dependency(nlx,nly);
+        #pragma omp atomic //Cells handled by other threads may flow into the same neighbour
+        ++neighbour_deps;
+      }
+      if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) ){
+        auto &neighbour_deps = dependency(nhx,nhy);
+        #pragma omp atomic //Cells handled by other threads may flow into the same neighbour
+        ++neighbour_deps;
+      }
     }
   }
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";

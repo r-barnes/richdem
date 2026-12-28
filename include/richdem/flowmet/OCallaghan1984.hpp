@@ -69,9 +69,9 @@ void FM_OCallaghan(
 
     props(x,y,0) = HAS_FLOW_GEN;
 
-    assert(ce>=elevations(ci+elevations.nshift(lowest_n))); //Ensure flow goes downhill
+    assert(ce>=elevations(x+dx[lowest_n],y+dy[lowest_n])); //Ensure flow goes downhill
 
-    props(x,y,lowest_n) = 1;
+    props(x,y,topo==Topology::D4 ? d4_to_d8[lowest_n] : lowest_n) = 1;
   }
   progress.stop();
 }
