@@ -70,9 +70,16 @@ Python:
 * The command-line tools require rasterio: `pip install 'richdem[cli]'`.
 * `rd_breach_depressions` saves its result. Previously, it saved its input.
 
-Known problems:
+Tiled programs:
 
-* `parallel_priority_flood` still treats NoData cells in the interior of a DEM as terrain.
+* `parallel_priority_flood` drains water into NoData cells in the interior of a DEM.
+  Previously, it filled them and the surrounding area.
+* `parallel_priority_flood` accepts tiles of any size.
+* Fix a buffer overflow which made both programs crash or hang at random when using more
+  than two processes.
+* `parallel_d8_accum` no longer crashes if a tile is one cell high.
+* The tiled depression-filling algorithm is available, without MPI or I/O, from
+  `richdem/tiled/fill_depressions.hpp`.
 
 2022-02-11 (2.3.1)
 ==================

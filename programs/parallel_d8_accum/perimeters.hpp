@@ -4,6 +4,13 @@
 
 #include <cassert>
 
+///Number of cells in a grid's perimeter
+int perimeterSize(const int width, const int height){
+  if(height==1) //The top row is the whole grid
+    return width;
+  return 2*width+2*(height-2);
+}
+
 //TODO: Explain
 int xyToSerial(const int x, const int y, const int width, const int height){
   //Ensure cell is on the perimeter
@@ -49,6 +56,9 @@ void GridPerimToArray(const richdem::Array2D<U> &grid, std::vector<U> &vec){
 
   vec2copy = grid.getRowData(0);                         //Top
   vec.insert(vec.end(),vec2copy.begin(),vec2copy.end());
+
+  if(grid.height()==1)
+    return;
 
   vec2copy = grid.getColData(grid.width()-1);        //Right
   vec.insert(vec.end(),vec2copy.begin()+1,vec2copy.end());

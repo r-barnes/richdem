@@ -86,6 +86,7 @@ void CommISend(msg_type &msg, int dest, int tag){
   MPI_Request request;
   bytes_sent += msg.size();
   MPI_Isend(msg.data(), msg.size(), MPI_BYTE, dest, tag, MPI_COMM_WORLD, &request);
+  MPI_Request_free(&request); //The send still completes
 }
 
 ///@brief Check tag of incoming message. Blocksing.
@@ -138,7 +139,9 @@ void CommRecv(T* a, U* b, int from){
   char* buf = (char*)malloc(msg_size);
   assert(buf!=NULL);
 
-  MPI_Recv(buf, msg_size, MPI_BYTE, from, MPI_ANY_TAG, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  //Receive the message which was probed. If `from` were used, a larger message from
+  //another process could be received instead and overflow the buffer.
+  MPI_Recv(buf, msg_size, MPI_BYTE, status.MPI_SOURCE, status.MPI_TAG, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
 
   bytes_recv += msg_size;
 

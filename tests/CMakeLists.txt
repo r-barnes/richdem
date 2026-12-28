@@ -3,6 +3,7 @@ add_executable(richdem_unittests
   interface_tests.cpp
   test_main.cpp
   tests.cpp
+  tiled_tests.cpp
 )
 
 target_link_libraries(richdem_unittests PRIVATE richdem)

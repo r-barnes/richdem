@@ -32,10 +32,14 @@ Python, such as reading and writing rasters.
 The programs for very large datasets (`programs/`) are compiled by the automated
 tests, but aren't run.
 
+Tiled Algorithms
+================
 
-Known Problems
-==============
+`richdem::tiled::SummarizeTile()`, `SolveTiles()`, and `FinishTile()` fill the
+depressions of DEMs which are divided into tiles. Randomized tests in
+`tests/tiled_tests.cpp` check that the result is identical to filling the whole DEM
+at once. They cover tiles as small as one cell, *NoData* within tiles and across their
+edges, missing tiles, and flipped tiles.
 
-- `parallel_priority_flood` treats *NoData* cells in the interior of a DEM as
-  terrain, so it may overwrite them and overfill the surrounding area. The other
-  depression-filling algorithms don't.
+`programs/test_programs.py` runs `parallel_priority_flood` and `parallel_d8_accum` using
+MPI and checks their output against independent implementations.
