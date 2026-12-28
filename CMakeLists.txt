@@ -26,8 +26,6 @@ if(MPI_CXX_FOUND)
 else()
   message(WARNING "MPI not found; will not compile parallel programs for large-scale datasets.")
 endif()
-add_subdirectory(tests)
-
 option(USE_GDAL "Whether or not to compile with GDAL." ON)
 option(RICHDEM_NO_PROGRESS "Whether or not to show progress bars." OFF)
 option(RICHDEM_LOGGING "Whether or not to compile with logging enabled." OFF)
@@ -99,13 +97,8 @@ else()
 endif()
 
 if(WITH_TESTS)
-  add_executable(richdem_unittests
-    tests/tests.cpp
-    tests/test_main.cpp
-    tests/fsm_tests.cpp
-  )
-  target_link_libraries(richdem_unittests PRIVATE richdem)
-  target_compile_features(richdem_unittests PRIVATE cxx_std_17)
+  enable_testing()
+  add_subdirectory(tests)
 endif()
 
 install(

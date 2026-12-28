@@ -358,7 +358,13 @@ TEST_CASE("Checking depression breaching") {
 
 
 TEST_CASE("Checking flow accumulation") {
-  Array2D<float> beauford("beauford/beauford.tif");
+  // Smoke test: ensure that each of the flow metrics runs to completion on a
+  // moderately-sized, depression-filled DEM
+  const auto terrain = generate_perlin_terrain(300, 123);
+  Array2D<float> beauford(terrain.width(), terrain.height());
+  for(auto i=terrain.i0();i<terrain.size();i++)
+    beauford(i) = static_cast<float>(terrain(i));
+  beauford.setNoData(-9999);
   PriorityFlood_Wei2018(beauford);
 
   SUBCASE("FA_Tarboton")            {Array2D<double> accum(beauford); FA_Tarboton            (beauford, accum); }
