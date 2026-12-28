@@ -15,7 +15,6 @@ D8 metric:
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: flow_accum_one
 
     import richdem as rd
     import numpy as np
@@ -36,7 +35,6 @@ amount of flow generated could be uniform random:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_random_weights
 
     #Generate a random flow field
     accum  = np.random.random(size=dem.shape)
@@ -54,7 +52,6 @@ localized rain event:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_circle_weights
 
     #Make a circular region of flow generation
 
@@ -78,7 +75,6 @@ mountain range were affecting weather:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_location_weights
 
     #Create coordinate grids
     yy, xx = np.mgrid[:dem.shape[0], :dem.shape[1]]
@@ -106,7 +102,6 @@ Flow accumulation can also be generated from raw flow proportions:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_from_props
 
     props = rd.FlowProportions(dem, method='Freeman', exponent=1.1)
 

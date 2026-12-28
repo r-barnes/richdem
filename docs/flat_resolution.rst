@@ -55,7 +55,6 @@ that looks like this:
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: flat_resolution_dep_fill_epsilon
 
     import richdem as rd
     import numpy as np
@@ -78,7 +77,6 @@ In contrast, the Barnes (2014) convergent elevation adjustment looks like this:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flat_resolution_barnes2014_epsilon
 
     #Resolve flats by imposing a convergent epsilon gradient
     beau_flat_eps = rd.ResolveFlats(beau_filled, in_place=False)
@@ -94,7 +92,6 @@ convergence of the Barnes (2014) method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flat_resolution_diff_df_b2014
 
     diff    = beau_flat_eps - beau_eps
     rd.rdShow(diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))

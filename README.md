@@ -1,8 +1,8 @@
 RichDEM
 =======
 
-[![ReadTheDocs](https://readthedocs.org/projects/richdem/badge/?version=latest)](https://richdem.readthedocs.io/)
-[![Travis](https://travis-ci.org/r-barnes/richdem.svg?branch=master)](https://travis-ci.org/r-barnes/richdem)
+[![Tests](https://github.com/r-barnes/richdem/actions/workflows/tests.yml/badge.svg)](https://github.com/r-barnes/richdem/actions/workflows/tests.yml)
+[![Docs](https://github.com/r-barnes/richdem/actions/workflows/docs.yml/badge.svg)](https://github.com/r-barnes/richdem/actions/workflows/docs.yml)
 [![DOI](https://zenodo.org/badge/7469158.svg)](https://zenodo.org/badge/latestdoi/7469158)
 
 Author: Richard Barnes (rbarnes@umn.edu)

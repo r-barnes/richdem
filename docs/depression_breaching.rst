@@ -25,7 +25,6 @@ For reference, the original DEM appears as follows:
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: depression_breach_original
 
     import richdem as rd
     import numpy as np
@@ -48,7 +47,6 @@ The result looks as follows:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: breaching_complete
 
     beau_breached    = rd.BreachDepressions(beau, in_place=False)
     beaufig_breached = rd.rdShow(beau_breached, ignore_colours=[0], axes=False, cmap='jet', vmin=beaufig['vmin'], vmax=beaufig['vmax'], figsize=(8,5.5))
@@ -59,7 +57,6 @@ We can visualize the difference between the two like so:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: depression_complete_breached_original_diff
 
     beau_diff    = beau_breached - beau
     beaufig_diff = rd.rdShow(beau_diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))

@@ -4,17 +4,21 @@ Release Steps
 Updating Documentation
 --------------------------------------------------
 
-1. Enter the `docs` directory.
+The documentation is built by the ``Docs`` GitHub Actions workflow
+(``.github/workflows/docs.yml``). Every pull request builds the documentation,
+including all of the figures, and uploads the result as a workflow artifact.
+Every push to ``master`` additionally publishes the result to GitHub Pages.
 
-2. Run `make html`
+Figures are regenerated on every build and are not committed to the repository.
 
-3. Enter the `docs/richdem-docs` directory. Commit changes.
+To build the documentation locally::
 
-4. Go back to the `docs` directory. Commit changes.
+    sudo apt install doxygen
+    pip install ./wrappers/pyrichdem
+    pip install -r docs/requirements.txt
+    make -C docs html
 
-5. Push.
-
-6. This will trigger a ReadTheDocs build and a Travis build.
+The output is placed in ``docs/.build/html``.
 
 
 Updating Wheels
