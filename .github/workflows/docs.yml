@@ -35,20 +35,9 @@ jobs:
       - name: Install RichDEM
         run: python -m pip install ./wrappers/pyrichdem
 
+      # Warnings are errors. This includes figures whose code throws.
       - name: Build HTML
-        working-directory: docs
-        shell: bash  # Enables pipefail so that a failed build isn't hidden by tee
-        run: sphinx-build -b html -j auto . .build/html 2>&1 | tee .build-log.txt
-
-      # A figure whose code throws produces only a warning, so check for that
-      # explicitly.
-      - name: Check that all figures were generated
-        working-directory: docs
-        run: |
-          if grep -q "Exception occurred in plotting" .build-log.txt; then
-            echo "::error::At least one figure failed to generate"
-            exit 1
-          fi
+        run: make -C docs html
 
       - uses: actions/upload-pages-artifact@v3
         with:

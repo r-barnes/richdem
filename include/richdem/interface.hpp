@@ -8,25 +8,27 @@
   retains this memory, so anything which can provide a flat array (a
   `std::vector`, a NumPy array, a GDAL buffer) can be used directly.
 
-      std::vector<float> dem = ...;  //width*height elevations
-      std::vector<float> filled(dem.size());
-      richdem::fill_depressions<float>(
-        {dem.data(), width, height}, {filled.data(), width, height}, -9999
-      );
+  \code
+  std::vector<float> dem = ...;  //width*height elevations
+  std::vector<float> filled(dem.size());
+  richdem::fill_depressions<float>(
+    {dem.data(), width, height}, {filled.data(), width, height}, -9999
+  );
+  \endcode
 
   The functions share the following conventions:
 
-    * Functions are compiled for `float`, `double`, and all of the standard
-      signed and unsigned integers from 8 to 64 bits.
-    * Inputs aren't modified. The output may be the same memory as the input if
-      they have the same type; otherwise, they mustn't overlap.
-    * NoData is optional. When given, it may be any value, including NaN, and
-      its magnitude has no effect on the result. Cells with this value are not
-      part of the terrain. Water can drain into them.
-    * NoData cells keep their value in outputs of the same type as the input and
-      are NaN in floating-point outputs of other types, unless otherwise noted.
-    * Cells which contain data must be finite.
-    * Invalid arguments raise `std::invalid_argument`.
+  - Functions are compiled for `float`, `double`, and all of the standard
+    signed and unsigned integers from 8 to 64 bits.
+  - Inputs aren't modified. The output may be the same memory as the input if
+    they have the same type; otherwise, they mustn't overlap.
+  - NoData is optional. When given, it may be any value, including NaN, and
+    its magnitude has no effect on the result. Cells with this value are not
+    part of the terrain. Water can drain into them.
+  - NoData cells keep their value in outputs of the same type as the input and
+    are NaN in floating-point outputs of other types, unless otherwise noted.
+  - Cells which contain data must be finite.
+  - Invalid arguments raise `std::invalid_argument`.
 */
 #pragma once
 
@@ -44,17 +46,20 @@ namespace richdem {
 ///row-major: cell (x,y) is at `data[y*width+x]`.
 template<class T>
 struct GridView {
-  T      *data   = nullptr;
-  int64_t width  = 0;
-  int64_t height = 0;
+  T      *data   = nullptr; ///< The first cell
+  int64_t width  = 0;       ///< Number of cells in each row
+  int64_t height = 0;       ///< Number of rows
 
   GridView() = default;
+
+  ///View existing memory, which must contain `width*height` cells
   GridView(T *data, int64_t width, int64_t height) : data(data), width(width), height(height) {}
 
   ///A view of mutable cells is also a view of constant cells
   template<class U, class = std::enable_if_t<std::is_same_v<const U, T>>>
   GridView(const GridView<U> &o) : data(o.data), width(o.width), height(o.height) {}
 
+  ///Number of cells
   int64_t size() const { return width*height; }
 };
 
@@ -78,6 +83,7 @@ enum class FlowMetric {
   Freeman   ///< Flow goes to all lower neighbours. Freeman (1991). Uses an exponent.
 };
 
+///Properties of the terrain which can be calculated
 enum class TerrainAttribute {
   SlopeRiserun,       ///< Horn (1981)
   SlopePercentage,    ///< Horn (1981)

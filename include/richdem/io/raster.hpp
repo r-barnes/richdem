@@ -53,22 +53,26 @@ struct RasterMetadata {
 ///A grid along with its metadata
 template<class T>
 struct Raster {
-  Array2D<T>     grid;
-  RasterMetadata meta;
+  Array2D<T>     grid; ///< Values of the cells, along with their NoData value
+  RasterMetadata meta; ///< Everything else
 };
 
 ///The dimensions, type, and metadata of a raster file
 struct RasterFileInfo {
-  int32_t        width  = 0;
-  int32_t        height = 0;
-  GDALDataType   dtype  = GDT_Unknown;
-  std::optional<double> no_data;
-  RasterMetadata meta;
+  int32_t        width  = 0;           ///< Number of cells in each row
+  int32_t        height = 0;           ///< Number of rows
+  GDALDataType   dtype  = GDT_Unknown; ///< Type of the cells
+  std::optional<double> no_data;       ///< Value of NoData cells, if there is one
+  RasterMetadata meta;                 ///< Everything else
 };
 
+///Closes a GDALDataset when its owner goes out of scope
 struct GDALDatasetCloser {
+  ///Closes the dataset
   void operator()(GDALDataset *ds) const { GDALClose(ds); }
 };
+
+///A GDALDataset which closes itself
 using GDALDatasetPtr = std::unique_ptr<GDALDataset, GDALDatasetCloser>;
 
 ///Open a raster for reading. Throws if it can't be opened. Thread-safe.

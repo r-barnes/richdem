@@ -12,7 +12,7 @@ RichDEM uses parallel processing and state of the art algorithms to quickly
 process even very large DEMs.
 
 RichDEM offers a variety of flow metrics, such as D8 and D∞. It can flood or
-breach depressions. It can calculate flow accumulation, slops, curvatures, &c.
+breach depressions. It can calculate flow accumulation, slopes, curvatures, &c.
 
 RichDEM is available as a performant C++ library, a low-dependency Python
 package, and a set of command-line tools.
@@ -61,124 +61,86 @@ A typical academic citation might read as follows:
 
 
 
-Compilation
------------
-
-To compile, first acquire the source code:
-
-    git clone --recursive https://github.com/r-barnes/richdem
-
-You will need a C++ compiler, *cmake*, and, optionally, *libgdal*. If you are
-using *conda*, you can install these requirements in a new environment with
-the following commands:
-
-    $ conda create -n richdem
-    $ conda activate richdem
-    $ conda install --file=requirements.txt -c conda-forge
-
-Then compile using the standard `cmake` sequence:
-
-    $ mkdir build
-    $ cd build
-    $ cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo ..
-    $ make -j 6    # Adjust to use more or fewer processors
-
-If you do not want to build *richdem* with *gdal*, use the `-DUSE_GDAL=OFF`
-option. To install *richdem*:
-
-    $ cmake --install . --prefix /my/install/prefix
-
-If you are using *conda*, `/my/install/prefix` should be `$CONDA_PREFIX`.
-
-RichDEM includes some programs to process extremely large digital elevation
-models, as well as for handling many DEM formats. Special prerequisites,
-automatically detected by cmake, are needed for these to compile: GDAL, MPI, and
-Boost. To install these on a Debian machine use:
-
-    sudo apt install openmpi-bin libgdal-dev libopenmpi-dev libboost-iostreams-dev
-
-
-
 As A Python Package
 -------------------
 
-### From source
+RichDEM accepts and returns ordinary NumPy arrays:
 
-After installing the *richdem* library (as described above), you can build
-*richdem* as a Python package. To do this, you will of course need Python
-(3.7+), which you can install with *conda*,
+```python
+import richdem as rd
 
-    $ conda install python
+filled = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
+accum  = rd.flow_accumulation(filled, "D8", nodata=-9999)
+slope  = rd.terrain_attribute(dem, "slope_degrees", cell_size=30, nodata=-9999)
+```
 
-You can now build the *richdem* Python package,
+To install it from source, you will need Python 3.9+ and a C++17 compiler:
 
-    $ cd wrappers/pyrichdem
-    $ pip install pybind11
-    $ python3 setup.py install --user
+    git clone https://github.com/r-barnes/richdem
+    pip install ./richdem/wrappers/pyrichdem
 
-### From conda
-
-To install a pre-built version of *richdem* using *conda*,
-
-    $ conda install richdem -c conda-forge
-
-### From Google Colabs
-
-You can compile and run RichDEM from source in Google Colabs by placing these
-commands into a cell and running it.
-
-    !pip install pybind11
-    !git clone --recursive https://github.com/r-barnes/richdem.git ghrichdem
-    !cd ghrichdem/wrappers/pyrichdem && pip install .
-
-### From PyPI using pip
-
-Get the package with:
-
-    $ pip install richdem
-
-And use:
-
-    >>> import richdem
-
-The command:
-
-    >>> help(richdem)
-
-provides all the relevant documentation.
+The versions of RichDEM presently on PyPI and conda-forge predate this interface.
 
 
 
 As A Command-line Tool
 ----------------------
 
-To get the command-line tools, install the Python package with:
+To get the command-line tools, include the `cli` extra:
 
-    pip3 install richdem
+    pip install "./richdem/wrappers/pyrichdem[cli]"
 
-The command-line tools are all named `rd_*`, so typing `rd_` on your command-
-line and hitting tab a few times should give you the full list of what's
-available.
+The tools are `rd_depression_filling`, `rd_breach_depressions`,
+`rd_flow_accumulation`, `rd_terrain_attribute`, `rd_info`, and `rd_compare`. The
+georeferencing and other metadata of the input are copied to the output, along with a
+record of the command which was run.
 
 
 
 As A Library
 ------------
 
-Upon compilation, point your library search path to the `include` directory.
-Include various files using, e.g.
+RichDEM's algorithms operate on flat, row-major arrays which you own:
 
-    #include "richdem/common/Array2D.hpp"
+```c++
+#include <richdem/interface.hpp>
 
-All files include extensive documentation. At this stage the location of certain
-functions may be subject to change. This will be noted in the `NEWS` file. (TODO)
+std::vector<float> dem(width*height), filled(width*height);
+
+richdem::fill_depressions<float>(
+  {dem.data(),    width, height},
+  {filled.data(), width, height},
+  -9999
+);
+```
+
+[interface.hpp](include/richdem/interface.hpp) describes all of the available
+functions. Prefer it to RichDEM's other headers, which are implementation details and
+may change.
+
+To compile RichDEM you will need a C++17 compiler, *cmake*, and, optionally, GDAL
+(for reading and writing rasters) and MPI (for the programs which process extremely
+large DEMs). On Debian and Ubuntu, these can be installed with:
+
+    sudo apt install cmake g++ libgdal-dev libopenmpi-dev
+
+Then compile using the standard `cmake` sequence:
+
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+    cmake --build build -j 6    # Adjust to use more or fewer processors
+    ctest --test-dir build
+
+If you do not want to build *richdem* with *gdal*, use the `-DUSE_GDAL=OFF` option. To
+install *richdem*:
+
+    cmake --install build --prefix /my/install/prefix
 
 
 
 As A Handy Collection of Tools
 ------------------------------
 
-Running `make` in the `apps` directory will produce a large number of useful
+Compiling RichDEM with *cmake* produces a large number of useful
 scripts which are essentially wrappers around standard uses of the RichDEM
 libraries. The [apps/README.md](apps/README.md) file and the apps themselves
 contain documentation explaining what they all do.

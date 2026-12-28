@@ -3,7 +3,12 @@ Terrain Attributes
 
 RichDEM can calculate a number of terrain attributes.
 
-.. todo:: TA_SPI TA_CTI
+.. code-block:: python
+
+    richdem.terrain_attribute(dem, 'slope_riserun', cell_size=30, nodata=-9999)
+
+The `cell_size` must be in the same units as the elevations. If this isn't
+possible, `zscale` can be used to convert the elevations.
 
 Slope
 --------------------------------------
@@ -22,19 +27,22 @@ chosen is the maximum of this surface and can be returned in several formats.
     import richdem as rd
     import numpy as np
     
-    beau  = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
-    slope = rd.TerrainAttribute(beau, attrib='slope_riserun')
-    rd.rdShow(slope, axes=False, cmap='jet', figsize=(8,5.5))
+    beau  = np.load('imgs/beauford.npz')['beauford']
+    slope = rd.terrain_attribute(beau, 'slope_riserun', nodata=-9999)
+    rd.show(slope, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
-Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_slope_riserun()`
-C++               `richdem::TA_slope_percentage()`
-C++               `richdem::TA_slope_degrees()`
-C++               `richdem::TA_slope_radians()`
-================= ==============================
+================= ==================================================
+Language          Attribute
+================= ==================================================
+Python            `'slope_riserun'`
+C++               `richdem::TerrainAttribute::SlopeRiserun`
+Python            `'slope_percentage'`
+C++               `richdem::TerrainAttribute::SlopePercentage`
+Python            `'slope_degrees'`
+C++               `richdem::TerrainAttribute::SlopeDegrees`
+Python            `'slope_radians'`
+C++               `richdem::TerrainAttribute::SlopeRadians`
+================= ==================================================
 
 
 
@@ -44,22 +52,23 @@ Aspect
     Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918
 
 Horn (1981) calculates aspect as the direction of the maximum slope of the focal
-cell. The value returned is in Degrees.
+cell. The value returned is in
+degrees clockwise from the top of the grid. Flat cells have an aspect of -1.
 
 .. plot::
     :width: 800pt
     :include-source:
     :context: close-figs
 
-    aspect = rd.TerrainAttribute(beau, attrib='aspect')
-    rd.rdShow(aspect, axes=False, cmap='jet', figsize=(8,5.5))
+    aspect = rd.terrain_attribute(beau, 'aspect', nodata=-9999)
+    rd.show(aspect, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
-Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_aspect()`
-================= ==============================
+================= ==================================================
+Language          Attribute
+================= ==================================================
+Python            `'aspect'`
+C++               `richdem::TerrainAttribute::Aspect`
+================= ==================================================
 
 
 
@@ -87,15 +96,15 @@ curvature of zero indicates a linear slope (C).
     :include-source:
     :context: close-figs
 
-    profile_curvature = rd.TerrainAttribute(beau, attrib='profile_curvature')
-    rd.rdShow(profile_curvature, axes=False, cmap='jet', figsize=(8,5.5))
+    profile_curvature = rd.terrain_attribute(beau, 'profile_curvature', nodata=-9999)
+    rd.show(profile_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
-Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_profile_curvature()`
-================= ==============================
+================= ==================================================
+Language          Attribute
+================= ==================================================
+Python            `'profile_curvature'`
+C++               `richdem::TerrainAttribute::ProfileCurvature`
+================= ==================================================
 
 
 
@@ -120,15 +129,15 @@ curvature of zero indicates a linear slope (C).
     :include-source:
     :context: close-figs
 
-    planform_curvature = rd.TerrainAttribute(beau, attrib='planform_curvature')
-    rd.rdShow(planform_curvature, axes=False, cmap='jet', figsize=(8,5.5))
+    planform_curvature = rd.terrain_attribute(beau, 'planform_curvature', nodata=-9999)
+    rd.show(planform_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
-Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_planform_curvature()`
-================= ==============================
+================= ==================================================
+Language          Attribute
+================= ==================================================
+Python            `'planform_curvature'`
+C++               `richdem::TerrainAttribute::PlanformCurvature`
+================= ==================================================
 
 
 
@@ -148,16 +157,12 @@ neighbours. It combines profile and planform curvature.
     :include-source:
     :context: close-figs
 
-    curvature = rd.TerrainAttribute(beau, attrib='curvature')
-    rd.rdShow(curvature, axes=False, cmap='jet', figsize=(8,5.5))
+    curvature = rd.terrain_attribute(beau, 'curvature', nodata=-9999)
+    rd.show(curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
-Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_curvature()`
-================= ==============================
-
-
-
-.. todo:: In the following diagram, the columns show the planform curves and the rows show the profile curve. The planform columns are positive, negative, and 0—going from left to right. The profiles curves are negative, positive, and 0—going from top to bottom.
+================= ==================================================
+Language          Attribute
+================= ==================================================
+Python            `'curvature'`
+C++               `richdem::TerrainAttribute::Curvature`
+================= ==================================================

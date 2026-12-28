@@ -221,7 +221,7 @@ PYBIND11_MODULE(_richdem, m) {
   m.attr("OCEAN")    = dephier::OCEAN;
 
   using Dep = dephier::Depression<double>;
-  py::class_<Dep>(m, "Depression")
+  py::class_<Dep>(m, "Depression", "A depression, which may contain smaller depressions. Properties which don't apply have the value NO_VALUE.")
     .def(py::init<>())
     .def_readonly("pit_cell",        &Dep::pit_cell,        "Flat index of the lowest cell in the depression. If several cells are equally low, one of them is chosen arbitrarily.")
     .def_readonly("out_cell",        &Dep::out_cell,        "Flat index of the outlet cell. If there are several outlets at the same elevation, one of them is chosen arbitrarily.")

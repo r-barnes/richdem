@@ -16,14 +16,7 @@
 import importlib.metadata
 import os
 import subprocess
-import sys
 
-# If extensions (or modules to document with autodoc) are in another directory,
-# add these directories to sys.path here. If the directory is relative to the
-# documentation root, use os.path.abspath to make it absolute, like shown here.
-sys.path.insert(0, os.path.abspath('../wrappers/pyrichdem/'))
-
-sys.path.append(os.path.abspath('.'))
 
 # if not os.path.exists('../data/beauford.tif'):
 #   print('Extracting Beauford data for figure generation...')
@@ -100,7 +93,7 @@ exclude_patterns = ['.build', 'release.rst']
 
 # The reST default role (used for this markup: `text`) to use for all
 # documents.
-default_role = 'any'
+default_role = 'literal'
 
 # If true, '()' will be appended to :func: etc. cross-reference text.
 #add_function_parentheses = True
@@ -309,7 +302,7 @@ texinfo_documents = [
 #texinfo_no_detailmenu = False
 
 primary_domain     = 'cpp'
-highlight_language = 'cpp'
+highlight_language = 'none'
 
 
 def generate_doxygen_xml(app):
@@ -317,14 +310,8 @@ def generate_doxygen_xml(app):
     if not os.path.exists(build_dir):
         os.mkdir(build_dir)
 
-    try:
-        subprocess.call(['doxygen', '--version'])
-        retcode = subprocess.call(['doxygen'], cwd=app.confdir)
-        if retcode < 0:
-            sys.stderr.write("doxygen error code: {}\n".format(-retcode))
-    except OSError as e:
-        sys.stderr.write("doxygen execution failed: {}\n".format(e))
-
+    # The Doxyfile makes warnings into errors
+    subprocess.run(['doxygen'], cwd=app.confdir, check=True)
 
 def setup(app):
     """Add hook for building doxygen xml when needed"""

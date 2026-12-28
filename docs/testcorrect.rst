@@ -1,23 +1,44 @@
 Testing Methodology
 ===================
 
-Simple algorithms are shown to be correct through visual inspection and
-comparison against hand-crafted examples. Correctness for more complex
-algorithms is often "boot-strapped" by comparing the results of simple
-algorithms versus the complex algorithms on a large number of randomly-generated
-datasets.
+RichDEM's algorithms are tested automatically on every change. There are two sets of
+tests.
 
-This is a work in progress. TODO
+The **Python tests** (`wrappers/pyrichdem/tests`) verify the algorithms themselves by
+way of the generic interface. Each algorithm is run on many small, randomly-generated
+terrains. These include terrains with flat areas, with holes in the data, and with
+only a single row or column of cells. The results are checked in several ways:
 
-Correctness
-===========
+- **Comparison with a reference.** `reference.py` contains implementations which
+  are slow, but simple enough to be verified by inspection. They use neither the
+  code nor the approach of the algorithms they test. For example, depression-filling
+  is compared against Planchon and Darboux (2002) and flow accumulation is compared
+  against the solution of a system of linear equations.
 
-Correctness is established via a number of methodologies building from code
-inspection in the simplest cases to output comparison between simple and complex
-implementations.
+- **Properties.** For example, there are no depressions after breaching, the
+  proportions of a cell's flow add up to one, and Fill-Spill-Merge neither creates
+  nor destroys water.
 
-Correctness is noted in source code comments under `@correctness` sections.
-These are, in turn, printed to the Doxygen documentation output.
+- **Analytic solutions.** For example, the slope and aspect of a plane are known.
 
-A master list of how correctness was established for each algorithm is available
-at [tests/README.md](tests/README.md).
+- **Invariance.** Results can't depend on the data type, the memory layout, or the
+  value used for *NoData*. Rotating the terrain rotates the results.
+
+The **C++ tests** (`tests/`) compare algorithms which should have identical results,
+such as the many ways of filling depressions; compare the output of algorithms to
+that of hand-crafted examples; and cover parts of RichDEM which aren't available from
+Python, such as reading and writing rasters.
+
+The programs for very large datasets (`programs/`) are compiled by the automated
+tests, but aren't run.
+
+
+Known Problems
+==============
+
+- Constrained breaching doesn't reproduce a manually calculated example. See
+  :doc:`depression_breaching`. A test for this is expected to fail.
+
+- `parallel_priority_flood` treats *NoData* cells in the interior of a DEM as
+  terrain, so it may overwrite them and overfill the surrounding area. The other
+  depression-filling algorithms don't.

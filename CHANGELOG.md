@@ -1,3 +1,60 @@
+Unreleased (3.0.0)
+==================
+
+This release replaces RichDEM's interface. Existing code will need to be changed.
+
+Results which differ from those of previous versions:
+
+* Depression-filling lets water drain into NoData cells in the interior of a DEM.
+  Previously, such cells were given elevations and the terrain around them was
+  raised.
+* D∞ gave each of the two neighbours receiving flow the proportion meant for the other.
+* D4 and Rho4 flow accumulation sent flow to the wrong neighbours.
+* Holmgren, Freeman, Quinn, and Rho4 lost flow on very gentle slopes, such as those from
+  epsilon filling.
+* D8 flow accumulation from flow directions (`d8_flow_accum`) and
+  `dinf_upslope_area` were sometimes wrong when using several threads.
+* Fill-Spill-Merge mistook cells flowing into the first cell of the grid for pits.
+* Terrain attributes use NaN for NoData. Flat cells have an aspect of -1.
+* Rho8 and Rho4 take a seed and don't depend on the number of threads.
+
+C++:
+
+* Add `richdem/interface.hpp`, a generic interface which operates on flat arrays.
+* `Array2D` and `Array3D` no longer hold filenames, projections, geotransforms, or other
+  metadata. Use `Raster`, `ReadRaster`, and `WriteRaster` from
+  `richdem/io/raster.hpp` instead.
+* NoData is optional and can be NaN.
+* Functions which depend on the size of a cell take a `CellSize`.
+* The version is only defined in `richdem/common/version.hpp`.
+
+Python:
+
+* Functions accept and return NumPy arrays. `rdarray` and `rd3array` are gone.
+* `LoadGDAL` and `SaveGDAL` are gone. Use a library such as rasterio.
+* Functions have new names:
+
+  | Old                          | New                                  |
+  |------------------------------|--------------------------------------|
+  | `FillDepressions`            | `fill_depressions`                   |
+  | `BreachDepressions`          | `breach_depressions`                 |
+  | `ResolveFlats`               | `resolve_flats`                      |
+  | `FlowProportions`            | `flow_proportions`                   |
+  | `FlowAccumulation`           | `flow_accumulation`                  |
+  | `FlowAccumFromProps`         | `flow_accumulation_from_proportions` |
+  | `TerrainAttribute`           | `terrain_attribute`                  |
+  | `get_depression_hierarchy`   | `depression_hierarchy`               |
+  | `generate_perlin_terrain`    | `perlin_terrain`                     |
+  | `rdShow`                     | `show`                               |
+
+* The command-line tools require rasterio: `pip install 'richdem[cli]'`.
+* `rd_breach_depressions` saves its result. Previously, it saved its input.
+
+Known problems:
+
+* Constrained breaching (`Lindsay2016`) doesn't reproduce a manually calculated example.
+* `parallel_priority_flood` still treats NoData cells in the interior of a DEM as terrain.
+
 2022-02-11 (2.3.1)
 ==================
 

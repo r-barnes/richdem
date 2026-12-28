@@ -29,8 +29,8 @@ For reference, the original DEM appears as follows:
     import richdem as rd
     import numpy as np
     
-    beau    = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
-    beaufig = rd.rdShow(beau, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    beau    = np.load('imgs/beauford.npz')['beauford']
+    beaufig = rd.show(beau, nodata=-9999, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 
 Complete Breaching
@@ -48,8 +48,8 @@ The result looks as follows:
     :include-source:
     :context: close-figs
 
-    beau_breached    = rd.BreachDepressions(beau, in_place=False)
-    beaufig_breached = rd.rdShow(beau_breached, ignore_colours=[0], axes=False, cmap='jet', vmin=beaufig['vmin'], vmax=beaufig['vmax'], figsize=(8,5.5))
+    beau_breached    = rd.breach_depressions(beau, nodata=-9999)
+    beaufig_breached = rd.show(beau_breached, nodata=-9999, ignore=[0], axes=False, cmap='jet', vmin=beaufig['vmin'], vmax=beaufig['vmax'], figsize=(8,5.5))
 
 We can visualize the difference between the two like so:
 
@@ -59,21 +59,37 @@ We can visualize the difference between the two like so:
     :context: close-figs
 
     beau_diff    = beau_breached - beau
-    beaufig_diff = rd.rdShow(beau_diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    beaufig_diff = rd.show(beau_diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 Complete Breaching is available via the following commands:
 
 ================= ==============================
 Language          Command
 ================= ==============================
-Python            `richdem.BreachDepressions()`
-C++               `richdem::BreachDepressions<Topology>()`
+Python            `richdem.breach_depressions(dem)`
+C++               `richdem::breach_depressions(...)`
+Command line      `rd_breach_depressions`
 ================= ==============================
 
 +-------------------------------+--------------------------------------+
 |Pros                           |  Cons                                |
 +-------------------------------+--------------------------------------+
-| - Minimal Modifcations to DEM | - Slightly slower                    |
+| - Minimal Modifications to DEM| - Slightly slower                    |
 | - Simple                      |                                      |
 +-------------------------------+--------------------------------------+
 
+
+
+Constrained Breaching
+----------------------------
+
+Lindsay (2016) also describes breaching which is limited to channels of a given
+length and depth. RichDEM contains an implementation of this
+(`richdem::Lindsay2016()`), which the `rd_depressions_breach.exe` app uses for its
+selective and constrained modes.
+
+.. warning::
+
+    This implementation is known to be incorrect: it doesn't reproduce a manually
+    calculated example. For this reason, it isn't available from Python or from
+    `richdem/interface.hpp`. Don't use it.

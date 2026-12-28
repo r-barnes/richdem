@@ -19,14 +19,14 @@ D8 metric:
     import richdem as rd
     import numpy as np
 
-    dem = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
+    dem = np.load('imgs/beauford.npz')['beauford']
 
     #Fill depressions with epsilon gradient to ensure drainage
-    rd.FillDepressions(dem, epsilon=True, in_place=True)
+    dem = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
 
     #Get flow accumulation with no explicit weighting. The default will be 1.
-    accum_d8 = rd.FlowAccumulation(dem, method='D8')
-    d8_fig = rd.rdShow(accum_d8, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    accum_d8 = rd.flow_accumulation(dem, 'D8', nodata=-9999)
+    d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 But the amount of flow produced per cell can also be varied. For example, the
 amount of flow generated could be uniform random:
@@ -37,13 +37,11 @@ amount of flow generated could be uniform random:
     :context: close-figs
 
     #Generate a random flow field
-    accum  = np.random.random(size=dem.shape)
+    weights = np.random.random(size=dem.shape)
 
-    #Modify the flow field into a flow accumulation field in place. A view of
-    #the modified data is returned as a metadata-enriched rdarray.
-    accum  = rd.FlowAccumulation(dem, method='D8', weights=accum, in_place=True)
+    accum = rd.flow_accumulation(dem, 'D8', nodata=-9999, weights=weights)
 
-    d8_fig = rd.rdShow(accum, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to an area, as if there were a
 localized rain event:
@@ -62,11 +60,9 @@ localized rain event:
     #Take only those cells within a radius
     circle = (circle < 200**2).astype('float64')
 
-    #Don't modify the original accumulation data. Return a new matrix with flow 
-    #accumulation values.
-    accum  = rd.FlowAccumulation(dem, method='D8', weights=circle, in_place=False)
+    accum = rd.flow_accumulation(dem, 'D8', nodata=-9999, weights=circle)
 
-    d8_fig = rd.rdShow(accum, ignore_colours=[0], figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to part of a region, as though a
 mountain range were affecting weather:
@@ -80,16 +76,14 @@ mountain range were affecting weather:
     yy, xx = np.mgrid[:dem.shape[0], :dem.shape[1]]
 
     #Create nominal weights
-    accum = rd.rdarray(np.ones(shape=dem.shape).astype('float64'), no_data=-1)
+    weights = np.ones(dem.shape)
 
     #Increase weights on right-hand side of field
-    accum[xx>dem.shape[1]/2] *= 50
+    weights[xx>dem.shape[1]/2] *= 50
 
-    #Don't modify the original accumulation data. Return a new matrix with flow 
-    #accumulation values.
-    rd.FlowAccumulation(dem, method='D8', weights=accum, in_place=True)
+    accum = rd.flow_accumulation(dem, 'D8', nodata=-9999, weights=weights)
 
-    d8_fig = rd.rdShow(accum, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 
 
@@ -103,10 +97,10 @@ Flow accumulation can also be generated from raw flow proportions:
     :include-source:
     :context: close-figs
 
-    props = rd.FlowProportions(dem, method='Freeman', exponent=1.1)
+    props = rd.flow_proportions(dem, 'Freeman', nodata=-9999, exponent=1.1)
 
     #30% of the flow moving along any route is absorbed
     props[props>0] *= 0.7
-    accum = rd.FlowAccumFromProps(props=props)
+    accum = rd.flow_accumulation_from_proportions(props)
 
-    rd.rdShow(accum, ignore_colours=[0], figsize=(8,5.5), axes=False, cmap='jet', zxmin=450, zxmax=550, zymin=550, zymax=450)
+    rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))
