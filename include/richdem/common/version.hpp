@@ -10,6 +10,9 @@
 #include <string>
 #include <iostream>
 
+///Version of RichDEM. CMake and the Python package's setup.py read it from here.
+#define RICHDEM_VERSION "3.0.0.dev0"
+
 namespace richdem {
 
 #ifndef RICHDEM_GIT_HASH
@@ -31,7 +34,7 @@ namespace richdem {
 #endif
 
 ///Richdem vX.X.X
-const std::string program_name = "RichDEM v2.2.9";
+const std::string program_name = "RichDEM v" RICHDEM_VERSION;
 
 ///Richard Barnes
 const std::string author_name  = "Richard Barnes";

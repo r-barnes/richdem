@@ -1,5 +1,6 @@
 add_executable(richdem_unittests
   fsm_tests.cpp
+  interface_tests.cpp
   test_main.cpp
   tests.cpp
 )

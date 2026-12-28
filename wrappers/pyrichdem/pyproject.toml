@@ -1,2 +1,47 @@
 [build-system]
-requires = ["pybind11", "numpy", "setuptools", "wheel"]
+requires = ["pybind11>=2.9.1", "setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "richdem"
+description = "High-Performance Terrain Analysis"
+readme = "README.md"
+license = { text = "GPLv3" }
+authors = [{ name = "Richard Barnes", email = "rbarnes@umn.edu" }]
+keywords = ["GIS", "terrain", "hydrology", "geomorphology", "raster"]
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.20"]
+dynamic = ["version"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Education",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: GIS",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+]
+
+[project.optional-dependencies]
+cli = ["rasterio"]
+plot = ["matplotlib"]
+test = ["pytest", "rasterio", "matplotlib"]
+
+[project.scripts]
+rd_depression_filling = "richdem.cli:fill_depressions"
+rd_breach_depressions = "richdem.cli:breach_depressions"
+rd_flow_accumulation = "richdem.cli:flow_accumulation"
+rd_terrain_attribute = "richdem.cli:terrain_attribute"
+rd_info = "richdem.cli:info"
+rd_compare = "richdem.cli:compare"
+
+[project.urls]
+Homepage = "https://github.com/r-barnes/richdem"
+Documentation = "https://richdem.com"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["lib"]

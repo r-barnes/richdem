@@ -1,0 +1,510 @@
+#include <richdem/interface.hpp>
+
+#include <richdem/common/Array2D.hpp>
+#include <richdem/common/Array3D.hpp>
+#include <richdem/depressions/depressions.hpp>
+#include <richdem/depressions/fill_spill_merge.hpp>
+#include <richdem/flats/flats.hpp>
+#include <richdem/flowmet/Fairfield1991.hpp>
+#include <richdem/flowmet/Freeman1991.hpp>
+#include <richdem/flowmet/Holmgren1994.hpp>
+#include <richdem/flowmet/OCallaghan1984.hpp>
+#include <richdem/flowmet/Quinn1991.hpp>
+#include <richdem/flowmet/Tarboton1997.hpp>
+#include <richdem/methods/flow_accumulation_generic.hpp>
+#include <richdem/methods/terrain_attributes.hpp>
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+namespace richdem {
+
+namespace {
+
+constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
+
+///Many of the algorithms require that NoData be less than every elevation. To
+///ensure this, and to limit the number of types for which the algorithms must
+///be compiled, the algorithms operate on one of these types. Each has room for
+///every value of the types it stands in for along with the NoData sentinel.
+///(The exception is 64-bit integers, which are checked at run-time.)
+template<class T>
+using Work = std::conditional_t<std::is_floating_point_v<T>, T,
+             std::conditional_t<(sizeof(T)<=2), int32_t, int64_t>>;
+
+template<class W>
+constexpr W work_no_data(){
+  if constexpr(std::is_floating_point_v<W>)
+    return -std::numeric_limits<W>::infinity();
+  else
+    return std::numeric_limits<W>::lowest();
+}
+
+template<class T>
+bool equals_no_data(const T val, const std::optional<T> &no_data){
+  if(!no_data)
+    return false;
+  if constexpr(std::is_floating_point_v<T>)
+    return val==*no_data || (std::isnan(val) && std::isnan(*no_data));
+  else
+    return val==*no_data;
+}
+
+template<class T>
+void check_grid(const GridView<T> &grid, const std::string &name){
+  if(grid.data==nullptr)
+    throw std::invalid_argument(name+" has no data!");
+  if(grid.width<1 || grid.height<1)
+    throw std::invalid_argument(name+" must have at least one cell!");
+  //The algorithms use 32-bit signed integers for the addresses of cells
+  constexpr int64_t max_cells = std::numeric_limits<int32_t>::max();
+  if(grid.width>max_cells/grid.height)
+    throw std::invalid_argument(name+" has too many cells! At most "+std::to_string(max_cells)+" are supported.");
+}
+
+template<class T, class U>
+void check_same_size(const GridView<T> &a, const std::string &a_name, const GridView<U> &b, const std::string &b_name){
+  check_grid(b, b_name);
+  if(a.width!=b.width || a.height!=b.height)
+    throw std::invalid_argument(a_name+" and "+b_name+" must have the same dimensions!");
+}
+
+template<class T>
+Array2D<T> wrap(const GridView<T> &grid){
+  return Array2D<T>(grid.data, grid.width, grid.height);
+}
+
+///Copy a grid into the form needed by the algorithms
+template<class T>
+Array2D<Work<T>> to_work(const GridView<const T> &grid, const std::optional<T> &no_data, const std::string &name){
+  using W = Work<T>;
+  check_grid(grid, name);
+
+  Array2D<W> ret(grid.width, grid.height);
+  ret.setNoData(work_no_data<W>());
+
+  bool not_finite   = false;
+  bool out_of_range = false;
+
+  #pragma omp parallel for reduction(||:not_finite) reduction(||:out_of_range)
+  for(int64_t i=0;i<grid.size();i++){
+    const T val = grid.data[i];
+    if(equals_no_data(val, no_data)){
+      ret(i) = work_no_data<W>();
+      continue;
+    }
+    if constexpr(std::is_floating_point_v<T>){
+      not_finite = not_finite || !std::isfinite(val);
+    } else if constexpr(std::is_same_v<T, uint64_t>){
+      out_of_range = out_of_range || val>static_cast<uint64_t>(std::numeric_limits<W>::max());
+    } else if constexpr(std::is_same_v<T, W>){
+      out_of_range = out_of_range || val==work_no_data<W>();
+    }
+    ret(i) = static_cast<W>(val);
+  }
+
+  if(not_finite)
+    throw std::invalid_argument(name+" contains infinite or NaN values which aren't marked as NoData!");
+  if(out_of_range)
+    throw std::invalid_argument(name+" contains integers which are too large in magnitude!");
+
+  return ret;
+}
+
+///Copy the result of an algorithm to the output, leaving NoData cells alone
+template<class T>
+void from_work(const Array2D<Work<T>> &work, const GridView<T> &out, const std::optional<T> &no_data){
+  #pragma omp parallel for
+  for(int64_t i=0;i<out.size();i++)
+    out.data[i] = work.isNoData(i) ? *no_data : static_cast<T>(work(i));
+}
+
+void fill_weights(const GridView<double> &accum, const GridView<const double> &weights){
+  check_grid(accum, "The accumulation");
+  if(weights.data!=nullptr)
+    check_same_size(weights, "The weights", accum, "the accumulation");
+
+  #pragma omp parallel for
+  for(int64_t i=0;i<accum.size();i++)
+    accum.data[i] = (weights.data==nullptr) ? 1 : weights.data[i];
+}
+
+///Accumulates flow and marks cells without data with NaN
+void accumulate(const Array3D<float> &props, const GridView<double> &accum){
+  auto wrapped = wrap(accum);
+  FlowAccumulation(props, wrapped);
+  #pragma omp parallel for
+  for(int64_t i=0;i<accum.size();i++)
+    if(props.isNoData(i))
+      accum.data[i] = NaN;
+}
+
+[[noreturn]] void bad_enum(const std::string &name){
+  throw std::invalid_argument("Unrecognised "+name+"!");
+}
+
+}
+
+
+
+bool uses_exponent(const FlowMetric metric){
+  return metric==FlowMetric::Holmgren || metric==FlowMetric::Freeman;
+}
+
+
+
+template<class T>
+void fill_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology, bool epsilon){
+  if(epsilon && !std::is_floating_point_v<T>)
+    throw std::invalid_argument("Filling with an epsilon gradient requires floating-point elevations!");
+
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+
+  switch(topology){
+    case Topology::D8:
+      if constexpr(std::is_floating_point_v<T>)
+        if(epsilon){ FillDepressionsEpsilon<Topology::D8>(work); break; }
+      FillDepressions<Topology::D8>(work);
+      break;
+    case Topology::D4:
+      if constexpr(std::is_floating_point_v<T>)
+        if(epsilon){ FillDepressionsEpsilon<Topology::D4>(work); break; }
+      FillDepressions<Topology::D4>(work);
+      break;
+    default:
+      bad_enum("topology");
+  }
+
+  from_work<T>(work, out, no_data);
+}
+
+
+
+template<class T>
+void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+
+  switch(topology){
+    case Topology::D8: BreachDepressions<Topology::D8>(work); break;
+    case Topology::D4: BreachDepressions<Topology::D4>(work); break;
+    default: bad_enum("topology");
+  }
+
+  from_work<T>(work, out, no_data);
+}
+
+
+
+template<class T>
+bool has_depressions(GridView<const T> dem, NoData<T> no_data, Topology topology){
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+
+  switch(topology){
+    case Topology::D8: return HasDepressions<Topology::D8>(work);
+    case Topology::D4: return HasDepressions<Topology::D4>(work);
+    default: bad_enum("topology");
+  }
+}
+
+
+
+template<class T>
+void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
+  if constexpr(std::is_floating_point_v<T>){
+    auto work = to_work<T>(dem, no_data, "The DEM");
+    check_same_size(dem, "The DEM", out, "the output");
+    ResolveFlatsEpsilon(work);
+    from_work<T>(work, out, no_data);
+  } else {
+    (void)dem; (void)out; (void)no_data;
+    throw std::invalid_argument("Resolving flats requires floating-point elevations!");
+  }
+}
+
+
+
+template<class T>
+void flow_proportions(GridView<const T> dem, float *props, FlowMetric metric, NoData<T> no_data, std::optional<double> exponent, uint64_t seed){
+  if(uses_exponent(metric)){
+    if(!exponent)
+      throw std::invalid_argument("This flow metric requires an exponent!");
+    if(!(*exponent>0) || !std::isfinite(*exponent))
+      throw std::invalid_argument("The exponent must be positive!");
+  } else if(exponent) {
+    throw std::invalid_argument("This flow metric doesn't use an exponent!");
+  }
+  if(props==nullptr)
+    throw std::invalid_argument("The proportions have no data!");
+
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  Array3D<float> out(props, dem.width, dem.height);
+
+  switch(metric){
+    case FlowMetric::D8:       FM_OCallaghan<Topology::D8>(work, out);  break;
+    case FlowMetric::D4:       FM_OCallaghan<Topology::D4>(work, out);  break;
+    case FlowMetric::Rho8:     FM_Rho8    (work, out, seed);            break;
+    case FlowMetric::Rho4:     FM_Rho4    (work, out, seed);            break;
+    case FlowMetric::Dinf:     FM_Tarboton(work, out);                  break;
+    case FlowMetric::Quinn:    FM_Quinn   (work, out);                  break;
+    case FlowMetric::Holmgren: FM_Holmgren(work, out, *exponent);       break;
+    case FlowMetric::Freeman:  FM_Freeman (work, out, *exponent);       break;
+    default: bad_enum("flow metric");
+  }
+}
+
+
+
+void flow_accumulation(const float *props, GridView<double> accum, GridView<const double> weights){
+  if(props==nullptr)
+    throw std::invalid_argument("The proportions have no data!");
+  fill_weights(accum, weights);
+
+  Array3D<float> props_in(const_cast<float*>(props), accum.width, accum.height);
+  props_in.setNoData(NO_DATA_GEN);
+
+  //The proportions may not have come from flow_proportions(), so make sure that
+  //they don't send flow off of the grid
+  bool leaves_grid = false;
+  const auto check = [&](const int x, const int y){
+    if(!props_in.isNoData(x,y))
+      for(int n=1;n<=8;n++)
+        leaves_grid = leaves_grid || props_in(x,y,n)>0;
+  };
+  for(int x=0;x<accum.width;x++){  check(x,0); check(x,accum.height-1); }
+  for(int y=0;y<accum.height;y++){ check(0,y); check(accum.width-1,y);  }
+  if(leaves_grid)
+    throw std::invalid_argument("Cells on the edge of the grid must not direct flow anywhere!");
+
+  accumulate(props_in, accum);
+}
+
+
+
+template<class T>
+void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accum, NoData<T> no_data, GridView<const double> weights){
+  check_grid(flowdirs, "The flow directions");
+  check_same_size(flowdirs, "The flow directions", accum, "the accumulation");
+
+  const auto nd = std::optional<T>(no_data);
+  const auto direction = [&](const int64_t i){
+    const T val = flowdirs.data[i];
+    for(int n=0;n<=8;n++)
+      if(val==static_cast<T>(n))
+        return n;
+    throw std::invalid_argument("Flow directions must be in the range 0-8!");
+  };
+  //Address of the cell which receives flow from cell i, or -1 if there isn't one
+  const auto receiver = [&](const int64_t i) -> int64_t {
+    if(equals_no_data<T>(flowdirs.data[i], nd))
+      return -1;
+    const int n = direction(i);
+    if(n==NO_FLOW)
+      return -1;
+    const int64_t nx = i%flowdirs.width+d8x[n];
+    const int64_t ny = i/flowdirs.width+d8y[n];
+    if(nx<0 || ny<0 || nx>=flowdirs.width || ny>=flowdirs.height)
+      return -1;
+    const int64_t ni = ny*flowdirs.width+nx;
+    return equals_no_data<T>(flowdirs.data[ni], nd) ? -1 : ni;
+  };
+
+  //Number of neighbours from which each cell awaits flow
+  std::vector<uint8_t> dependencies(flowdirs.size(), 0);
+  for(int64_t i=0;i<flowdirs.size();i++){
+    const auto ni = receiver(i);
+    if(ni!=-1)
+      dependencies[ni]++;
+  }
+
+  fill_weights(accum, weights);
+
+  //Follow each flow path downstream until reaching a cell which still awaits
+  //flow from another path
+  int64_t processed = 0;
+  std::vector<bool> done(flowdirs.size(), false);
+  for(int64_t start=0;start<flowdirs.size();start++){
+    int64_t c = start;
+    while(c!=-1 && !done[c] && dependencies[c]==0){
+      done[c] = true;
+      processed++;
+      const auto ni = receiver(c);
+      if(ni!=-1){
+        accum.data[ni] += accum.data[c];
+        dependencies[ni]--;
+      }
+      c = ni;
+    }
+  }
+
+  if(processed!=flowdirs.size())
+    throw std::invalid_argument("The flow directions contain a loop!");
+
+  for(int64_t i=0;i<flowdirs.size();i++)
+    if(equals_no_data<T>(flowdirs.data[i], nd))
+      accum.data[i] = NaN;
+}
+
+
+
+template<class T>
+void terrain_attribute(GridView<const T> dem, GridView<float> out, TerrainAttribute attribute, CellSize cell, NoData<T> no_data, double zscale){
+  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y))
+    throw std::invalid_argument("Cell dimensions must be positive!");
+  if(!std::isfinite(zscale))
+    throw std::invalid_argument("The z-scale must be finite!");
+
+  const bool is_curvature =
+       attribute==TerrainAttribute::Curvature
+    || attribute==TerrainAttribute::PlanformCurvature
+    || attribute==TerrainAttribute::ProfileCurvature;
+  if(is_curvature && cell.x!=cell.y)
+    throw std::invalid_argument("Curvatures can only be calculated for square cells!");
+
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+  auto result = wrap(out);
+
+  switch(attribute){
+    case TerrainAttribute::SlopeRiserun:      TA_slope_riserun     (work, result, cell, zscale); break;
+    case TerrainAttribute::SlopePercentage:   TA_slope_percentage  (work, result, cell, zscale); break;
+    case TerrainAttribute::SlopeDegrees:      TA_slope_degrees     (work, result, cell, zscale); break;
+    case TerrainAttribute::SlopeRadians:      TA_slope_radians     (work, result, cell, zscale); break;
+    case TerrainAttribute::Aspect:            TA_aspect            (work, result, cell, zscale); break;
+    case TerrainAttribute::Curvature:         TA_curvature         (work, result, cell, zscale); break;
+    case TerrainAttribute::PlanformCurvature: TA_planform_curvature(work, result, cell, zscale); break;
+    case TerrainAttribute::ProfileCurvature:  TA_profile_curvature (work, result, cell, zscale); break;
+    default: bad_enum("terrain attribute");
+  }
+}
+
+
+
+void ocean_from_edge(GridView<const double> dem, GridView<uint8_t> ocean, double level, NoData<double> no_data){
+  //NoData is lower than every level, so it's treated like any other ocean
+  const auto work = to_work<double>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", ocean, "the ocean");
+  if(std::isnan(level))
+    throw std::invalid_argument("The level of the ocean must not be NaN!");
+
+  std::vector<int64_t> frontier;
+  const auto visit = [&](const int64_t x, const int64_t y){
+    const auto i = y*dem.width+x;
+    if(ocean.data[i]==0 && work(i)<=level){
+      ocean.data[i] = 1;
+      frontier.push_back(i);
+    }
+  };
+
+  for(int64_t i=0;i<dem.size();i++)
+    ocean.data[i] = work.isNoData(i);
+  for(int64_t i=0;i<dem.size();i++)
+    if(ocean.data[i])
+      frontier.push_back(i);
+
+  for(int64_t x=0;x<dem.width;x++){  visit(x,0); visit(x,dem.height-1); }
+  for(int64_t y=0;y<dem.height;y++){ visit(0,y); visit(dem.width-1,y);  }
+
+  while(!frontier.empty()){
+    const auto c = frontier.back();
+    frontier.pop_back();
+    const auto cx = c%dem.width;
+    const auto cy = c/dem.width;
+    for(int n=1;n<=8;n++)
+      if(work.inGrid(cx+d8x[n], cy+d8y[n]))
+        visit(cx+d8x[n], cy+d8y[n]);
+  }
+}
+
+
+
+dephier::DepressionHierarchy<double> depression_hierarchy(
+  GridView<const double> dem,
+  GridView<const uint8_t> ocean,
+  GridView<dephier::dh_label_t> labels,
+  GridView<flowdir_t> flowdirs,
+  NoData<double> no_data
+){
+  const auto work = to_work<double>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", ocean,    "the ocean");
+  check_same_size(dem, "The DEM", labels,   "the labels");
+  check_same_size(dem, "The DEM", flowdirs, "the flow directions");
+
+  int64_t ocean_cells = 0;
+  for(int64_t i=0;i<dem.size();i++){
+    const bool is_ocean = ocean.data[i]!=0 || work.isNoData(i);
+    labels.data[i]      = is_ocean ? dephier::OCEAN : dephier::NO_DEP;
+    flowdirs.data[i]    = NO_FLOW;
+    ocean_cells        += is_ocean;
+  }
+  if(ocean_cells==0)
+    throw std::invalid_argument("At least one cell must be ocean!");
+
+  if(ocean_cells==dem.size()){ //There is nothing but ocean
+    dephier::DepressionHierarchy<double> ret(1);
+    ret[0].pit_elev = -std::numeric_limits<double>::infinity();
+    return ret;
+  }
+
+  auto labels_out   = wrap(labels);
+  auto flowdirs_out = wrap(flowdirs);
+  return dephier::GetDepressionHierarchy<double, Topology::D8>(work, labels_out, flowdirs_out);
+}
+
+
+
+void fill_spill_merge(
+  GridView<const double> dem,
+  GridView<const dephier::dh_label_t> labels,
+  GridView<const flowdir_t> flowdirs,
+  dephier::DepressionHierarchy<double> &hierarchy,
+  GridView<double> wtd
+){
+  check_grid(dem, "The DEM");
+  check_same_size(dem, "The DEM", labels,   "the labels");
+  check_same_size(dem, "The DEM", flowdirs, "the flow directions");
+  check_same_size(dem, "The DEM", wtd,      "the water table depth");
+  for(int64_t i=0;i<dem.size();i++){
+    if(labels.data[i]>=hierarchy.size())
+      throw std::invalid_argument("The labels don't belong to this depression hierarchy!");
+    if(flowdirs.data[i]<0 || flowdirs.data[i]>8)
+      throw std::invalid_argument("Flow directions must be in the range 0-8!");
+    if(labels.data[i]==dephier::OCEAN && flowdirs.data[i]==NO_FLOW)
+      wtd.data[i] = 0;
+    else if(!std::isfinite(wtd.data[i]))
+      throw std::invalid_argument("The water table depth contains infinite or NaN values!");
+  }
+
+  const Array2D<double>              dem_in     (const_cast<double*>(dem.data),                   dem.width, dem.height);
+  const Array2D<dephier::dh_label_t> labels_in  (const_cast<dephier::dh_label_t*>(labels.data),   dem.width, dem.height);
+  const Array2D<flowdir_t>           flowdirs_in(const_cast<flowdir_t*>(flowdirs.data),           dem.width, dem.height);
+  auto wtd_out = wrap(wtd);
+  dephier::FillSpillMerge(dem_in, labels_in, flowdirs_in, hierarchy, wtd_out);
+}
+
+
+
+#define RICHDEM_INSTANTIATE(T)                                                                                                     \
+  template void fill_depressions         <T>(GridView<const T>, GridView<T>, NoData<T>, Topology, bool);                           \
+  template void breach_depressions       <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                                 \
+  template bool has_depressions          <T>(GridView<const T>, NoData<T>, Topology);                                              \
+  template void resolve_flats            <T>(GridView<const T>, GridView<T>, NoData<T>);                                           \
+  template void flow_proportions         <T>(GridView<const T>, float*, FlowMetric, NoData<T>, std::optional<double>, uint64_t);   \
+  template void flow_accumulation_from_d8<T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>);              \
+  template void terrain_attribute        <T>(GridView<const T>, GridView<float>, TerrainAttribute, CellSize, NoData<T>, double);
+
+RICHDEM_INSTANTIATE(float)
+RICHDEM_INSTANTIATE(double)
+RICHDEM_INSTANTIATE(int8_t)
+RICHDEM_INSTANTIATE(int16_t)
+RICHDEM_INSTANTIATE(int32_t)
+RICHDEM_INSTANTIATE(int64_t)
+RICHDEM_INSTANTIATE(uint8_t)
+RICHDEM_INSTANTIATE(uint16_t)
+RICHDEM_INSTANTIATE(uint32_t)
+RICHDEM_INSTANTIATE(uint64_t)
+
+}

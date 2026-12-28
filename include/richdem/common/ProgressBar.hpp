@@ -46,7 +46,9 @@ class ProgressBar{
 
     ///Clear current line on console so a new progress bar can be written
     void clearConsoleLine() const {
-      std::cerr<<"\r\033[2K"<<std::flush;
+      #ifndef RICHDEM_NO_PROGRESS
+        std::cerr<<"\r\033[2K"<<std::flush;
+      #endif
     }
 
     int num_threads() const {

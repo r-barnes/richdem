@@ -32,3 +32,30 @@ jobs:
 
       - name: Run unit tests
         run: ctest --test-dir build --output-on-failure
+
+  python-tests:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.14"]
+        include:
+          - os: macos-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install RichDEM
+        run: python -m pip install "./wrappers/pyrichdem[test]"
+
+      # Run from the tests directory so that the installed package is used
+      # rather than the source
+      - name: Run tests
+        working-directory: wrappers/pyrichdem/tests
+        run: python -m pytest

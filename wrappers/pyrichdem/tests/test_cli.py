@@ -1,0 +1,87 @@
+"""Tests that the command-line tools carry metadata from input to output"""
+
+import sys
+
+import numpy as np
+import pytest
+
+import richdem as rd
+
+rasterio = pytest.importorskip("rasterio")
+from richdem import cli  # noqa: E402
+
+TRANSFORM = rasterio.Affine(30, 0, 481568, 0, -30, 4878699)
+
+
+@pytest.fixture
+def dem(tmp_path):
+    cells = (np.random.default_rng(1).random((20, 30)) * 100).astype(np.float32)
+    cells[3:5, 3:8] = -9999
+    path = tmp_path / "dem.tif"
+    with rasterio.open(
+        path, "w", driver="GTiff", height=20, width=30, count=1, dtype="float32",
+        crs="EPSG:26915", transform=TRANSFORM, nodata=-9999,
+    ) as dst:  # fmt: skip
+        dst.write(cells, 1)
+        dst.update_tags(SOURCE="survey", PROCESSING_HISTORY="step one")
+    return path, cells
+
+
+def run(monkeypatch, tool, *args):
+    monkeypatch.setattr(sys, "argv", ["tool", *map(str, args)])
+    tool()
+
+
+@pytest.mark.parametrize(
+    "tool,args,expected",
+    (
+        (cli.fill_depressions, [], lambda d: rd.fill_depressions(d, -9999)),
+        (cli.fill_depressions, ["-g"], lambda d: rd.fill_depressions(d, -9999, epsilon=True)),
+        (cli.breach_depressions, ["-t", "D4"], lambda d: rd.breach_depressions(d, -9999, "D4")),
+        (
+            cli.flow_accumulation,
+            ["-m", "Holmgren", "-e", 4],
+            lambda d: rd.flow_accumulation(d, "Holmgren", -9999, exponent=4),
+        ),
+        (
+            cli.terrain_attribute,
+            ["-a", "slope_degrees", "-z", 2],
+            lambda d: rd.terrain_attribute(d, "slope_degrees", 30, -9999, zscale=2),
+        ),
+    ),
+)
+def test_tools(monkeypatch, tmp_path, dem, tool, args, expected):
+    path, cells = dem
+    out = tmp_path / "out.tif"
+    run(monkeypatch, tool, path, out, *args)
+    expected = expected(cells)
+    with rasterio.open(out) as src:
+        np.testing.assert_array_equal(src.read(1), expected)
+        assert src.dtypes[0] == expected.dtype
+        np.testing.assert_equal(src.nodata, expected[3, 3])
+        assert src.crs == "EPSG:26915"
+        assert src.transform == TRANSFORM
+        assert src.tags()["SOURCE"] == "survey"
+        history = src.tags()["PROCESSING_HISTORY"].splitlines()
+    assert history[0] == "step one"
+    assert len(history) == 2
+    assert str(out) in history[1]
+
+
+def test_history_grows(monkeypatch, tmp_path, dem, capsys):
+    run(monkeypatch, cli.breach_depressions, dem[0], tmp_path / "a.tif")
+    run(monkeypatch, cli.flow_accumulation, tmp_path / "a.tif", tmp_path / "b.tif", "-m", "D8")
+    run(monkeypatch, cli.info, tmp_path / "b.tif")
+    output = capsys.readouterr().out
+    assert output.index("step one") < output.index("a.tif") < output.rindex("b.tif")
+    assert "survey" in output
+
+
+def test_compare(monkeypatch, tmp_path, dem, capsys):
+    with pytest.raises(SystemExit) as same:
+        run(monkeypatch, cli.compare, dem[0], dem[0])
+    assert same.value.code == 0
+    run(monkeypatch, cli.fill_depressions, dem[0], tmp_path / "a.tif")
+    with pytest.raises(SystemExit) as different:
+        run(monkeypatch, cli.compare, dem[0], tmp_path / "a.tif")
+    assert different.value.code == 1

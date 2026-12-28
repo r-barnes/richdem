@@ -1,0 +1,300 @@
+/**
+  @file
+  @brief RichDEM's algorithms as functions on flat arrays
+
+  This is the recommended way of using RichDEM from C++ and the way other
+  languages should bind to it. Grids are passed as GridViews: pointers to
+  contiguous, row-major memory along with dimensions. RichDEM neither owns nor
+  retains this memory, so anything which can provide a flat array (a
+  `std::vector`, a NumPy array, a GDAL buffer) can be used directly.
+
+      std::vector<float> dem = ...;  //width*height elevations
+      std::vector<float> filled(dem.size());
+      richdem::fill_depressions<float>(
+        {dem.data(), width, height}, {filled.data(), width, height}, -9999
+      );
+
+  The functions share the following conventions:
+
+    * Functions are compiled for `float`, `double`, and all of the standard
+      signed and unsigned integers from 8 to 64 bits.
+    * Inputs aren't modified. The output may be the same memory as the input if
+      they have the same type; otherwise, they mustn't overlap.
+    * NoData is optional. When given, it may be any value, including NaN, and
+      its magnitude has no effect on the result. Cells with this value are not
+      part of the terrain. Water can drain into them.
+    * NoData cells keep their value in outputs of the same type as the input and
+      are NaN in floating-point outputs of other types, unless otherwise noted.
+    * Cells which contain data must be finite.
+    * Invalid arguments raise `std::invalid_argument`.
+*/
+#pragma once
+
+#include <richdem/common/constants.hpp>
+#include <richdem/depressions/depression_hierarchy.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <type_traits>
+
+namespace richdem {
+
+///A grid whose memory belongs to somebody else. Cells are contiguous and
+///row-major: cell (x,y) is at `data[y*width+x]`.
+template<class T>
+struct GridView {
+  T      *data   = nullptr;
+  int64_t width  = 0;
+  int64_t height = 0;
+
+  GridView() = default;
+  GridView(T *data, int64_t width, int64_t height) : data(data), width(width), height(height) {}
+
+  ///A view of mutable cells is also a view of constant cells
+  template<class U, class = std::enable_if_t<std::is_same_v<const U, T>>>
+  GridView(const GridView<U> &o) : data(o.data), width(o.width), height(o.height) {}
+
+  int64_t size() const { return width*height; }
+};
+
+namespace detail {
+  template<class T> struct identity { using type = T; };
+}
+
+///Marks cells without data. Use `std::nullopt` if every cell contains data.
+template<class T>
+using NoData = std::optional<typename detail::identity<T>::type>;
+
+///Methods for apportioning a cell's flow among its neighbours
+enum class FlowMetric {
+  D8,       ///< All flow goes to the lowest of 8 neighbours. O'Callaghan and Mark (1984)
+  D4,       ///< All flow goes to the lowest of 4 neighbours. O'Callaghan and Mark (1984)
+  Rho8,     ///< Randomized D8. Fairfield and Leymarie (1991)
+  Rho4,     ///< Randomized D4. Fairfield and Leymarie (1991)
+  Dinf,     ///< Flow goes to one or two neighbours by angle. Tarboton (1997)
+  Quinn,    ///< Flow goes to all lower neighbours. Quinn et al. (1991)
+  Holmgren, ///< Quinn, with slopes raised to an exponent. Holmgren (1994)
+  Freeman   ///< Flow goes to all lower neighbours. Freeman (1991). Uses an exponent.
+};
+
+enum class TerrainAttribute {
+  SlopeRiserun,       ///< Horn (1981)
+  SlopePercentage,    ///< Horn (1981)
+  SlopeDegrees,       ///< Horn (1981)
+  SlopeRadians,       ///< Horn (1981)
+  Aspect,             ///< Horn (1981). Degrees clockwise from the top of the grid; -1 if flat
+  Curvature,          ///< Zevenbergen and Thorne (1987)
+  PlanformCurvature,  ///< Zevenbergen and Thorne (1987)
+  ProfileCurvature    ///< Zevenbergen and Thorne (1987)
+};
+
+///Whether \p metric requires an exponent
+bool uses_exponent(FlowMetric metric);
+
+/**
+  @brief Raise the cells of each depression to the level of its outlet
+
+  @param[in]  dem      Elevations
+  @param[out] out      Elevations without depressions
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+  @param[in]  topology Whether water can move diagonally
+  @param[in]  epsilon  Raise cells by the least amount which guarantees that they
+                       drain, rather than leaving depressions flat. Requires a
+                       floating-point type. If the type lacks the precision for
+                       this, cells may be raised above their surroundings.
+*/
+template<class T>
+void fill_depressions(
+  GridView<const T> dem,
+  GridView<T> out,
+  NoData<T> no_data  = std::nullopt,
+  Topology topology  = Topology::D8,
+  bool epsilon       = false
+);
+
+/**
+  @brief Carve a channel from the bottom of each depression to a lower cell
+
+  Flat areas may remain in the output.
+
+  @param[in]  dem      Elevations
+  @param[out] out      Elevations without depressions
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+  @param[in]  topology Whether water can move diagonally
+*/
+template<class T>
+void breach_depressions(
+  GridView<const T> dem,
+  GridView<T> out,
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8
+);
+
+///Whether a DEM has any cells which water can't leave without moving uphill
+template<class T>
+bool has_depressions(
+  GridView<const T> dem,
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8
+);
+
+/**
+  @brief Raise the cells of flat areas slightly so that they drain
+
+  Flats without outlets are unaffected, so depressions should be removed first.
+  Uses a D8 topology.
+
+  @param[in]  dem      Elevations. Must be a floating-point type.
+  @param[out] out      Elevations without drainable flats
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+template<class T>
+void resolve_flats(
+  GridView<const T> dem,
+  GridView<T> out,
+  NoData<T> no_data = std::nullopt
+);
+
+/**
+  @brief Determine the proportion of each cell's flow each neighbour receives
+
+  Cells on the edge of the grid don't direct flow anywhere. Cells are assumed to
+  be square.
+
+  @param[in]  dem      Elevations
+  @param[out] props    Array of `height*width*9` values. The first value of each
+                       cell is `HAS_FLOW_GEN`, `NO_FLOW_GEN`, or `NO_DATA_GEN`.
+                       The remaining values are the proportions of the cell's
+                       flow which go to neighbours 1-8 (see constants.hpp).
+                       Values which aren't positive indicate no flow.
+  @param[in]  metric   How to apportion flow
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+  @param[in]  exponent Required by the Holmgren and Freeman metrics
+  @param[in]  seed     Used by the Rho8 and Rho4 metrics
+*/
+template<class T>
+void flow_proportions(
+  GridView<const T> dem,
+  float *props,
+  FlowMetric metric,
+  NoData<T> no_data              = std::nullopt,
+  std::optional<double> exponent = std::nullopt,
+  uint64_t seed                  = 0
+);
+
+/**
+  @brief Accumulate flow using the output of flow_proportions()
+
+  @param[in]  props    Array of `height*width*9` proportions
+  @param[out] accum    Flow passing through each cell, including the flow it
+                       generates itself
+  @param[in]  weights  Flow generated by each cell. If the view is empty, each
+                       cell generates one unit.
+*/
+void flow_accumulation(
+  const float *props,
+  GridView<double> accum,
+  GridView<const double> weights = {}
+);
+
+/**
+  @brief Accumulate flow using D8 flow directions
+
+  @param[in]  flowdirs Directions. 0 indicates no flow and 1-8 indicate flow to
+                       the corresponding neighbour (see constants.hpp).
+  @param[out] accum    Flow passing through each cell, including the flow it
+                       generates itself
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+  @param[in]  weights  Flow generated by each cell. If the view is empty, each
+                       cell generates one unit.
+*/
+template<class T>
+void flow_accumulation_from_d8(
+  GridView<const T> flowdirs,
+  GridView<double> accum,
+  NoData<T> no_data              = std::nullopt,
+  GridView<const double> weights = {}
+);
+
+/**
+  @brief Calculate an attribute of the terrain, such as slope
+
+  @param[in]  dem       Elevations
+  @param[out] out       Value of the attribute
+  @param[in]  attribute Attribute to calculate
+  @param[in]  cell      Dimensions of a cell. Curvatures require square cells.
+  @param[in]  no_data   Value of cells which aren't part of the terrain
+  @param[in]  zscale    Elevations are multiplied by this. Useful if they are not
+                        in the same units as the cells' dimensions.
+*/
+template<class T>
+void terrain_attribute(
+  GridView<const T> dem,
+  GridView<float> out,
+  TerrainAttribute attribute,
+  CellSize cell     = {},
+  NoData<T> no_data = std::nullopt,
+  double zscale     = 1
+);
+
+/**
+  @brief Find low-lying cells which are connected to the edge of the grid
+
+  Useful for generating the ocean needed by depression_hierarchy(). Low-lying
+  cells in the interior, such as those below sea level, aren't ocean unless a
+  path of other such cells connects them to the edge.
+
+  @param[in]  dem      Elevations
+  @param[out] ocean    1 for ocean cells and 0 for all others
+  @param[in]  level    Elevation at and below which a cell can be ocean
+  @param[in]  no_data  Value of cells which aren't part of the terrain. These
+                       are always ocean.
+*/
+void ocean_from_edge(
+  GridView<const double> dem,
+  GridView<uint8_t> ocean,
+  double level,
+  NoData<double> no_data = std::nullopt
+);
+
+/**
+  @brief Determine how depressions nest within and spill into one another
+
+  Uses a D8 topology. Water can't leave the grid except by way of ocean cells.
+
+  @param[in]  dem      Elevations
+  @param[in]  ocean    Non-zero for cells to which water ultimately drains. At
+                       least one cell must be ocean. NoData cells are ocean too.
+  @param[out] labels   Leaf depression each cell belongs to, or `dephier::OCEAN`
+  @param[out] flowdirs Direction (0-8) in which each cell drains
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+dephier::DepressionHierarchy<double> depression_hierarchy(
+  GridView<const double> dem,
+  GridView<const uint8_t> ocean,
+  GridView<dephier::dh_label_t> labels,
+  GridView<flowdir_t> flowdirs,
+  NoData<double> no_data = std::nullopt
+);
+
+/**
+  @brief Move water downhill until it reaches the ocean or fills depressions
+
+  @param[in]     dem       Elevations
+  @param[in]     labels    From depression_hierarchy()
+  @param[in]     flowdirs  From depression_hierarchy()
+  @param[in,out] hierarchy From depression_hierarchy(). Its water volumes are
+                           updated; it can be reused.
+  @param[in,out] wtd       Water table depth: positive for standing water and
+                           negative for unsaturated soil. Set to 0 in the ocean.
+*/
+void fill_spill_merge(
+  GridView<const double> dem,
+  GridView<const dephier::dh_label_t> labels,
+  GridView<const flowdir_t> flowdirs,
+  dephier::DepressionHierarchy<double> &hierarchy,
+  GridView<double> wtd
+);
+
+}

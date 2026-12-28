@@ -1,7 +1,12 @@
 cmake_minimum_required (VERSION 3.9)
 
+# The version is defined in only one place. Drop any suffix, such as `.dev0`, since
+# CMake doesn't understand it.
+file(STRINGS include/richdem/common/version.hpp RICHDEM_VERSION_LINE REGEX "^#define RICHDEM_VERSION ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" RICHDEM_VERSION "${RICHDEM_VERSION_LINE}")
+
 project(richdem
-  VERSION 2.2.11
+  VERSION ${RICHDEM_VERSION}
   DESCRIPTION "High-performance terrain analysis"
   LANGUAGES CXX
 )
@@ -42,6 +47,7 @@ add_library(richdem
   src/random.cpp
   src/gdal.cpp
   src/raster.cpp
+  src/interface.cpp
 
   src/terrain_generation/terrain_generation.cpp
   src/terrain_generation/PerlinNoise.cpp
