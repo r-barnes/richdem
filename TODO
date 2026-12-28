@@ -1,3 +1,38 @@
+PyTorch interface
+=================
+
+Eventually. Not needed for 3.0, but keep it in mind when making design decisions.
+
+*Make it an optional, thin module (`richdem.torch`). The core shouldn't depend on Torch.
+
+Design decisions which keep this possible:
+
+*The core operates on flat arrays it doesn't own and doesn't modify its inputs
+*One function per algorithm, taking only its own arguments. Each can then have its
+ own backward pass.
+*Don't store status codes amongst numbers. Flow proportions do this now: element 0 is
+ a status and the others can be negative. Consider returning 8 plain proportions, with
+ 0 meaning no flow, and handling NoData separately. This is a breaking change, so
+ decide before 3.0.
+*Randomness comes from an explicit seed
+
+What it would need:
+
+*Backward passes
+  *Flow accumulation: linear in the weights. Run the flow network in reverse. Being
+   able to reuse the topological sort (see below) would help.
+  *Slope, curvature, Quinn, Holmgren, Freeman, Dinf: piecewise differentiable
+  *Depression filling: must report which cell set each filled elevation
+  *D8, D4, Rho8, Rho4: discrete, so no gradient with respect to elevation
+*Batches: (N, H, W). The wrapper can loop.
+*GPU: copy to the CPU and back at first. Local operations (slope, curvature, flow
+ metrics) would be easy to run natively; filling and accumulation need different
+ algorithms.
+
+Open question: are gradients needed, or only preparing inputs for models?
+
+
+
 *Switch Zhou 2016 to use nshift instead of nToI
 *Update internal citations in Parallel D8 and Parallel PF
 
