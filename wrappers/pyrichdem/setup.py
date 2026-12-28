@@ -121,7 +121,7 @@ setuptools.setup(
   keywords         = 'GIS terrain hydrology geomorphology raster',
   #packages        = find_packages(exclude=['contrib', 'docs', 'tests*']),
   install_requires = [
-    "numpy>=1.7,<2; python_version > '3.8'",
+    "numpy>=1.7",
   ],
   # extras_require    = {
   #   ':python_version > "3.4"': [
