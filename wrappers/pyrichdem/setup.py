@@ -56,6 +56,8 @@ setuptools.setup(
             "richdem._richdem",
             ["src/pywrapper.cpp", *sorted(glob.glob(f"{RICHDEM}/src/**/*.cpp", recursive=True))],
             include_dirs=[f"{RICHDEM}/include"],
+            # Without this, changing a header doesn't cause a rebuild
+            depends=sorted(glob.glob(f"{RICHDEM}/include/richdem/**/*.hpp", recursive=True)),
             define_macros=[
                 ("RICHDEM_COMPILE_TIME", f'"{git("log", "-1", "--pretty=%ci")}"'),
                 ("RICHDEM_GIT_HASH", f'"{git("log", "-1", "--pretty=%h")}"'),
