@@ -5,6 +5,7 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/Array3D.hpp>
 #include <richdem/common/ProgressBar.hpp>
+#include <richdem/flowmet/elevation_drop.hpp>
 
 namespace richdem {
 
@@ -20,6 +21,7 @@ void FM_OCallaghan(
 
   constexpr auto dx = get_dx_for_topology<topo>();
   constexpr auto dy = get_dy_for_topology<topo>();
+  const double *const distance = topo==Topology::D8 ? d8r : d4r.data();
   constexpr auto nmax = get_nmax_for_topology<topo>();
 
   props.setAll(NO_FLOW_GEN);
@@ -44,8 +46,8 @@ void FM_OCallaghan(
     const auto ci = elevations.xyToI(x, y);
     const auto ce = elevations(ci);
 
-    int lowest_n = 0;
-    auto lowest_n_elev = std::numeric_limits<elev_t>::max();
+    int    steepest_n     = 0;
+    double steepest_slope = 0;
     for(int n=1;n<=nmax;n++){
       const int nx = x + dx[n];
       const int ny = y + dy[n];
@@ -58,20 +60,23 @@ void FM_OCallaghan(
       if(ne>=ce)
         continue;
 
-      if(ne<lowest_n_elev){
-        lowest_n_elev = ne;
-        lowest_n      = n;
+      //Diagonal neighbours are farther away, so the steepest neighbour isn't
+      //always the lowest
+      const double slope = ElevationDrop(ce,ne)/distance[n];
+      if(steepest_n==0 || slope>steepest_slope){
+        steepest_slope = slope;
+        steepest_n     = n;
       }
     }
 
-    if(lowest_n==0)
+    if(steepest_n==0)
       continue;
 
     props(x,y,0) = HAS_FLOW_GEN;
 
-    assert(ce>=elevations(x+dx[lowest_n],y+dy[lowest_n])); //Ensure flow goes downhill
+    assert(ce>=elevations(x+dx[steepest_n],y+dy[steepest_n])); //Ensure flow goes downhill
 
-    props(x,y,topo==Topology::D4 ? d4_to_d8[lowest_n] : lowest_n) = 1;
+    props(x,y,topo==Topology::D4 ? d4_to_d8[steepest_n] : steepest_n) = 1;
   }
   progress.stop();
 }

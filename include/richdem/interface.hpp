@@ -73,13 +73,13 @@ using NoData = std::optional<typename detail::identity<T>::type>;
 
 ///Methods for apportioning a cell's flow among its neighbours
 enum class FlowMetric {
-  D8,       ///< All flow goes to the lowest of 8 neighbours. O'Callaghan and Mark (1984)
-  D4,       ///< All flow goes to the lowest of 4 neighbours. O'Callaghan and Mark (1984)
+  D8,       ///< All flow goes to the steepest of 8 neighbours. O'Callaghan and Mark (1984)
+  D4,       ///< All flow goes to the steepest of 4 neighbours. O'Callaghan and Mark (1984)
   Rho8,     ///< Randomized D8. Fairfield and Leymarie (1991)
   Rho4,     ///< Randomized D4. Fairfield and Leymarie (1991)
   Dinf,     ///< Flow goes to one or two neighbours by angle. Tarboton (1997)
-  Quinn,    ///< Flow goes to all lower neighbours. Quinn et al. (1991)
-  Holmgren, ///< Quinn, with slopes raised to an exponent. Holmgren (1994)
+  Quinn,    ///< Flow goes to all lower neighbours by slope and contour length. Quinn et al. (1991)
+  Holmgren, ///< Flow goes to all lower neighbours by slope raised to an exponent. Holmgren (1994)
   Freeman   ///< Flow goes to all lower neighbours. Freeman (1991). Uses an exponent.
 };
 

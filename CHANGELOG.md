@@ -10,6 +10,10 @@ Results which differ from those of previous versions:
   raised.
 * D∞ gave each of the two neighbours receiving flow the proportion meant for the other.
 * D4 and Rho4 flow accumulation sent flow to the wrong neighbours.
+* D8 sends flow to the neighbour with the steepest slope. Previously, it chose the lowest
+  neighbour without accounting for diagonal neighbours being farther away.
+* Holmgren weights neighbours by slope alone. Previously, slopes were multiplied by
+  Quinn's contour lengths before being raised to the exponent.
 * Holmgren, Freeman, Quinn, and Rho4 lost flow on very gentle slopes, such as those from
   epsilon filling.
 * D8 flow accumulation from flow directions (`d8_flow_accum`) and

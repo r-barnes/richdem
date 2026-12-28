@@ -9,6 +9,7 @@
 #include <richdem/common/logger.hpp>
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/ProgressBar.hpp>
+#include <richdem/flowmet/elevation_drop.hpp>
 
 namespace richdem {
 
@@ -30,8 +31,8 @@ namespace richdem {
 */
 template<class T>
 static int d8_FlowDir(const Array2D<T> &elevations, const int x, const int y){
-  T minimum_elevation = elevations(x,y);
-  int flowdir         = NO_FLOW;
+  const T e   = elevations(x,y);
+  int flowdir = NO_FLOW;
 
   if (elevations.isEdgeCell(x,y)){
     if(elevations.isTopLeft(x,y))
@@ -59,15 +60,19 @@ static int d8_FlowDir(const Array2D<T> &elevations, const int x, const int y){
   number, such that all water which makes it to the edge of the DEM's region
   of defined elevations is sucked directly off the grid, rather than piling up
   on the edges.*/
-  for(int n=1;n<=8;n++)
-    if(
-      elevations(x+d8x[n],y+d8y[n])<minimum_elevation
-      || (elevations(x+d8x[n],y+d8y[n])==minimum_elevation
-            && flowdir>0 && flowdir%2==0 && n%2==1) //TODO: What is this modulus stuff for?
-    ){
-      minimum_elevation=elevations(x+d8x[n],y+d8y[n]);
-      flowdir=n;
+  double steepest_slope = 0;
+  for(int n=1;n<=8;n++){
+    const T ne = elevations(x+d8x[n],y+d8y[n]);
+    if(!(ne<e))
+      continue;
+    //Diagonal neighbours are farther away, so the steepest neighbour isn't
+    //always the lowest
+    const double slope = ElevationDrop(e,ne)/d8r[n];
+    if(flowdir==NO_FLOW || slope>steepest_slope){
+      steepest_slope = slope;
+      flowdir        = n;
     }
+  }
 
   return flowdir;
 }

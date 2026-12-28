@@ -73,13 +73,16 @@ D8 (O'Callaghan and Mark, 1984)
     O'Callaghan, J.F., Mark, D.M., 1984. The Extraction of Drainage Networks from Digital Elevation Data. Computer vision, graphics, and image processing 28, 323--344.
 
 The D8 method assigns flow from a focal cell to one and only one of its 8
-neighbouring cells. The chosen neighbour is the lowest one. When no neighbour is
-lower than the focal cell, no flow direction is assigned. When two or more
-neighbours are equally low, the chosen neighbour is the first one considered by
-the algorithm.
+neighbouring cells. The chosen neighbour is the one with the steepest downward
+slope. When no neighbour is lower than the focal cell, no flow direction is
+assigned. When two or more slopes are equally steep, the chosen neighbour is the
+first one considered by the algorithm.
 
-Note that O'Callaghan and Mark choose the neighbour with the steepest slope.
-Since diagonal neighbours are farther away, the two sometimes differ.
+The steepest neighbour isn't always the lowest one because the centres of
+diagonal neighbours are :math:`\sqrt{2}` times farther away. For instance, if a
+cell is 1.0 above its eastern neighbour and 1.2 above its southeastern
+neighbour, then the southeastern neighbour is lower, but its slope is only
+:math:`1.2/\sqrt{2} \approx 0.85`, so the flow goes east.
 
 This is a convergent, deterministic flow method.
 
@@ -215,8 +218,8 @@ The Quinn (1991) method apportions flow from a focal cell to one or more, and
 possibly all, of its 8 neighbouring cells. To do so, the amount of flow
 apportioned to each neighbour is proportional to :math:`L \tan(\beta)` where :math:`\beta` is
 the slope to that neighbour and :math:`L` is the length of the contour between it
-and the focal cell: 0.5 for cardinal neighbours and 0.354 for diagonal ones. This is a special case of the Holmgren (1994)
-method.
+and the focal cell: 0.5 for cardinal
+neighbours and :math:`\sqrt{2}/4 \approx 0.354` for diagonal ones.
 
 This is a divergent, deterministic flow method.
 
@@ -288,11 +291,11 @@ flow apportioned to neighbour :math:`i` is
 
 .. math::
 
-    f_i = \frac{(L_i \tan \beta_i)^x}{\sum_{j \in N} (L_j \tan \beta_j)^x} \quad \forall \tan \beta > 0
+    f_i = \frac{(\tan \beta_i)^x}{\sum_{j \in N} (\tan \beta_j)^x} \quad \forall \tan \beta > 0
 
-where :math:`L` is a contour length, as in the Quinn method.
+This has the same form as the Freeman (1991) method, though the recommended
+exponents differ. Unlike the Quinn (1991) method, there is no contour length.
 
-This is a generalization of the Quinn (1991) method in which the exponent is 1.
 As :math:`x \rightarrow \infty`, this method approximates the D8 method.
 
 Holmgren recommends choosing :math:`x \in [4,6]`.
@@ -357,7 +360,6 @@ Side-by-Side Comparisons of Flow Metrics
 
 .. plot::
     :width:   800pt
-    :height:  600pt
     :context: close-figs
 
     metrics = (
@@ -392,7 +394,6 @@ nonetheless, they are different:
 
 .. plot::
     :width:   800pt
-    :height:  600pt
     :context: close-figs
 
     quinn_freeman_diff = accum_quinn - accum_freeman

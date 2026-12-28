@@ -243,15 +243,34 @@ def test_proportions(case, method):
 
 
 @pytest.mark.parametrize("topology", ("D8", "D4"))
-def test_d8_flows_to_lowest_neighbour(topology):
+def test_d8_flows_to_steepest_neighbour(topology):
     dem = np.random.default_rng(3).random((20, 30))
     props = rd.flow_proportions(dem, topology)
-    options = np.stack([ref.shift(dem, n, np.inf) for n in ref.NEIGHBOURS[topology]])
-    lowest = options.min(axis=0)
-    ys, xs = np.nonzero((lowest < dem) & ~ref.edge_mask(dem.shape))
+    neighbours = np.array(list(ref.NEIGHBOURS[topology]))
+    slopes = np.stack(
+        [(dem - ref.shift(dem, n, np.inf)) / np.hypot(ref.DX[n], ref.DY[n]) for n in neighbours]
+    )
+    ys, xs = np.nonzero((slopes.max(axis=0) > 0) & ~ref.edge_mask(dem.shape))
     receivers = np.argmax(props[ys, xs, 1:], axis=1) + 1
-    offsets = np.array(ref.DY)[receivers], np.array(ref.DX)[receivers]
-    np.testing.assert_array_equal(dem[ys + offsets[0], xs + offsets[1]], lowest[ys, xs])
+    np.testing.assert_array_equal(receivers, neighbours[slopes.argmax(axis=0)[ys, xs]])
+
+
+@pytest.mark.parametrize("dtype", (np.float32, np.float64, np.int16, np.uint8, np.int64))
+@pytest.mark.parametrize("diagonal,receiver", ((88, 5), (80, 6)))
+def test_d8_accounts_for_diagonal_distance(dtype, diagonal, receiver):
+    # The southeast neighbour is always the lowest, but the east neighbour is
+    # steeper unless the drop to the southeast is sqrt(2) times greater
+    dem = np.array([[120, 120, 120], [120, 100, 90], [120, 120, diagonal]], dtype=dtype)
+    assert np.argmax(rd.flow_proportions(dem, "D8")[1, 1, 1:]) + 1 == receiver
+
+
+def test_d8_extreme_integers():
+    # Subtracting these would overflow a 32-bit integer
+    info = np.iinfo(np.int32)
+    dem = np.full((3, 3), info.max, dtype=np.int32)
+    dem[1, 2] = info.min
+    dem[2, 2] = 0
+    assert np.argmax(rd.flow_proportions(dem, "D8")[1, 1, 1:]) + 1 == 5
 
 
 @pytest.mark.parametrize("method,power", (("Quinn", 1), ("Holmgren", 1), ("Holmgren", 4)))
@@ -262,9 +281,9 @@ def test_multiple_flow_directions(method, power):
     for n in range(1, 9):
         diagonal = ref.DX[n] != 0 and ref.DY[n] != 0
         distance = np.sqrt(2) if diagonal else 1
-        contour = 0.354 if diagonal else 0.5
+        contour = np.sqrt(2) / 4 if diagonal and method == "Quinn" else 0.5
         slope = np.maximum(dem - ref.shift(dem, n, np.inf), 0) / distance
-        expected[:, :, n] = (contour * slope) ** power
+        expected[:, :, n] = contour * slope**power
     interior = ~ref.edge_mask(dem.shape) & (expected.sum(axis=2) > 0)
     expected = expected[interior] / expected[interior].sum(axis=1, keepdims=True)
     np.testing.assert_allclose(np.maximum(props[interior], 0), expected, atol=1e-5)

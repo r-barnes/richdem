@@ -6,6 +6,7 @@
 #include <richdem/depressions/Barnes2014.hpp>
 #include <richdem/depressions/Wei2018.hpp>
 #include <richdem/depressions/Zhou2016.hpp>
+#include <richdem/flowmet/d8_flowdirs.hpp>
 #include <richdem/interface.hpp>
 
 #include <cmath>
@@ -76,6 +77,23 @@ TEST_CASE("Interface: D4 flow accumulation"){
   flow_proportions(cview(dem, 5), props.data(), FlowMetric::D4);
   flow_accumulation(props.data(), view(accum, 5));
   CHECK(accum==expected);
+}
+
+
+
+TEST_CASE("D8 flow directions follow the steepest slope"){
+  //The southeast neighbour is the lowest, but it's farther away
+  Array2D<float> dem(3, 3, 120);
+  dem(1,1) = 100;
+  dem(2,1) = 90;
+  dem(2,2) = 88;
+  Array2D<d8_flowdir_t> flowdirs;
+  d8_flow_directions(dem, flowdirs);
+  CHECK(int(flowdirs(1,1))==5);
+
+  dem(2,2) = 80;
+  d8_flow_directions(dem, flowdirs);
+  CHECK(int(flowdirs(1,1))==6);
 }
 
 
