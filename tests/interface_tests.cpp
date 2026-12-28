@@ -4,8 +4,11 @@
 #include "doctest.h"
 
 #include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/depressions/depressions.hpp>
+#include <richdem/depressions/Lindsay2016.hpp>
 #include <richdem/depressions/Wei2018.hpp>
 #include <richdem/depressions/Zhou2016.hpp>
+#include <richdem/flats/flats.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
 #include <richdem/interface.hpp>
 
@@ -98,6 +101,79 @@ TEST_CASE("D8 flow directions follow the steepest slope"){
 
 
 
+TEST_CASE_TEMPLATE("Breaching", T, double, int16_t, uint8_t){
+  std::mt19937 gen(7);
+  const T no_data = std::is_floating_point_v<T> ? std::numeric_limits<T>::quiet_NaN() : T(99);
+  for(int rep=0;rep<200;rep++){
+    const int width  = 3+gen()%20;
+    const int height = 3+gen()%20;
+    Array2D<T> dem(width, height, 0);
+    dem.setNoData(no_data);
+    for(int i=0;i<width*height;i++)
+      dem(i) = gen()%10==0 ? no_data : T(gen()%20);
+
+    //Breaching everything leaves nothing to fill
+    auto complete = dem;
+    CompleteBreaching_Lindsay2016<Topology::D8>(complete);
+    CHECK(!HasDepressions<Topology::D8>(complete));
+
+    //A limit which is never exceeded has no effect
+    auto selective = dem;
+    SelectiveBreaching_Lindsay2016<Topology::D8>(selective, width*height, 20);
+    CHECK(selective==complete);
+
+    //No cell is lowered by more than the limit
+    selective = dem;
+    SelectiveBreaching_Lindsay2016<Topology::D8>(selective, width*height, 3);
+    for(int i=0;i<width*height;i++)
+      if(!dem.isNoData(i))
+        CHECK(dem(i)-selective(i)<=3);
+  }
+}
+
+
+
+TEST_CASE("Flow directions drain flats regardless of the value of NoData"){
+  std::mt19937 gen(8);
+  for(int rep=0;rep<200;rep++){
+    const int width  = 3+gen()%20;
+    const int height = 3+gen()%20;
+    Array2D<double> dem(width, height, 0);
+    dem.setNoData(NAN);
+    for(int i=0;i<width*height;i++)
+      dem(i) = gen()%10==0 ? NAN : gen()%5;
+    FillDepressions<Topology::D8>(dem);
+
+    Array2D<d8_flowdir_t> expected;
+    for(const double no_data: {-9999., 9999., static_cast<double>(NAN)}){
+      auto filled = dem;
+      filled.setNoData(no_data);
+      for(int i=0;i<width*height;i++)
+        if(dem.isNoData(i))
+          filled(i) = no_data;
+      Array2D<d8_flowdir_t> flowdirs;
+      ResolveFlatsFlowdirs(filled, flowdirs);
+      if(no_data==-9999)
+        expected = flowdirs;
+      CHECK(flowdirs==expected);
+      for(int y=0;y<height;y++)
+      for(int x=0;x<width;x++){
+        //Follow the flow until it leaves the DEM
+        int cx=x, cy=y, steps=0;
+        while(filled.inGrid(cx,cy) && !filled.isNoData(cx,cy) && flowdirs(cx,cy)!=NO_FLOW && steps<=width*height){
+          const int n = flowdirs(cx,cy);
+          cx += d8x[n];
+          cy += d8y[n];
+          steps++;
+        }
+        CHECK((!filled.inGrid(cx,cy) || filled.isNoData(cx,cy)));
+      }
+    }
+  }
+}
+
+
+
 TEST_CASE("Interface: Flow accumulation from D8"){
   SUBCASE("All left"){
     const std::vector<int> flowdirs(7*5, 1);
@@ -161,11 +237,8 @@ TEST_CASE("Interface: Fill-Spill-Merge"){
 TEST_CASE("Interface: Errors"){
   std::vector<double> dem(20, 1.0);
   std::vector<double> small(10);
-  std::vector<int>    idem(20, 1);
   CHECK_THROWS_AS(fill_depressions(cview(dem, 5), view(small, 5)), std::invalid_argument);
   CHECK_THROWS_AS(fill_depressions(GridView<const double>{nullptr, 5, 4}, view(dem, 5)), std::invalid_argument);
-  CHECK_THROWS_AS(fill_depressions(cview(idem, 5), view(idem, 5), std::nullopt, Topology::D8, true), std::invalid_argument);
-  CHECK_THROWS_AS(resolve_flats(cview(idem, 5), view(idem, 5)), std::invalid_argument);
   dem[7] = std::numeric_limits<double>::quiet_NaN();
   CHECK_THROWS_AS(has_depressions(cview(dem, 5)), std::invalid_argument);
   CHECK_NOTHROW(has_depressions(cview(dem, 5), dem[7]));

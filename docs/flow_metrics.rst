@@ -97,7 +97,7 @@ This is a convergent, deterministic flow method.
 
     dem = np.load('imgs/beauford.npz')['beauford']
 
-    dem = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
+    dem = rd.fill_depressions_epsilon(dem, nodata=-9999)
     accum_d8 = rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=-9999))
     d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 

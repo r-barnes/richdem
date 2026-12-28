@@ -71,18 +71,6 @@ namespace detail {
 template<class T>
 using NoData = std::optional<typename detail::identity<T>::type>;
 
-///Properties of the terrain which can be calculated
-enum class TerrainAttribute {
-  SlopeRiserun,       ///< Horn (1981)
-  SlopePercentage,    ///< Horn (1981)
-  SlopeDegrees,       ///< Horn (1981)
-  SlopeRadians,       ///< Horn (1981)
-  Aspect,             ///< Horn (1981). Degrees clockwise from the top of the grid; -1 if flat
-  Curvature,          ///< Zevenbergen and Thorne (1987)
-  PlanformCurvature,  ///< Zevenbergen and Thorne (1987)
-  ProfileCurvature    ///< Zevenbergen and Thorne (1987)
-};
-
 /**
   @brief Raise the cells of each depression to the level of its outlet
 
@@ -90,18 +78,35 @@ enum class TerrainAttribute {
   @param[out] out      Elevations without depressions
   @param[in]  no_data  Value of cells which aren't part of the terrain
   @param[in]  topology Whether water can move diagonally
-  @param[in]  epsilon  Raise cells by the least amount which guarantees that they
-                       drain, rather than leaving depressions flat. Requires a
-                       floating-point type. If the type lacks the precision for
-                       this, cells may be raised above their surroundings.
 */
 template<class T>
 void fill_depressions(
   GridView<const T> dem,
   GridView<T> out,
-  NoData<T> no_data  = std::nullopt,
-  Topology topology  = Topology::D8,
-  bool epsilon       = false
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8
+);
+
+/**
+  @brief Fill depressions such that every cell drains
+
+  Each filled cell is raised to the next representable number above the cell it
+  drains to. If the type lacks the precision for this, cells may be raised above
+  their surroundings, so prefer `double`.
+
+  Only available for `float` and `double`.
+
+  @param[in]  dem      Elevations
+  @param[out] out      Elevations without depressions or flats
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+  @param[in]  topology Whether water can move diagonally
+*/
+template<class T>
+void fill_depressions_epsilon(
+  GridView<const T> dem,
+  GridView<T> out,
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8
 );
 
 /**
@@ -136,7 +141,9 @@ bool has_depressions(
   Flats without outlets are unaffected, so depressions should be removed first.
   Uses a D8 topology.
 
-  @param[in]  dem      Elevations. Must be a floating-point type.
+  Only available for `float` and `double`.
+
+  @param[in]  dem      Elevations
   @param[out] out      Elevations without drainable flats
   @param[in]  no_data  Value of cells which aren't part of the terrain
 */
@@ -233,25 +240,51 @@ void flow_accumulation_from_d8(
 );
 
 /**
-  @brief Calculate an attribute of the terrain, such as slope
+  @brief Calculate the slope of each cell as rise over run. Horn (1981)
 
-  @param[in]  dem       Elevations
-  @param[out] out       Value of the attribute
-  @param[in]  attribute Attribute to calculate
-  @param[in]  cell      Dimensions of a cell. Curvatures require square cells.
-  @param[in]  no_data   Value of cells which aren't part of the terrain
-  @param[in]  zscale    Elevations are multiplied by this. Useful if they are not
-                        in the same units as the cells' dimensions.
+  For percentages, multiply by 100. For radians, take the arctangent.
+
+  @param[in]  dem      Elevations
+  @param[out] out      Slopes
+  @param[in]  cell     Dimensions of a cell in the same units as the elevations. If
+                       the units differ, multiply the slopes by the number of
+                       horizontal units in a vertical unit.
+  @param[in]  no_data  Value of cells which aren't part of the terrain
 */
 template<class T>
-void terrain_attribute(
-  GridView<const T> dem,
-  GridView<float> out,
-  TerrainAttribute attribute,
-  CellSize cell     = {},
-  NoData<T> no_data = std::nullopt,
-  double zscale     = 1
-);
+void slope(GridView<const T> dem, GridView<float> out, CellSize cell = {}, NoData<T> no_data = std::nullopt);
+
+/**
+  @brief Calculate the direction each cell faces. Horn (1981)
+
+  @param[in]  dem      Elevations
+  @param[out] out      Degrees clockwise from the top of the grid; -1 if flat
+  @param[in]  cell     Dimensions of a cell. Only their ratio matters.
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+template<class T>
+void aspect(GridView<const T> dem, GridView<float> out, CellSize cell = {}, NoData<T> no_data = std::nullopt);
+
+/**
+  @brief Calculate the curvature of each cell. Zevenbergen and Thorne (1987)
+
+  @param[in]  dem      Elevations
+  @param[out] out      Curvatures, multiplied by 100
+  @param[in]  cell     Length of a cell's side. Cells must be square.
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+template<class T>
+void curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
+
+///Curvature perpendicular to the slope, which affects whether flow converges.
+///See curvature() for the arguments.
+template<class T>
+void planform_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
+
+///Curvature parallel to the slope, which affects whether flow accelerates.
+///See curvature() for the arguments.
+template<class T>
+void profile_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
 
 /**
   @brief Find low-lying cells which are connected to the edge of the grid

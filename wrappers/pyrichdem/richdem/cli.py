@@ -36,6 +36,18 @@ FLOW_METRICS = {
     "Freeman": (rd.flow_proportions_freeman, "exponent"),
 }
 
+#: Function for each terrain attribute and a conversion to apply to its result
+TERRAIN_ATTRIBUTES = {
+    "slope_riserun": (rd.slope, np.positive),
+    "slope_percentage": (rd.slope, lambda x: x * 100),
+    "slope_degrees": (rd.slope, lambda x: np.degrees(np.arctan(x))),
+    "slope_radians": (rd.slope, np.arctan),
+    "aspect": (rd.aspect, None),
+    "curvature": (rd.curvature, np.positive),
+    "planform_curvature": (rd.planform_curvature, np.positive),
+    "profile_curvature": (rd.profile_curvature, np.positive),
+}
+
 
 @dataclass
 class Raster:
@@ -129,9 +141,8 @@ def fill_depressions() -> None:
     args = parser.parse_args()
 
     dem = read_raster(args.dem)
-    out = rd.fill_depressions(
-        dem.cells, nodata=dem.nodata, topology=args.topology, epsilon=args.gradient
-    )
+    fill = rd.fill_depressions_epsilon if args.gradient else rd.fill_depressions
+    out = fill(dem.cells, nodata=dem.nodata, topology=args.topology)
     write_raster(args.outname, out, dem.nodata, like=dem)
 
 
@@ -180,7 +191,7 @@ def terrain_attribute() -> None:
         "-a",
         "--attrib",
         required=True,
-        choices=rd.TERRAIN_ATTRIBUTES,
+        choices=TERRAIN_ATTRIBUTES,
         help="Terrain attribute to calculate",
     )
     parser.add_argument(
@@ -188,14 +199,23 @@ def terrain_attribute() -> None:
         "--zscale",
         type=float,
         default=1.0,
-        help="Scale elevations by this factor prior to calculation",
+        help="Scale elevations by this factor. Use it to convert them to horizontal units.",
     )
     args = parser.parse_args()
+    if not 0 < args.zscale < np.inf:
+        parser.error("--zscale must be positive")
 
     dem = read_raster(args.dem)
-    out = rd.terrain_attribute(
-        dem.cells, args.attrib, cell_size=dem.cell_size, nodata=dem.nodata, zscale=args.zscale
-    )
+    function, convert = TERRAIN_ATTRIBUTES[args.attrib]
+    cell_size: Any = dem.cell_size
+    if function not in (rd.slope, rd.aspect):
+        if not np.isclose(*cell_size):
+            sys.exit("Curvatures can only be calculated for square cells")
+        cell_size = cell_size[0]
+    out = function(dem.cells, cell_size=cell_size, nodata=dem.nodata)
+    # Slopes and curvatures are proportional to the elevations. Aspects don't change.
+    if convert is not None:
+        out = convert(out * np.float32(args.zscale))
     write_raster(args.outname, out, np.nan, like=dem)
 
 

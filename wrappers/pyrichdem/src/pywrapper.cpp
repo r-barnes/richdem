@@ -103,6 +103,36 @@ py::object apportion(const py::array &dem, const py::object &no_data, const F &m
   });
 }
 
+///Calculates a terrain attribute using `calculate(dem, out, no_data)`
+template<class F>
+py::object attribute(const py::array &dem, const py::object &no_data, const F &calculate){
+  return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+    auto out = new_grid<float>(in);
+    const auto iv = view(in);
+    const auto ov = mutable_view(out);
+    { py::gil_scoped_release release; calculate(iv, ov, nd); }
+    return out;
+  });
+}
+
+///Generates elevations using `calculate(dem, out, no_data)`, which only accepts
+///floating-point types
+template<class F>
+py::object floating(const py::array &dem, const py::object &no_data, const F &calculate){
+  return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+    using T = CellType<decltype(in)>;
+    if constexpr(std::is_floating_point_v<T>){
+      auto out = new_grid<T>(in);
+      const auto iv = view(in);
+      const auto ov = mutable_view(out);
+      { py::gil_scoped_release release; calculate(iv, ov, nd); }
+      return out;
+    } else {
+      throw std::invalid_argument("This function requires floating-point elevations!");
+    }
+  });
+}
+
 PYBIND11_MODULE(_richdem, m) {
   m.doc() = "Internal library used by RichDEM for calculations";
 
@@ -114,25 +144,19 @@ PYBIND11_MODULE(_richdem, m) {
     .value("D8", Topology::D8)
     .value("D4", Topology::D4);
 
-  py::enum_<TerrainAttribute>(m, "TerrainAttribute")
-    .value("slope_riserun",      TerrainAttribute::SlopeRiserun)
-    .value("slope_percentage",   TerrainAttribute::SlopePercentage)
-    .value("slope_degrees",      TerrainAttribute::SlopeDegrees)
-    .value("slope_radians",      TerrainAttribute::SlopeRadians)
-    .value("aspect",             TerrainAttribute::Aspect)
-    .value("curvature",          TerrainAttribute::Curvature)
-    .value("planform_curvature", TerrainAttribute::PlanformCurvature)
-    .value("profile_curvature",  TerrainAttribute::ProfileCurvature);
-
-  m.def("fill_depressions", [](const py::array &dem, const py::object &no_data, Topology topology, bool epsilon){
+  m.def("fill_depressions", [](const py::array &dem, const py::object &no_data, Topology topology){
     return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
       using T = CellType<decltype(in)>;
       auto out = new_grid<T>(in);
       const auto iv = view(in);
       const auto ov = mutable_view(out);
-      { py::gil_scoped_release release; fill_depressions<T>(iv, ov, nd, topology, epsilon); }
+      { py::gil_scoped_release release; fill_depressions<T>(iv, ov, nd, topology); }
       return out;
     });
+  });
+
+  m.def("fill_depressions_epsilon", [](const py::array &dem, const py::object &no_data, Topology topology){
+    return floating(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ fill_depressions_epsilon(iv, ov, nd, topology); });
   });
 
   m.def("breach_depressions", [](const py::array &dem, const py::object &no_data, Topology topology){
@@ -157,14 +181,7 @@ PYBIND11_MODULE(_richdem, m) {
   });
 
   m.def("resolve_flats", [](const py::array &dem, const py::object &no_data){
-    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
-      using T = CellType<decltype(in)>;
-      auto out = new_grid<T>(in);
-      const auto iv = view(in);
-      const auto ov = mutable_view(out);
-      { py::gil_scoped_release release; resolve_flats<T>(iv, ov, nd); }
-      return out;
-    });
+    return floating(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ resolve_flats(iv, ov, nd); });
   });
 
   m.def("flow_proportions_d8", [](const py::array &dem, const py::object &no_data){
@@ -215,15 +232,20 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
-  m.def("terrain_attribute", [](const py::array &dem, TerrainAttribute attribute, double cell_x, double cell_y, const py::object &no_data, double zscale){
-    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
-      using T = CellType<decltype(in)>;
-      auto out = new_grid<float>(in);
-      const auto iv = view(in);
-      const auto ov = mutable_view(out);
-      { py::gil_scoped_release release; terrain_attribute<T>(iv, ov, attribute, CellSize{cell_x, cell_y}, nd, zscale); }
-      return out;
-    });
+  m.def("slope", [](const py::array &dem, double cell_x, double cell_y, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ slope(iv, ov, CellSize{cell_x, cell_y}, nd); });
+  });
+  m.def("aspect", [](const py::array &dem, double cell_x, double cell_y, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ aspect(iv, ov, CellSize{cell_x, cell_y}, nd); });
+  });
+  m.def("curvature", [](const py::array &dem, double cell, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ curvature(iv, ov, cell, nd); });
+  });
+  m.def("planform_curvature", [](const py::array &dem, double cell, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ planform_curvature(iv, ov, cell, nd); });
+  });
+  m.def("profile_curvature", [](const py::array &dem, double cell, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ profile_curvature(iv, ov, cell, nd); });
   });
 
   m.def("perlin_terrain", [](const uint32_t size, const uint32_t seed){

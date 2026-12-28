@@ -53,13 +53,13 @@ static int d8_FlowDir(const Array2D<T> &elevations, const int x, const int y){
       return 7;
   }
 
-  /*NOTE: Since the very edges of the DEM are defined to always flow outwards,
-  if they have defined elevations, it is not necessary to check if a neighbour
-  is IN_GRID in the following
-  NOTE: It is assumed that the no_data datum is an extremely negative
-  number, such that all water which makes it to the edge of the DEM's region
-  of defined elevations is sucked directly off the grid, rather than piling up
-  on the edges.*/
+  //The edges of the DEM flow outwards, so all of an interior cell's neighbours are
+  //in the grid. Water drains into NoData, so prefer it to any other neighbour.
+  //Cardinal neighbours come first since they're closer.
+  for(const int n: {1,3,5,7,2,4,6,8})
+    if(elevations.isNoData(x+d8x[n],y+d8y[n]))
+      return n;
+
   double steepest_slope = 0;
   for(int n=1;n<=8;n++){
     const T ne = elevations(x+d8x[n],y+d8y[n]);

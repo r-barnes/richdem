@@ -11,10 +11,10 @@ It accepts and returns ordinary NumPy arrays:
 ```python
 import richdem as rd
 
-filled = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
+filled = rd.fill_depressions_epsilon(dem, nodata=-9999)
 props  = rd.flow_proportions_d8(filled, nodata=-9999)
 accum  = rd.flow_accumulation(props)
-slope  = rd.terrain_attribute(dem, "slope_degrees", cell_size=30, nodata=-9999)
+slope  = rd.slope(dem, cell_size=30, nodata=-9999)
 ```
 
 There are optional extras:

@@ -156,6 +156,19 @@ void check_exponent(const double exponent){
     throw std::invalid_argument("The exponent must be positive!");
 }
 
+///Calculates a terrain attribute using `calculate(elevations, result, cell)`
+template<class T, class F>
+void attribute(
+  const GridView<const T> &dem, const GridView<float> &out, const CellSize cell, const std::optional<T> &no_data, const F calculate
+){
+  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y))
+    throw std::invalid_argument("Cell dimensions must be positive!");
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+  auto result = wrap(out);
+  calculate(work, result, cell);
+}
+
 [[noreturn]] void bad_enum(const std::string &name){
   throw std::invalid_argument("Unrecognised "+name+"!");
 }
@@ -165,26 +178,30 @@ void check_exponent(const double exponent){
 
 
 template<class T>
-void fill_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology, bool epsilon){
-  if(epsilon && !std::is_floating_point_v<T>)
-    throw std::invalid_argument("Filling with an epsilon gradient requires floating-point elevations!");
-
+void fill_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
   auto work = to_work<T>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
 
   switch(topology){
-    case Topology::D8:
-      if constexpr(std::is_floating_point_v<T>)
-        if(epsilon){ FillDepressionsEpsilon<Topology::D8>(work); break; }
-      FillDepressions<Topology::D8>(work);
-      break;
-    case Topology::D4:
-      if constexpr(std::is_floating_point_v<T>)
-        if(epsilon){ FillDepressionsEpsilon<Topology::D4>(work); break; }
-      FillDepressions<Topology::D4>(work);
-      break;
-    default:
-      bad_enum("topology");
+    case Topology::D8: FillDepressions<Topology::D8>(work); break;
+    case Topology::D4: FillDepressions<Topology::D4>(work); break;
+    default: bad_enum("topology");
+  }
+
+  from_work<T>(work, out, no_data);
+}
+
+
+
+template<class T>
+void fill_depressions_epsilon(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+
+  switch(topology){
+    case Topology::D8: FillDepressionsEpsilon<Topology::D8>(work); break;
+    case Topology::D4: FillDepressionsEpsilon<Topology::D4>(work); break;
+    default: bad_enum("topology");
   }
 
   from_work<T>(work, out, no_data);
@@ -223,15 +240,10 @@ bool has_depressions(GridView<const T> dem, NoData<T> no_data, Topology topology
 
 template<class T>
 void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
-  if constexpr(std::is_floating_point_v<T>){
-    auto work = to_work<T>(dem, no_data, "The DEM");
-    check_same_size(dem, "The DEM", out, "the output");
-    ResolveFlatsEpsilon(work);
-    from_work<T>(work, out, no_data);
-  } else {
-    (void)dem; (void)out; (void)no_data;
-    throw std::invalid_argument("Resolving flats requires floating-point elevations!");
-  }
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+  ResolveFlatsEpsilon(work);
+  from_work<T>(work, out, no_data);
 }
 
 
@@ -373,34 +385,28 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
 
 
 template<class T>
-void terrain_attribute(GridView<const T> dem, GridView<float> out, TerrainAttribute attribute, CellSize cell, NoData<T> no_data, double zscale){
-  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y))
-    throw std::invalid_argument("Cell dimensions must be positive!");
-  if(!std::isfinite(zscale))
-    throw std::invalid_argument("The z-scale must be finite!");
+void slope(GridView<const T> dem, GridView<float> out, CellSize cell, NoData<T> no_data){
+  attribute<T>(dem, out, cell, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_slope_riserun(elevations, result, size); });
+}
 
-  const bool is_curvature =
-       attribute==TerrainAttribute::Curvature
-    || attribute==TerrainAttribute::PlanformCurvature
-    || attribute==TerrainAttribute::ProfileCurvature;
-  if(is_curvature && cell.x!=cell.y)
-    throw std::invalid_argument("Curvatures can only be calculated for square cells!");
+template<class T>
+void aspect(GridView<const T> dem, GridView<float> out, CellSize cell, NoData<T> no_data){
+  attribute<T>(dem, out, cell, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_aspect(elevations, result, size); });
+}
 
-  const auto work = to_work<T>(dem, no_data, "The DEM");
-  check_same_size(dem, "The DEM", out, "the output");
-  auto result = wrap(out);
+template<class T>
+void curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_curvature(elevations, result, size); });
+}
 
-  switch(attribute){
-    case TerrainAttribute::SlopeRiserun:      TA_slope_riserun     (work, result, cell, zscale); break;
-    case TerrainAttribute::SlopePercentage:   TA_slope_percentage  (work, result, cell, zscale); break;
-    case TerrainAttribute::SlopeDegrees:      TA_slope_degrees     (work, result, cell, zscale); break;
-    case TerrainAttribute::SlopeRadians:      TA_slope_radians     (work, result, cell, zscale); break;
-    case TerrainAttribute::Aspect:            TA_aspect            (work, result, cell, zscale); break;
-    case TerrainAttribute::Curvature:         TA_curvature         (work, result, cell, zscale); break;
-    case TerrainAttribute::PlanformCurvature: TA_planform_curvature(work, result, cell, zscale); break;
-    case TerrainAttribute::ProfileCurvature:  TA_profile_curvature (work, result, cell, zscale); break;
-    default: bad_enum("terrain attribute");
-  }
+template<class T>
+void planform_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_planform_curvature(elevations, result, size); });
+}
+
+template<class T>
+void profile_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_profile_curvature(elevations, result, size); });
 }
 
 
@@ -510,10 +516,9 @@ void fill_spill_merge(
 
 
 #define RICHDEM_INSTANTIATE(T)                                                                                                     \
-  template void fill_depressions         <T>(GridView<const T>, GridView<T>, NoData<T>, Topology, bool);                           \
+  template void fill_depressions         <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                                 \
   template void breach_depressions       <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                                 \
   template bool has_depressions          <T>(GridView<const T>, NoData<T>, Topology);                                              \
-  template void resolve_flats            <T>(GridView<const T>, GridView<T>, NoData<T>);                                           \
   template void flow_proportions_d8       <T>(GridView<const T>, float*, NoData<T>);                                               \
   template void flow_proportions_d4       <T>(GridView<const T>, float*, NoData<T>);                                               \
   template void flow_proportions_rho8     <T>(GridView<const T>, float*, NoData<T>, uint64_t);                                     \
@@ -523,7 +528,11 @@ void fill_spill_merge(
   template void flow_proportions_holmgren <T>(GridView<const T>, float*, double, NoData<T>);                                       \
   template void flow_proportions_freeman  <T>(GridView<const T>, float*, double, NoData<T>);                                       \
   template void flow_accumulation_from_d8<T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>);              \
-  template void terrain_attribute        <T>(GridView<const T>, GridView<float>, TerrainAttribute, CellSize, NoData<T>, double);
+  template void slope                    <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                             \
+  template void aspect                   <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                             \
+  template void curvature                <T>(GridView<const T>, GridView<float>, double, NoData<T>);                               \
+  template void planform_curvature       <T>(GridView<const T>, GridView<float>, double, NoData<T>);                               \
+  template void profile_curvature        <T>(GridView<const T>, GridView<float>, double, NoData<T>);
 
 RICHDEM_INSTANTIATE(float)
 RICHDEM_INSTANTIATE(double)
@@ -535,5 +544,12 @@ RICHDEM_INSTANTIATE(uint8_t)
 RICHDEM_INSTANTIATE(uint16_t)
 RICHDEM_INSTANTIATE(uint32_t)
 RICHDEM_INSTANTIATE(uint64_t)
+
+#define RICHDEM_INSTANTIATE_FLOATING(T)                                                                    \
+  template void fill_depressions_epsilon<T>(GridView<const T>, GridView<T>, NoData<T>, Topology);         \
+  template void resolve_flats           <T>(GridView<const T>, GridView<T>, NoData<T>);
+
+RICHDEM_INSTANTIATE_FLOATING(float)
+RICHDEM_INSTANTIATE_FLOATING(double)
 
 }

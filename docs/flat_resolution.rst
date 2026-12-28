@@ -30,6 +30,9 @@ aesthetically pleasing drainge pattern.
 
 It does so by adjusting the elevations of the DEM's cells.
 
+It can also assign flow directions without adjusting elevations. In C++, this is
+available as `richdem::ResolveFlatsFlowdirs()`. The `rd_d8_flowdirs.exe` app uses it.
+
 
 
 Elevation Adjustment
@@ -65,7 +68,7 @@ that looks like this:
     beau_filled = rd.fill_depressions(beau, nodata=-9999)
 
     #Construct the epsilon drainage surface via filling
-    beau_eps    = rd.fill_depressions(beau, nodata=-9999, epsilon=True)
+    beau_eps    = rd.fill_depressions_epsilon(beau, nodata=-9999)
 
     diff    = beau_eps - beau_filled
     rd.show(diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))

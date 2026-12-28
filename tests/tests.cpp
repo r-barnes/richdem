@@ -407,7 +407,7 @@ TEST_CASE("Checking depression breaching") {
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=2, Depth=9e99)"){
     auto elevation = elevation_orig;
-    Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,2,9999);
+    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,2,9999);
     elevation.printAll();
     auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len2-depth9999.out");
     REQUIRE(elevation==manually_flooded);
@@ -415,7 +415,7 @@ TEST_CASE("Checking depression breaching") {
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=9e99)"){
     auto elevation = elevation_orig;
-    Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,4,9999);
+    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,9999);
     elevation.printAll();
     auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth9999.out");
     REQUIRE(elevation==manually_flooded);
@@ -423,7 +423,7 @@ TEST_CASE("Checking depression breaching") {
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=2)"){
     auto elevation = elevation_orig;
-    Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,4,2);
+    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,2);
     elevation.printAll();
     auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth2.out");
     REQUIRE(elevation==manually_flooded);
@@ -431,7 +431,8 @@ TEST_CASE("Checking depression breaching") {
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=2, Fill Depressions)"){
     auto elevation = elevation_orig;
-    Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,true,4,2);
+    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,2);
+    FillDepressions<Topology::D8>(elevation);
     elevation.printAll();
     auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth2-filldep.out");
     REQUIRE(elevation==manually_flooded);
@@ -439,25 +440,12 @@ TEST_CASE("Checking depression breaching") {
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=8)"){
     auto elevation = elevation_orig;
-    Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,4,8);
+    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,8);
     elevation.printAll();
     auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth8.out");
     REQUIRE(elevation==manually_flooded);
   }
 }
-
-//QUARANTINED: Constrained breaching carves channels deeper than its depth limit.
-//Every cell of a flat-bottomed depression triggers its own carving pass and each
-//pass may lower the path by up to the limit, so overlapping passes exceed it.
-//This test is marked as `should_fail` so that it goes red once the algorithm is
-//fixed. When that happens, remove the decorator.
-TEST_CASE("Lindsay2016 Constrained Breaching (Length=4, Depth=3)" * doctest::should_fail()){
-  auto elevation = LoadGrid<int>("breaching/testdem1.dem");
-  Lindsay2016(elevation,LindsayMode::CONSTRAINED_BREACHING,false,false,4,3);
-  auto manually_breached = LoadGrid<int>("breaching/testdem1.constrained-len4-depth3.out");
-  REQUIRE(elevation==manually_breached);
-}
-
 
 TEST_CASE("Checking flow accumulation") {
   // Smoke test: ensure that each of the flow metrics runs to completion on a

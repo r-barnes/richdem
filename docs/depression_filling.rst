@@ -102,7 +102,7 @@ DEM like so:
     :include-source:
     :context: close-figs
 
-    beau_epsilon         = rd.fill_depressions(beau, nodata=-9999, epsilon=True)
+    beau_epsilon         = rd.fill_depressions_epsilon(beau, nodata=-9999)
     beau_eps_diff        = beau_epsilon - beau
     beaufig_eps_diff     = rd.show(beau_eps_diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
@@ -121,8 +121,8 @@ from the depression's outlet: this is the effect of the epsilon.
 ================= ============================================
 Language          Command
 ================= ============================================
-Python            `richdem.fill_depressions(dem, epsilon=True)`
-C++               `richdem::fill_depressions(...)`
+Python            `richdem.fill_depressions_epsilon(dem)`
+C++               `richdem::fill_depressions_epsilon(...)`
 Command line      `rd_depression_filling --gradient`
 ================= ============================================
 

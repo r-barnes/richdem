@@ -35,11 +35,13 @@ __all__ = [
     "Depressions",
     "NO_VALUE",
     "OCEAN",
-    "TERRAIN_ATTRIBUTES",
+    "aspect",
     "breach_depressions",
+    "curvature",
     "d8_from_arcgis",
     "depression_hierarchy",
     "fill_depressions",
+    "fill_depressions_epsilon",
     "fill_spill_merge",
     "flow_accumulation",
     "flow_accumulation_from_d8",
@@ -54,13 +56,12 @@ __all__ = [
     "has_depressions",
     "ocean_from_edge",
     "perlin_terrain",
+    "planform_curvature",
+    "profile_curvature",
     "resolve_flats",
     "show",
-    "terrain_attribute",
+    "slope",
 ]
-
-#: Attributes accepted by :py:func:`terrain_attribute`
-TERRAIN_ATTRIBUTES: Tuple[str, ...] = tuple(_richdem.TerrainAttribute.__members__)
 
 #: Label of the ocean in a :py:class:`DepressionHierarchy`
 OCEAN: int = _richdem.OCEAN
@@ -118,12 +119,12 @@ def _weights(weights: Any) -> Optional[np.ndarray]:
 
 
 def fill_depressions(
-    dem: np.ndarray,
-    nodata: Optional[Number] = None,
-    topology: str = "D8",
-    epsilon: bool = False,
+    dem: np.ndarray, nodata: Optional[Number] = None, topology: str = "D8"
 ) -> np.ndarray:
     """Raise the cells of each depression to the level of its outlet.
+
+    This leaves flat areas. For an alternative, see
+    :py:func:`fill_depressions_epsilon`.
 
     Args:
         dem: Elevations
@@ -131,16 +132,34 @@ def fill_depressions(
             into these.
         topology: Whether water can move to all 8 neighbours (``D8``) or only the
             4 which share an edge (``D4``)
-        epsilon: If True, slope the filled areas ever so slightly so that every
-            cell drains. Requires floating-point elevations; ``float64`` is
-            recommended, since ``float32`` may lack the necessary precision.
 
     Returns:
         Elevations without depressions
     """
     dem = _grid(dem, "DEM")
     topo = _choice(_richdem.Topology, topology, "topology")
-    return _richdem.fill_depressions(dem, _nodata(nodata, dem.dtype), topo, bool(epsilon))
+    return _richdem.fill_depressions(dem, _nodata(nodata, dem.dtype), topo)
+
+
+def fill_depressions_epsilon(
+    dem: np.ndarray, nodata: Optional[Number] = None, topology: str = "D8"
+) -> np.ndarray:
+    """Fill depressions, sloping them ever so slightly so that every cell drains.
+
+    Args:
+        dem: Elevations. Must be a floating-point type. ``float64`` is recommended,
+            since ``float32`` may lack the necessary precision.
+        nodata: Value of cells which aren't part of the terrain. Water can drain
+            into these.
+        topology: Whether water can move to all 8 neighbours (``D8``) or only the
+            4 which share an edge (``D4``)
+
+    Returns:
+        Elevations without depressions or flats
+    """
+    dem = _grid(dem, "DEM")
+    topo = _choice(_richdem.Topology, topology, "topology")
+    return _richdem.fill_depressions_epsilon(dem, _nodata(nodata, dem.dtype), topo)
 
 
 def breach_depressions(
@@ -426,37 +445,118 @@ def d8_from_arcgis(flowdirs: np.ndarray, nodata: Optional[Number] = None) -> np.
     return result
 
 
-def terrain_attribute(
+def _cell_size(cell_size: Union[float, Sequence[float]]) -> Tuple[float, float]:
+    if np.ndim(cell_size) == 0:
+        return (float(cell_size),) * 2  # type: ignore[arg-type,return-value]
+    x, y = cell_size  # type: ignore[misc]
+    return float(x), float(y)
+
+
+def slope(
     dem: np.ndarray,
-    attribute: str,
     cell_size: Union[float, Sequence[float]] = 1,
     nodata: Optional[Number] = None,
-    zscale: float = 1,
 ) -> np.ndarray:
-    """Calculate an attribute of the terrain, such as its slope.
+    """Calculate the slope of each cell as rise over run.
+
+    From Horn (1981). For degrees, use ``np.degrees(np.arctan(slope))``. For
+    percentages, multiply by 100.
 
     Args:
         dem: Elevations
-        attribute: One of :py:data:`TERRAIN_ATTRIBUTES`
-        cell_size: Length of a cell's side, or its ``(width, height)``. Both must
-            be positive. Curvatures require square cells.
+        cell_size: Length of a cell's side, or its ``(width, height)``, in the same
+            units as the elevations. If the units differ, multiply the slopes by
+            the number of horizontal units in a vertical unit.
         nodata: Value of cells which aren't part of the terrain
-        zscale: Elevations are multiplied by this. Use it if elevations aren't in
-            the same units as ``cell_size``.
 
     Returns:
-        A ``float32`` array. Aspects are in degrees clockwise from the top of the
-        grid; flat cells have an aspect of -1.
+        A ``float32`` array of slopes
     """
     dem = _grid(dem, "DEM")
-    attrib = _choice(_richdem.TerrainAttribute, attribute, "terrain attribute")
-    if np.ndim(cell_size) == 0:
-        cell_x = cell_y = float(cell_size)  # type: ignore[arg-type]
-    else:
-        cell_x, cell_y = (float(x) for x in cell_size)  # type: ignore[union-attr]
-    return _richdem.terrain_attribute(
-        dem, attrib, cell_x, cell_y, _nodata(nodata, dem.dtype), float(zscale)
-    )
+    return _richdem.slope(dem, *_cell_size(cell_size), _nodata(nodata, dem.dtype))
+
+
+def aspect(
+    dem: np.ndarray,
+    cell_size: Union[float, Sequence[float]] = 1,
+    nodata: Optional[Number] = None,
+) -> np.ndarray:
+    """Calculate the direction each cell faces.
+
+    From Horn (1981).
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, or its ``(width, height)``. Only needed
+            if cells aren't square.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``float32`` array of degrees clockwise from the top of the grid. Flat
+        cells have an aspect of -1.
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.aspect(dem, *_cell_size(cell_size), _nodata(nodata, dem.dtype))
+
+
+def curvature(
+    dem: np.ndarray, cell_size: float = 1, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Calculate the overall curvature of each cell.
+
+    From Zevenbergen and Thorne (1987).
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, in the same units as the elevations.
+            Cells must be square.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``float32`` array of curvatures, multiplied by 100
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
+
+
+def planform_curvature(
+    dem: np.ndarray, cell_size: float = 1, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Calculate curvature perpendicular to the slope, where flow converges or diverges.
+
+    From Zevenbergen and Thorne (1987).
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, in the same units as the elevations.
+            Cells must be square.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``float32`` array of curvatures, multiplied by 100
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.planform_curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
+
+
+def profile_curvature(
+    dem: np.ndarray, cell_size: float = 1, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Calculate curvature parallel to the slope, where flow accelerates or slows.
+
+    From Zevenbergen and Thorne (1987).
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, in the same units as the elevations.
+            Cells must be square.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``float32`` array of curvatures, multiplied by 100
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.profile_curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
 
 
 @dataclass(frozen=True)

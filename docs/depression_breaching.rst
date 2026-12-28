@@ -80,16 +80,13 @@ Command line      `rd_breach_depressions`
 
 
 
-Constrained Breaching
+Selective Breaching
 ----------------------------
 
-Lindsay (2016) also describes breaching which is limited to channels of a given
-length and depth. RichDEM contains an implementation of this
-(`richdem::Lindsay2016()`), which the `rd_depressions_breach.exe` app uses for its
-selective and constrained modes.
+Depressions can also be breached only if this doesn't require a channel which is
+too long or too deep. The remaining depressions can then be filled. This is
+available from the `rd_depressions_breach.exe` app and, in C++, as
+`richdem::SelectiveBreaching_Lindsay2016()`.
 
-.. warning::
-
-    This implementation is known to be incorrect: it doesn't reproduce a manually
-    calculated example. For this reason, it isn't available from Python or from
-    `richdem/interface.hpp`. Don't use it.
+Lindsay (2016) also describes *constrained* breaching, in which channels are dug as
+far as the limits allow. RichDEM doesn't implement this.

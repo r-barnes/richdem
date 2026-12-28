@@ -36,7 +36,7 @@ def run(monkeypatch, tool, *args):
     "tool,args,expected",
     (
         (cli.fill_depressions, [], lambda d: rd.fill_depressions(d, -9999)),
-        (cli.fill_depressions, ["-g"], lambda d: rd.fill_depressions(d, -9999, epsilon=True)),
+        (cli.fill_depressions, ["-g"], lambda d: rd.fill_depressions_epsilon(d, -9999)),
         (cli.breach_depressions, ["-t", "D4"], lambda d: rd.breach_depressions(d, -9999, "D4")),
         (
             cli.flow_accumulation,
@@ -46,7 +46,7 @@ def run(monkeypatch, tool, *args):
         (
             cli.terrain_attribute,
             ["-a", "slope_degrees", "-z", 2],
-            lambda d: rd.terrain_attribute(d, "slope_degrees", 30, -9999, zscale=2),
+            lambda d: np.degrees(np.arctan(rd.slope(d, 30, -9999) * 2)),
         ),
     ),
 )
@@ -75,6 +75,21 @@ def test_flow_metric_options(monkeypatch, tmp_path, dem, args):
     with pytest.raises(SystemExit) as error:
         run(monkeypatch, cli.flow_accumulation, dem[0], tmp_path / "out.tif", "-m", *args)
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize("attribute", cli.TERRAIN_ATTRIBUTES)
+def test_terrain_attribute_scales_elevations(monkeypatch, tmp_path, dem, attribute):
+    """Scaling the result is the same as scaling the elevations"""
+    path, cells = dem
+    out = tmp_path / "out.tif"
+    run(monkeypatch, cli.terrain_attribute, path, out, "-a", attribute, "-z", 3)
+    function, convert = cli.TERRAIN_ATTRIBUTES[attribute]
+    scaled = np.where(cells == -9999, -9999, cells.astype(float) * 3)
+    expected = function(scaled, 30, -9999)
+    with rasterio.open(out) as src:
+        result = src.read(1)
+    expected = expected if convert is None else convert(expected)
+    np.testing.assert_allclose(result, expected, rtol=1e-3, atol=1e-3)
 
 
 def test_history_grows(monkeypatch, tmp_path, dem, capsys):

@@ -15,7 +15,7 @@
 #include "depressions/Lindsay2016.hpp"
 #include "depressions/Zhou2016.hpp"
 
-#include "flats/flat_resolution.hpp"
+#include "flats/flats.hpp"
 #include "flats/flat_resolution_dinf.hpp"
 
 #include "flowmet/d8_flowdirs.hpp"

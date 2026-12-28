@@ -22,7 +22,7 @@ D8 metric:
     dem = np.load('imgs/beauford.npz')['beauford']
 
     #Fill depressions with epsilon gradient to ensure drainage
-    dem = rd.fill_depressions(dem, nodata=-9999, epsilon=True)
+    dem = rd.fill_depressions_epsilon(dem, nodata=-9999)
 
     #Get flow accumulation with no explicit weighting. The default will be 1.
     props = rd.flow_proportions_d8(dem, nodata=-9999)

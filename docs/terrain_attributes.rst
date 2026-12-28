@@ -5,10 +5,12 @@ RichDEM can calculate a number of terrain attributes.
 
 .. code-block:: python
 
-    richdem.terrain_attribute(dem, 'slope_riserun', cell_size=30, nodata=-9999)
+    slope = rd.slope(dem, cell_size=30, nodata=-9999)
 
-The `cell_size` must be in the same units as the elevations. If this isn't
-possible, `zscale` can be used to convert the elevations.
+The `cell_size` must be in the same units as the elevations. If they differ,
+multiply slopes and curvatures by the number of horizontal units in a vertical unit.
+For instance, if elevations are in metres and cells are measured in feet, multiply
+by 3.28. The `--zscale` option of `rd_terrain_attribute` does this.
 
 Slope
 --------------------------------------
@@ -17,7 +19,16 @@ Slope
 
 Horn (1981) calculates the slope of a focal cell by using a central difference
 estimation of a surface fitted to the focal cell and its neighbours. The slope
-chosen is the maximum of this surface and can be returned in several formats.
+chosen is the maximum of this surface, given as rise over run. It can be converted
+to other units:
+
+================= ==================================================
+Unit              Conversion
+================= ==================================================
+Percent           `slope * 100`
+Radians           `np.arctan(slope)`
+Degrees           `np.degrees(np.arctan(slope))`
+================= ==================================================
 
 .. plot::
     :width: 800pt
@@ -28,20 +39,15 @@ chosen is the maximum of this surface and can be returned in several formats.
     import numpy as np
     
     beau  = np.load('imgs/beauford.npz')['beauford']
-    slope = rd.terrain_attribute(beau, 'slope_riserun', nodata=-9999)
+    slope = rd.slope(beau, nodata=-9999)
     rd.show(slope, axes=False, cmap='jet', figsize=(8,5.5))
 
 ================= ==================================================
-Language          Attribute
+Language          Command
 ================= ==================================================
-Python            `'slope_riserun'`
-C++               `richdem::TerrainAttribute::SlopeRiserun`
-Python            `'slope_percentage'`
-C++               `richdem::TerrainAttribute::SlopePercentage`
-Python            `'slope_degrees'`
-C++               `richdem::TerrainAttribute::SlopeDegrees`
-Python            `'slope_radians'`
-C++               `richdem::TerrainAttribute::SlopeRadians`
+Python            `richdem.slope(dem)`
+C++               `richdem::slope(...)`
+Command line      `rd_terrain_attribute --attrib slope_riserun`
 ================= ==================================================
 
 
@@ -60,14 +66,15 @@ degrees clockwise from the top of the grid. Flat cells have an aspect of -1.
     :include-source:
     :context: close-figs
 
-    aspect = rd.terrain_attribute(beau, 'aspect', nodata=-9999)
+    aspect = rd.aspect(beau, nodata=-9999)
     rd.show(aspect, axes=False, cmap='jet', figsize=(8,5.5))
 
 ================= ==================================================
-Language          Attribute
+Language          Command
 ================= ==================================================
-Python            `'aspect'`
-C++               `richdem::TerrainAttribute::Aspect`
+Python            `richdem.aspect(dem)`
+C++               `richdem::aspect(...)`
+Command line      `rd_terrain_attribute --attrib aspect`
 ================= ==================================================
 
 
@@ -96,14 +103,15 @@ curvature of zero indicates a linear slope (C).
     :include-source:
     :context: close-figs
 
-    profile_curvature = rd.terrain_attribute(beau, 'profile_curvature', nodata=-9999)
+    profile_curvature = rd.profile_curvature(beau, nodata=-9999)
     rd.show(profile_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
 ================= ==================================================
-Language          Attribute
+Language          Command
 ================= ==================================================
-Python            `'profile_curvature'`
-C++               `richdem::TerrainAttribute::ProfileCurvature`
+Python            `richdem.profile_curvature(dem)`
+C++               `richdem::profile_curvature(...)`
+Command line      `rd_terrain_attribute --attrib profile_curvature`
 ================= ==================================================
 
 
@@ -129,14 +137,15 @@ curvature of zero indicates a linear slope (C).
     :include-source:
     :context: close-figs
 
-    planform_curvature = rd.terrain_attribute(beau, 'planform_curvature', nodata=-9999)
+    planform_curvature = rd.planform_curvature(beau, nodata=-9999)
     rd.show(planform_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
 ================= ==================================================
-Language          Attribute
+Language          Command
 ================= ==================================================
-Python            `'planform_curvature'`
-C++               `richdem::TerrainAttribute::PlanformCurvature`
+Python            `richdem.planform_curvature(dem)`
+C++               `richdem::planform_curvature(...)`
+Command line      `rd_terrain_attribute --attrib planform_curvature`
 ================= ==================================================
 
 
@@ -157,12 +166,13 @@ neighbours. It combines profile and planform curvature.
     :include-source:
     :context: close-figs
 
-    curvature = rd.terrain_attribute(beau, 'curvature', nodata=-9999)
+    curvature = rd.curvature(beau, nodata=-9999)
     rd.show(curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
 ================= ==================================================
-Language          Attribute
+Language          Command
 ================= ==================================================
-Python            `'curvature'`
-C++               `richdem::TerrainAttribute::Curvature`
+Python            `richdem.curvature(dem)`
+C++               `richdem::curvature(...)`
+Command line      `rd_terrain_attribute --attrib curvature`
 ================= ==================================================

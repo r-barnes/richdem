@@ -5,7 +5,7 @@
 */
 #pragma once
 
-#include <richdem/flats/flat_resolution.hpp>
+#include <richdem/flats/Barnes2014.hpp>
 #include <richdem/flowmet/dinf_flowdirs.hpp>
 #include <richdem/common/logger.hpp>
 
@@ -101,7 +101,7 @@ void resolve_flats_barnes_dinf(
   dinf_flow_directions(elevations,flowdirs);
 
   Array2D<int32_t> flat_mask,labels;
-  resolve_flats_barnes(elevations,flowdirs,flat_mask,labels);
+  GetFlatMask(elevations,flat_mask,labels);
 
   dinf_flow_flats(flat_mask,labels,flowdirs);
 }

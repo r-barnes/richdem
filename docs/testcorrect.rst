@@ -36,9 +36,6 @@ tests, but aren't run.
 Known Problems
 ==============
 
-- Constrained breaching doesn't reproduce a manually calculated example. See
-  :doc:`depression_breaching`. A test for this is expected to fail.
-
 - `parallel_priority_flood` treats *NoData* cells in the interior of a DEM as
   terrain, so it may overwrite them and overfill the surrounding area. The other
   depression-filling algorithms don't.

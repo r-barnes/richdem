@@ -1,7 +1,7 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
-#include <richdem/flats/flat_resolution.hpp>
+#include <richdem/flats/flats.hpp>
 #include <richdem/io/raster.hpp>
 #include <richdem/methods/d8_methods.hpp>
 
@@ -19,7 +19,7 @@ int PerformAlgorithm(std::string output_prefix, std::string analysis, Raster<T> 
 
   Array2D<uint8_t> flowdirs;
 
-  barnes_flat_resolution_d8(elevations, flowdirs, false);
+  ResolveFlatsFlowdirs(elevations, flowdirs);
 
   WriteRaster(output_prefix + "-flowdirs.tif", flowdirs, raster.meta, analysis);
 

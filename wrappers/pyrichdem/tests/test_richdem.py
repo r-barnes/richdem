@@ -39,7 +39,7 @@ def with_nodata(dem, valid, nodata, dtype=np.float64):
 
 def no_flats(dem, valid, nodata=-9999.0):
     """Terrain on which every cell drains"""
-    return rd.fill_depressions(with_nodata(dem, valid, nodata), nodata=nodata, epsilon=True)
+    return rd.fill_depressions_epsilon(with_nodata(dem, valid, nodata), nodata=nodata)
 
 
 @pytest.fixture(params=range(len(CASES)), ids=lambda i: f"{CASES[i][0].shape}-{i}")
@@ -65,7 +65,7 @@ def test_fill_matches_reference(case, topology):
 def test_epsilon_fill_drains_everywhere(case, topology, dtype):
     dem, valid = case
     dem = with_nodata(dem, valid, -9999, dtype)
-    filled = rd.fill_depressions(dem, nodata=-9999, topology=topology, epsilon=True)
+    filled = rd.fill_depressions_epsilon(dem, nodata=-9999, topology=topology)
     assert not ref.undrained(filled, valid, topology).any()
     flat = ref.fill(dem, valid, topology)
     assert np.all(filled >= flat)
@@ -110,7 +110,7 @@ GRID_FUNCTIONS = {
     "breach": lambda dem, nd: rd.breach_depressions(dem, nodata=nd),
     "accumulation": lambda dem, nd: rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=nd)),
     "proportions": lambda dem, nd: rd.flow_proportions_dinf(dem, nodata=nd),
-    "slope": lambda dem, nd: rd.terrain_attribute(dem, "slope_riserun", nodata=nd),
+    "slope": lambda dem, nd: rd.slope(dem, nodata=nd),
 }
 KEEPS_ELEVATIONS = ("fill", "breach")
 
@@ -397,23 +397,17 @@ def test_slope_and_aspect_match_reference(case):
     dem, valid = case
     dem = with_nodata(dem, valid, -9999)
     cell = (2.5, 4)
-    dzdx, dzdy = ref.horn(dem * 1.5, valid, *cell)
+    dzdx, dzdy = ref.horn(dem, valid, *cell)
     slope = np.where(valid, np.hypot(dzdx, dzdy), np.nan)
     # Bearing of the downhill direction from the top of the grid
     aspect = np.degrees(np.arctan2(-dzdx, dzdy)) % 360
     aspect = np.where(slope == 0, -1, aspect)
     aspect = np.where(valid, aspect, np.nan)
 
-    def attribute(name):
-        return rd.terrain_attribute(dem, name, cell_size=cell, nodata=-9999, zscale=1.5)
-
-    np.testing.assert_allclose(attribute("slope_riserun"), slope, rtol=1e-5, atol=1e-6)
-    np.testing.assert_allclose(attribute("slope_percentage"), slope * 100, rtol=1e-5, atol=1e-4)
-    np.testing.assert_allclose(attribute("slope_radians"), np.arctan(slope), rtol=1e-5, atol=1e-6)
-    np.testing.assert_allclose(
-        attribute("slope_degrees"), np.degrees(np.arctan(slope)), rtol=1e-5, atol=1e-4
-    )
-    difference = (attribute("aspect") - aspect + 180) % 360 - 180
+    result = rd.slope(dem, cell_size=cell, nodata=-9999)
+    np.testing.assert_allclose(result, slope, rtol=1e-5, atol=1e-6)
+    result = rd.aspect(dem, cell_size=cell, nodata=-9999)
+    difference = (result - aspect + 180) % 360 - 180
     np.testing.assert_allclose(difference[valid], 0, atol=1e-3)
 
 
@@ -423,7 +417,7 @@ def test_slope_and_aspect_match_reference(case):
 def test_aspect_of_planes(gradient, bearing):
     """Terrain which falls to the right of the grid faces 90 degrees"""
     y, x = np.mgrid[0:5, 0:5]
-    aspect = rd.terrain_attribute(gradient[0] * x + gradient[1] * y, "aspect")
+    aspect = rd.aspect(gradient[0] * x + gradient[1] * y)
     assert aspect[2, 2] % 360 == pytest.approx(bearing)
 
 
@@ -431,24 +425,24 @@ def test_curvature():
     y, x = (a - 5.0 for a in np.mgrid[0:11, 0:11])
     cell = 2.0
 
-    def attribute(dem, name):
-        return rd.terrain_attribute(dem, name, cell_size=cell)[1:-1, 1:-1]
+    def attribute(function, dem):
+        return function(dem, cell_size=cell)[1:-1, 1:-1]
 
     # Curvature is -2(D+E)*100 where z=Dx^2+Ey^2 at the centre of the cell, so
     # hills are positive and valleys are negative
     bowl = 0.3 * (cell * x) ** 2 + 0.2 * (cell * y) ** 2
-    np.testing.assert_allclose(attribute(bowl, "curvature"), -100, rtol=1e-4)
-    np.testing.assert_allclose(attribute(-bowl, "curvature"), 100, rtol=1e-4)
+    np.testing.assert_allclose(attribute(rd.curvature, bowl), -100, rtol=1e-4)
+    np.testing.assert_allclose(attribute(rd.curvature, -bowl), 100, rtol=1e-4)
 
     # Planes aren't curved
-    for name in ("curvature", "planform_curvature", "profile_curvature"):
-        np.testing.assert_allclose(attribute(3 * x + 2 * y, name), 0, atol=1e-4)
+    for function in (rd.curvature, rd.planform_curvature, rd.profile_curvature):
+        np.testing.assert_allclose(attribute(function, 3 * x + 2 * y), 0, atol=1e-4)
 
     # The curvature of a trough is all in the direction of its slope
     trough = 0.3 * (cell * x) ** 2
     sloped = np.abs(x[1:-1, 1:-1]) > 0
-    np.testing.assert_allclose(attribute(trough, "planform_curvature")[sloped], 0, atol=1e-4)
-    np.testing.assert_allclose(np.abs(attribute(trough, "profile_curvature")[sloped]), 60, rtol=1e-4)
+    np.testing.assert_allclose(attribute(rd.planform_curvature, trough)[sloped], 0, atol=1e-4)
+    np.testing.assert_allclose(np.abs(attribute(rd.profile_curvature, trough)[sloped]), 60, rtol=1e-4)
 
 
 # --- Depression hierarchy and Fill-Spill-Merge ---
@@ -540,7 +534,7 @@ def test_ocean_from_edge():
         lambda d: rd.fill_depressions(np.where(d == d[1, 1], np.nan, d)),
         lambda d: rd.fill_depressions(np.where(d == d[1, 1], np.inf, d)),
         lambda d: rd.fill_depressions(d, topology="D6"),
-        lambda d: rd.fill_depressions(d.astype(int), epsilon=True),
+        lambda d: rd.fill_depressions_epsilon(d.astype(int)),
         lambda d: rd.fill_depressions(d.astype(np.uint8), nodata=-1),
         lambda d: rd.fill_depressions(d.astype(np.uint8), nodata=1.5),
         lambda d: rd.fill_depressions(d.astype(np.int16), nodata=np.nan),
@@ -552,10 +546,9 @@ def test_ocean_from_edge():
         lambda d: rd.flow_accumulation(rd.flow_proportions_d8(d), weights=np.ones((2, 2))),
         lambda d: rd.flow_accumulation(np.ones((4, 4, 9))),
         lambda d: rd.flow_accumulation(np.ones((4, 4))),
-        lambda d: rd.terrain_attribute(d, "Unknown"),
-        lambda d: rd.terrain_attribute(d, "aspect", cell_size=0),
-        lambda d: rd.terrain_attribute(d, "aspect", cell_size=(1, -1)),
-        lambda d: rd.terrain_attribute(d, "curvature", cell_size=(1, 2)),
+        lambda d: rd.slope(d, cell_size=0),
+        lambda d: rd.aspect(d, cell_size=(1, -1)),
+        lambda d: rd.curvature(d, cell_size=np.nan),
         lambda d: rd.depression_hierarchy(d, np.zeros(d.shape)),
         lambda d: rd.depression_hierarchy(d, np.ones((2, 2))),
         lambda d: rd.perlin_terrain(0, 1),
@@ -578,7 +571,7 @@ def test_slightly_out_of_range_float32_nodata():
     lowest = np.finfo(np.float32).min
     dem = np.full((3, 3), 1, dtype=np.float32)
     dem[1, 1] = lowest
-    result = rd.terrain_attribute(dem, "slope_riserun", nodata=-3.40282347e38)
+    result = rd.slope(dem, nodata=-3.40282347e38)
     assert np.isnan(result[1, 1])
 
 

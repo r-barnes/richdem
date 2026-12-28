@@ -559,78 +559,61 @@ void ResolveFlatsEpsilon_Barnes2014(
 
 
 /**
-  @brief  Calculates flow directions in flats
+  @brief  Calculates D8 flow directions in flats
   @author Richard Barnes (rbarnes@umn.edu)
 
-  This determines flow directions within flats which have been resolved
-  using GetFlatMask().
-
-  Uses the helper function D8MaskedFlowdir()
-
-  Assumes a D8 topology
-
-  @param[in]  &flat_mask      A mask from GetFlatMask()
-  @param[in]  &labels         The labels output from GetFlatMask()
-  @param[out] &flowdirs       Returns flat-resolved flow directions
+  @param[in]     &flat_mask   A mask from GetFlatMask()
+  @param[in]     &labels      The labels output from GetFlatMask()
+  @param[in,out] &flowdirs    D8 flow directions from d8_flow_directions()
 
   @pre
-    1. **flat_mask** contains the number of increments to be applied to each
-       cell to form a gradient which will drain the flat it is a part of.
-    2. Any cell without a local gradient has a value of NO_FLOW_GEN in
-       **flowdirs**; all other cells have defined flow directions.
-    3. If a cell is part of a flat, it has a value greater than zero in
-       **labels** indicating which flat it is a member of; otherwise, it has a
-       value of 0.
+    1. Any cell without a local gradient has a value of NO_FLOW in **flowdirs**;
+       all other cells have defined flow directions.
 
   @post
-    1. Every cell whose flow direction could be resolved by this algorithm
-       (all drainable flats) will have a defined flow direction in
-       **flowdirs**. Any cells which could not be resolved (non-drainable
-       flats) will still be marked NO_FLOW_GEN.
+    1. Every cell of a flat which can be drained has a flow direction. The cells of
+       other flats are still marked NO_FLOW.
 */
 template<class U>
 void ResolveFlatsFlowdirs_Barnes2014(
-  const Array2D<int32_t>   &flat_mask,
-  const Array2D<int32_t>   &labels,
-  Array2D<U>               &flowdirs
+  const Array2D<int32_t> &flat_mask,
+  const Array2D<int32_t> &labels,
+  Array2D<U>             &flowdirs
 ){
-  ProgressBar progress;
-
   RDLOG_ALG_NAME<<"Barnes (2014) Flat Resolution Flow Direction Modification";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014a. An efficient assignment of drainage direction over flat surfaces in raster digital elevation models. Computers & Geosciences 62, 128–135. doi:10.1016/j.cageo.2013.01.009";
 
+  ProgressBar progress;
   progress.start( flat_mask.size() );
 
+  //Edge cells always have flow, so all of the neighbours are in the grid
   #pragma omp parallel for collapse(2)
   for(int y=1;y<flat_mask.height()-1;y++)
   for(int x=1;x<flat_mask.width()-1;x++){
-    const int ci = y*flat_mask.width()+x;
+    ++progress;
 
-    if(flat_mask.isNoData(x,y))
-      continue;
-    if (flowdirs.at(9*ci)!=NO_FLOW_GEN)
+    if(flowdirs.isNoData(x,y) || flowdirs(x,y)!=NO_FLOW)
       continue;
 
-    int minimum_elevation = flat_mask(ci);
-    int flowdir           = NO_FLOW_GEN;
-
-    //It is safe to do this without checking to see that (nx,ny) is within
-    //the grid because we only call this function on interior cells
+    int lowest  = flat_mask(x,y);
+    int flowdir = NO_FLOW;
     for(int n=1;n<=8;n++){
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
-      if( labels(nx,ny)!=labels(ci))
+
+      if(labels(nx,ny)!=labels(x,y))
         continue;
-      if( flat_mask(nx,ny)<minimum_elevation || (flat_mask(nx,ny)==minimum_elevation && flowdir>0 && flowdir%2==0 && n%2==1) ){
-        minimum_elevation=flat_mask(nx,ny);
-        flowdir=n;
+
+      //Prefer cardinal neighbours to diagonal ones
+      const bool closer = flat_mask(nx,ny)==lowest && flowdir!=NO_FLOW && n8_diag[flowdir] && !n8_diag[n];
+      if(flat_mask(nx,ny)<lowest || closer){
+        lowest  = flat_mask(nx,ny);
+        flowdir = n;
       }
     }
 
-    flowdirs.at(9*ci+0)       = HAS_FLOW_GEN;
-    flowdirs.at(9*ci+flowdir) = 1;
+    flowdirs(x,y) = flowdir;
   }
-
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";
 }
 

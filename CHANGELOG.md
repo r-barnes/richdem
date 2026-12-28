@@ -18,6 +18,8 @@ Results which differ from those of previous versions:
   epsilon filling.
 * D8 flow accumulation from flow directions (`d8_flow_accum`) and
   `dinf_upslope_area` were sometimes wrong when using several threads.
+* D8 flow directions (`d8_flow_directions`) ignored the NoData value, so water didn't
+  drain into NoData unless its value was lower than the terrain.
 * Fill-Spill-Merge mistook cells flowing into the first cell of the grid for pits.
 * Terrain attributes use NaN for NoData. Flat cells have an aspect of -1.
 * Rho8 and Rho4 take a seed and don't depend on the number of threads.
@@ -34,6 +36,13 @@ C++:
   and the matching `FA_` functions are gone. Use `FM_D8`, `FM_D4`, `FM_Rho8`, `FM_Rho4`,
   and `FM_Dinfinity`.
 * `flow_accumulation_from_d8` takes flat arrays and accumulates flow into edge cells.
+* `Lindsay2016()` and its modes are gone. Use `CompleteBreaching_Lindsay2016()` or
+  `SelectiveBreaching_Lindsay2016()`, followed by `FillDepressions()` or
+  `FillDepressionsEpsilon()` if need be. Constrained breaching has been removed since it
+  dug channels deeper than its limit. `rd_depressions_breach.exe` takes new arguments.
+* Selective breaching never lowers a cell by more than its depth limit. Previously, it could
+  if several channels passed through the cell.
+* `barnes_flat_resolution_d8()` is gone. Use `ResolveFlatsFlowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
 
 Python:
@@ -44,24 +53,25 @@ Python:
 
   | Old                          | New                                  |
   |------------------------------|--------------------------------------|
-  | `FillDepressions`            | `fill_depressions`                   |
+  | `FillDepressions`            | `fill_depressions[_epsilon]`         |
   | `BreachDepressions`          | `breach_depressions`                 |
   | `ResolveFlats`               | `resolve_flats`                      |
   | `FlowProportions`            | `flow_proportions_d8`, etc.          |
   | `FlowAccumFromProps`         | `flow_accumulation`                  |
-  | `TerrainAttribute`           | `terrain_attribute`                  |
+  | `TerrainAttribute`           | `slope`, `aspect`, `curvature`, etc. |
   | `get_depression_hierarchy`   | `depression_hierarchy`               |
   | `generate_perlin_terrain`    | `perlin_terrain`                     |
   | `rdShow`                     | `show`                               |
 
 * Each flow metric has its own function which takes only the arguments it uses.
   `FlowAccumulation(dem, 'D8')` is now `flow_accumulation(flow_proportions_d8(dem))`.
+* `slope` returns rise over run. Use NumPy to convert it to degrees or percentages.
+  Terrain attributes don't have a `zscale`: multiply slopes and curvatures instead.
 * The command-line tools require rasterio: `pip install 'richdem[cli]'`.
 * `rd_breach_depressions` saves its result. Previously, it saved its input.
 
 Known problems:
 
-* Constrained breaching (`Lindsay2016`) doesn't reproduce a manually calculated example.
 * `parallel_priority_flood` still treats NoData cells in the interior of a DEM as terrain.
 
 2022-02-11 (2.3.1)
