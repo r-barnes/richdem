@@ -7,6 +7,7 @@
 //#include "Barnes2014pf.hpp" //NOTE: Used only for timing tests
 
 #include <richdem/common/Array2D.hpp>
+#include <richdem/tiled/TileRaster.hpp>
 #include <richdem/common/communication.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/common/Layoutfile.hpp>
@@ -176,7 +177,7 @@ class Job1 {
 
 template<class elev_t> using Job1Grid    = std::vector< std::vector< Job1<elev_t> > >;
 template<class elev_t> using Job2        = std::vector<elev_t>;
-template<class elev_t> using StorageType = std::map<std::pair<int,int>, std::pair< Array2D<elev_t>, Array2D<label_t> > >;
+template<class elev_t> using StorageType = std::map<std::pair<int,int>, std::pair< TileRaster<elev_t>, TileRaster<label_t> > >;
 
 
 
@@ -192,8 +193,8 @@ int SuggestTileSize(int selected, int size, int min){
 template<class elev_t>
 class ConsumerSpecifics {
  public:
-  Array2D<elev_t>     dem;
-  Array2D<label_t>    labels;
+  TileRaster<elev_t>     dem;
+  TileRaster<label_t>    labels;
   std::vector< std::map<label_t, elev_t> > spillover_graph;
   Timer timer_io;
   Timer timer_calc;
@@ -206,7 +207,7 @@ class ConsumerSpecifics {
 
     //Read in the data associated with the job
     timer_io.start();
-    dem = Array2D<elev_t>(tile.filename, false, tile.x, tile.y, tile.width, tile.height, tile.many);
+    dem = TileRaster<elev_t>(tile.filename, false, tile.x, tile.y, tile.width, tile.height, tile.many);
     timer_io.stop();
 
     //TODO: Figure out a clever way to allow tiles of different widths/heights
@@ -223,7 +224,7 @@ class ConsumerSpecifics {
     //These variables are needed by Priority-Flood. The internal
     //interconnections of labeled regions (named "graph") are also needed to
     //solve the problem, but that can be passed directly from the job object.
-    labels = Array2D<label_t>(dem,0);
+    labels = TileRaster<label_t>(dem,0);
 
     //Perform the watershed Priority-Flood algorithm on the tile. The variant
     //by Zhou, Sun, and Fu (2015) is used for this; however, I have modified
@@ -244,7 +245,7 @@ class ConsumerSpecifics {
   void SaveToCache(const TileInfo &tile){
     timer_io.start();
     dem.setCacheFilename(tile.retention+"dem.dat");
-    labels.setCacheFilename(tile.retention+"dem.dat");
+    labels.setCacheFilename(tile.retention+"labels.dat");
     dem.dumpData();
     labels.dumpData();
     timer_io.stop();
@@ -252,8 +253,8 @@ class ConsumerSpecifics {
 
   void LoadFromCache(const TileInfo &tile){
     timer_io.start();
-    dem    = Array2D<elev_t >(tile.retention+"dem.dat"   ,true); //TODO: There should be an exception if this fails
-    labels = Array2D<label_t>(tile.retention+"labels.dat",true);
+    dem    = TileRaster<elev_t >(tile.retention+"dem.dat"   ,true); //TODO: There should be an exception if this fails
+    labels = TileRaster<label_t>(tile.retention+"labels.dat",true);
     timer_io.stop();
   }
 

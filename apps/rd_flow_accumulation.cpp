@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/methods/flow_accumulation.hpp>
 
 #include <cstdlib>
@@ -8,8 +9,8 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output, int algorithm, float param, std::string analysis, Array2D<T> dem) {
-  dem.loadData();
+int PerformAlgorithm(std::string output, int algorithm, float param, std::string analysis, Raster<T> raster) {
+  const auto& dem = raster.grid;
 
   Array2D<double> accum(dem, 1);
 
@@ -46,9 +47,9 @@ int PerformAlgorithm(std::string output, int algorithm, float param, std::string
       // FA_Orlandini(dem,accum,OrlandiniMode::LAD,param); break;
   }
 
-  accum.scale(accum.getCellArea());
+  accum.scale(raster.meta.cellSize().area());
 
-  accum.saveGDAL(output, analysis);
+  WriteRaster(output, accum, raster.meta, analysis);
 
   return 0;
 }

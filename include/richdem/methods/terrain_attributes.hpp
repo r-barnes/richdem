@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <limits>
+
 #include <richdem/common/logger.hpp>
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/constants.hpp>
@@ -17,10 +20,11 @@ namespace richdem {
   @param[in]   &flow_accumulation   A flow accumulation grid (dinf_upslope_area())
   @param[in]   &riserun_slope       A percent_slope grid (d8_slope())
   @param[out]  &result              Altered to return the calculated SPI
+  @param[in]   cell_area            Area of a single cell
 
   @pre \p flow_accumulation and \p percent_slope must be the same size
 
-  @post \p result takes the properties and dimensions of \p flow_accumulation
+  @post \p result takes the dimensions of \p flow_accumulation
 
   @todo Generalize for float and int grids
 */
@@ -29,7 +33,8 @@ template<class T, class U, class V>
 void TA_SPI(
   const Array2D<T> &flow_accumulation,
   const Array2D<U> &riserun_slope,
-        Array2D<V> &result
+        Array2D<V> &result,
+  const double cell_area
 ){
   Timer timer;
 
@@ -48,10 +53,10 @@ void TA_SPI(
   #pragma omp parallel for collapse(2)
   for(int x=0;x<flow_accumulation.width();x++)
     for(int y=0;y<flow_accumulation.height();y++)
-      if(flow_accumulation(x,y)==flow_accumulation.noData() || riserun_slope(x,y)==riserun_slope.noData())
+      if(flow_accumulation.isNoData(x,y) || riserun_slope.isNoData(x,y))
         result(x,y)=result.noData();
       else
-        result(x,y)=log( (flow_accumulation(x,y)/flow_accumulation.getCellArea()) * (riserun_slope(x,y)+0.001) );
+        result(x,y)=log( (flow_accumulation(x,y)/cell_area) * (riserun_slope(x,y)+0.001) );
   RDLOG_TIME_USE<<"succeeded in "<<timer.stop()<<"s.";
 }
 
@@ -70,10 +75,11 @@ void TA_SPI(
   @param[in]  &flow_accumulation    A flow accumulation grid (dinf_upslope_area())
   @param[in]  &riserun_slope        A percent_slope grid (d8_slope())
   @param[out] &result               Altered to return the calculated SPI
+  @param[in]   cell_area            Area of a single cell
 
   @pre \p flow_accumulation and \p percent_slope must be the same size
 
-  @post \p result takes the properties and dimensions of \p flow_accumulation
+  @post \p result takes the dimensions of \p flow_accumulation
 
   @todo Generalize for float and int grids
 */
@@ -81,7 +87,8 @@ template<class T, class U, class V>
 void TA_CTI(
   const Array2D<T> &flow_accumulation,
   const Array2D<U> &riserun_slope,
-        Array2D<V> &result
+        Array2D<V> &result,
+  const double cell_area
 ){
   Timer timer;
 
@@ -100,10 +107,10 @@ void TA_CTI(
   #pragma omp parallel for collapse(2)
   for(int x=0;x<flow_accumulation.width();x++)
     for(int y=0;y<flow_accumulation.height();y++)
-      if(flow_accumulation(x,y)==flow_accumulation.noData() || riserun_slope(x,y)==riserun_slope.noData())
+      if(flow_accumulation.isNoData(x,y) || riserun_slope.isNoData(x,y))
         result(x,y)=result.noData();
       else
-        result(x,y)=log( (flow_accumulation(x,y)/flow_accumulation.getCellArea()) / (riserun_slope(x,y)+0.001) );
+        result(x,y)=log( (flow_accumulation(x,y)/cell_area) / (riserun_slope(x,y)+0.001) );
   RDLOG_TIME_USE<<"succeeded in "<<timer.stop()<<"s.";
 }
 
@@ -180,14 +187,14 @@ template<class T>
 static inline TA_Setup_Vars TerrainSetup(const Array2D<T> &elevations, const int x, const int y, const float zscale){
   TA_Setup_Vars tsv;
   tsv.a=tsv.b=tsv.c=tsv.d=tsv.e=tsv.f=tsv.g=tsv.h=tsv.i=elevations(x,y);
-  if(elevations.inGrid(x-1,y-1) && elevations(x-1,y-1)!=elevations.noData()) tsv.a = elevations(x-1,y-1);
-  if(elevations.inGrid(x-1,y  ) && elevations(x-1,y  )!=elevations.noData()) tsv.d = elevations(x-1,y  );
-  if(elevations.inGrid(x-1,y+1) && elevations(x-1,y+1)!=elevations.noData()) tsv.g = elevations(x-1,y+1);
-  if(elevations.inGrid(x  ,y-1) && elevations(x,  y-1)!=elevations.noData()) tsv.b = elevations(x,  y-1);
-  if(elevations.inGrid(x  ,y+1) && elevations(x,  y+1)!=elevations.noData()) tsv.h = elevations(x,  y+1);
-  if(elevations.inGrid(x+1,y-1) && elevations(x+1,y-1)!=elevations.noData()) tsv.c = elevations(x+1,y-1);
-  if(elevations.inGrid(x+1,y  ) && elevations(x+1,y  )!=elevations.noData()) tsv.f = elevations(x+1,y  );
-  if(elevations.inGrid(x+1,y+1) && elevations(x+1,y+1)!=elevations.noData()) tsv.i = elevations(x+1,y+1);
+  if(elevations.inGrid(x-1,y-1) && !elevations.isNoData(x-1,y-1)) tsv.a = elevations(x-1,y-1);
+  if(elevations.inGrid(x-1,y  ) && !elevations.isNoData(x-1,y  )) tsv.d = elevations(x-1,y  );
+  if(elevations.inGrid(x-1,y+1) && !elevations.isNoData(x-1,y+1)) tsv.g = elevations(x-1,y+1);
+  if(elevations.inGrid(x  ,y-1) && !elevations.isNoData(x,  y-1)) tsv.b = elevations(x,  y-1);
+  if(elevations.inGrid(x  ,y+1) && !elevations.isNoData(x,  y+1)) tsv.h = elevations(x,  y+1);
+  if(elevations.inGrid(x+1,y-1) && !elevations.isNoData(x+1,y-1)) tsv.c = elevations(x+1,y-1);
+  if(elevations.inGrid(x+1,y  ) && !elevations.isNoData(x+1,y  )) tsv.f = elevations(x+1,y  );
+  if(elevations.inGrid(x+1,y+1) && !elevations.isNoData(x+1,y+1)) tsv.i = elevations(x+1,y+1);
 
   tsv.a *= zscale;
   tsv.b *= zscale;
@@ -203,7 +210,7 @@ static inline TA_Setup_Vars TerrainSetup(const Array2D<T> &elevations, const int
 }
 
 template<class T>
-static inline TA_Setup_Curves_Vars TerrainCurvatureSetup(const Array2D<T> &elevations, const int x, const int y, const float zscale){
+static inline TA_Setup_Curves_Vars TerrainCurvatureSetup(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
   const TA_Setup_Vars tsv = TerrainSetup(elevations, x, y, zscale);
 
   TA_Setup_Curves_Vars tscv;
@@ -212,7 +219,7 @@ static inline TA_Setup_Curves_Vars TerrainCurvatureSetup(const Array2D<T> &eleva
   //Z7 Z8 Z9   g h i
   //Curvatures in the manner of Zevenbergen and Thorne 1987
 
-  tscv.L  = elevations.getCellLengthX();
+  tscv.L  = cell.x;
   tscv.D  = ( (tsv.d+tsv.f)/2 - tsv.e) / tscv.L / tscv.L;  //D = [(Z4 + Z6) /2 - Z5] / L^2
   tscv.E  = ( (tsv.b+tsv.h)/2 - tsv.e) / tscv.L / tscv.L;  //E = [(Z2 + Z8) /2 - Z5] / L^2
   tscv.F  = (-tsv.a+tsv.c+tsv.g-tsv.i)/4/tscv.L/tscv.L;    //F = (-Z1+Z3+Z7-Z9)/(4L^2)
@@ -226,12 +233,14 @@ static inline TA_Setup_Curves_Vars TerrainCurvatureSetup(const Array2D<T> &eleva
 ///@return Aspect in degrees in the manner of Horn 1981
 //ArcGIS doesn't use cell size for aspect calculations.
 template<class T>
-static inline double Terrain_Aspect(const Array2D<T> &elevations, const int x, const int y, const float zscale){
+static inline double Terrain_Aspect(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
   const auto tsv = TerrainSetup(elevations,x,y,zscale);
 
   //See p. 18 of Horn (1981)
-  double dzdx       = ( (tsv.c+2*tsv.f+tsv.i) - (tsv.a+2*tsv.d+tsv.g) ) / 8 / elevations.getCellLengthX();
-  double dzdy       = ( (tsv.g+2*tsv.h+tsv.i) - (tsv.a+2*tsv.b+tsv.c) ) / 8 / elevations.getCellLengthY();
+  double dzdx       = ( (tsv.c+2*tsv.f+tsv.i) - (tsv.a+2*tsv.d+tsv.g) ) / 8 / cell.x;
+  double dzdy       = ( (tsv.g+2*tsv.h+tsv.i) - (tsv.a+2*tsv.b+tsv.c) ) / 8 / cell.y;
+  if(dzdx==0 && dzdy==0)
+    return -1; //The surface is flat, so it doesn't face any direction
   double the_aspect = 180.0/M_PI*atan2(dzdy,-dzdx);
   if(the_aspect<0)
     return 90-the_aspect;
@@ -244,12 +253,12 @@ static inline double Terrain_Aspect(const Array2D<T> &elevations, const int x, c
 ///@brief  Calculates the rise/run slope along the maximum gradient on a fitted surface over a 3x3 be neighbourhood in the manner of Horn 1981
 ///@return Rise/run slope
 template<class T>
-static inline double Terrain_Slope_RiseRun(const Array2D<T> &elevations, const int x, const int y, const float zscale){
+static inline double Terrain_Slope_RiseRun(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
   const auto tsv = TerrainSetup(elevations,x,y,zscale);
 
   //See p. 18 of Horn (1981)
-  double dzdx = ( (tsv.c+2*tsv.f+tsv.i) - (tsv.a+2*tsv.d+tsv.g) ) / 8 / elevations.getCellLengthX();
-  double dzdy = ( (tsv.g+2*tsv.h+tsv.i) - (tsv.a+2*tsv.b+tsv.c) ) / 8 / elevations.getCellLengthY();
+  double dzdx = ( (tsv.c+2*tsv.f+tsv.i) - (tsv.a+2*tsv.d+tsv.g) ) / 8 / cell.x;
+  double dzdy = ( (tsv.g+2*tsv.h+tsv.i) - (tsv.a+2*tsv.b+tsv.c) ) / 8 / cell.y;
 
   //The above fits are surface to a 3x3 neighbour hood. This returns the slope
   //along the direction of maximum gradient.
@@ -257,15 +266,15 @@ static inline double Terrain_Slope_RiseRun(const Array2D<T> &elevations, const i
 }
 
 template<class T>
-static inline double Terrain_Curvature(const Array2D<T> &elevations, const int x, const int y, const float zscale){
-  const auto tscv = TerrainCurvatureSetup(elevations,x,y,zscale);
+static inline double Terrain_Curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
+  const auto tscv = TerrainCurvatureSetup(elevations,x,y,cell,zscale);
 
   return (-2*(tscv.D+tscv.E)*100);
 }
 
 template<class T>
-static inline double Terrain_Planform_Curvature(const Array2D<T> &elevations, const int x, const int y, const float zscale){
-  const auto p = TerrainCurvatureSetup(elevations,x,y,zscale);
+static inline double Terrain_Planform_Curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
+  const auto p = TerrainCurvatureSetup(elevations,x,y,cell,zscale);
 
   if(p.G==0 && p.H==0)
     return 0;
@@ -274,8 +283,8 @@ static inline double Terrain_Planform_Curvature(const Array2D<T> &elevations, co
 }
 
 template<class T>
-static inline double Terrain_Profile_Curvature(const Array2D<T> &elevations, const int x, const int y, const float zscale){
-  const auto p = TerrainCurvatureSetup(elevations,x,y,zscale);
+static inline double Terrain_Profile_Curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
+  const auto p = TerrainCurvatureSetup(elevations,x,y,cell,zscale);
 
   if(p.G==0 && p.H==0)
     return 0;
@@ -284,18 +293,18 @@ static inline double Terrain_Profile_Curvature(const Array2D<T> &elevations, con
 }
 
 template<class T>
-static inline double Terrain_Slope_Percent(const Array2D<T> &elevations, const int x, const int y, const float zscale){
-  return Terrain_Slope_RiseRun(elevations,x,y,zscale)*100;
+static inline double Terrain_Slope_Percent(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
+  return Terrain_Slope_RiseRun(elevations,x,y,cell,zscale)*100;
 }
 
 template<class T>
-static inline double Terrain_Slope_Radian(const Array2D<T> &elevations, const int x, const int y, const float zscale){
-  return std::atan(Terrain_Slope_RiseRun(elevations,x,y,zscale));
+static inline double Terrain_Slope_Radian(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
+  return std::atan(Terrain_Slope_RiseRun(elevations,x,y,cell,zscale));
 }
 
 template<class T>
-static inline double Terrain_Slope_Degree(const Array2D<T> &elevations, const int x, const int y, const float zscale){
-  return std::atan(Terrain_Slope_RiseRun(elevations,x,y,zscale))*180/M_PI;
+static inline double Terrain_Slope_Degree(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
+  return std::atan(Terrain_Slope_RiseRun(elevations,x,y,cell,zscale))*180/M_PI;
 }
 
 
@@ -326,17 +335,20 @@ static inline double Terrain_Slope_Degree(const Array2D<T> &elevations, const in
 
   @param[in]  func         The attribute function to be used
   @param[in]  &elevations  An elevation grid
+  @param[in]  cell        Dimensions of a cell, in the units of the elevations
   @param[in]  zscale       Value by which to scale elevation
+  @param[in]  cell         Dimensions of a cell, in the units of the elevations
   @param[out] &output      A grid to hold the results
 
-  @post \p output takes the properties and dimensions of \p elevations
+  @post \p output takes the dimensions of \p elevations
 */
 template<class F, class T>
-static inline void TerrainProcessor(F func, const Array2D<T> &elevations, const float zscale, Array2D<float> &output){
-  if(elevations.getCellLengthX()!=elevations.getCellLengthY())
+static inline void TerrainProcessor(F func, const Array2D<T> &elevations, const CellSize cell, const float zscale, Array2D<float> &output){
+  if(cell.x!=cell.y)
     RDLOG_WARN<<"Cell X and Y dimensions are not equal!";
 
   output.resize(elevations);
+  output.setNoData(std::numeric_limits<float>::quiet_NaN()); //No attribute can take this value
   ProgressBar progress;
 
   progress.start(elevations.size());
@@ -347,7 +359,7 @@ static inline void TerrainProcessor(F func, const Array2D<T> &elevations, const 
       if(elevations.isNoData(x,y))
         output(x,y) = output.noData();
       else
-        output(x,y) = func(elevations,x,y,zscale);
+        output(x,y) = func(elevations,x,y,cell,zscale);
   }
   RDLOG_TIME_USE<<"Wall-time = "<<progress.stop();
 }
@@ -363,17 +375,19 @@ static inline void TerrainProcessor(F func, const Array2D<T> &elevations, const 
 
   @param[in]  &elevations   An elevation grid
   @param[out] &slopes       A slope grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_slope_riserun(
   const Array2D<T> &elevations,
   Array2D<float>   &slopes,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Slope calculation (rise/run)";
   RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  TerrainProcessor(Terrain_Slope_RiseRun<T>, elevations, zscale, slopes);
+  TerrainProcessor(Terrain_Slope_RiseRun<T>, elevations, cell, zscale, slopes);
 }
 
 /**
@@ -385,17 +399,19 @@ void TA_slope_riserun(
 
   @param[in]  &elevations   An elevation grid
   @param[out] &slopes       A slope grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_slope_percentage(
   const Array2D<T> &elevations,
   Array2D<float>   &slopes,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Slope calculation (percentage)";
   RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  TerrainProcessor(Terrain_Slope_Percent<T>, elevations, zscale, slopes);
+  TerrainProcessor(Terrain_Slope_Percent<T>, elevations, cell, zscale, slopes);
 }
 
 /**
@@ -407,17 +423,19 @@ void TA_slope_percentage(
 
   @param[in]  &elevations   An elevation grid
   @param[out] &slopes       A slope grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_slope_degrees(
   const Array2D<T> &elevations,
   Array2D<float>   &slopes,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Slope calculation (degrees)";
   RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  TerrainProcessor(Terrain_Slope_Degree<T>, elevations, zscale, slopes);
+  TerrainProcessor(Terrain_Slope_Degree<T>, elevations, cell, zscale, slopes);
 }
 
 /**
@@ -429,17 +447,19 @@ void TA_slope_degrees(
 
   @param[in]  &elevations   An elevation grid
   @param[out] &slopes       A slope grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_slope_radians(
   const Array2D<T> &elevations,
   Array2D<float>   &slopes,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Slope calculation (radians)";
   RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  TerrainProcessor(Terrain_Slope_Radian<T>, elevations, zscale, slopes);
+  TerrainProcessor(Terrain_Slope_Radian<T>, elevations, cell, zscale, slopes);
 }
 
 /**
@@ -452,17 +472,19 @@ void TA_slope_radians(
 
   @param[in]  &elevations   An elevation grid
   @param[out] &aspects      An aspect grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_aspect(
   const Array2D<T> &elevations,
   Array2D<float>   &aspects,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Aspect attribute calculation";
   RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  TerrainProcessor(Terrain_Aspect<T>, elevations, zscale, aspects);
+  TerrainProcessor(Terrain_Aspect<T>, elevations, cell, zscale, aspects);
 }
 
 /**
@@ -474,17 +496,19 @@ void TA_aspect(
 
   @param[in]  &elevations   An elevation grid
   @param[out] &curvatures   A curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_curvature(
   const Array2D<T> &elevations,
   Array2D<float>   &curvatures,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Curvature attribute calculation";
   RDLOG_CITATION<<"Zevenbergen, L.W., Thorne, C.R., 1987. Quantitative analysis of land surface topography. Earth surface processes and landforms 12, 47–56.";
-  TerrainProcessor(Terrain_Curvature<T>, elevations, zscale, curvatures);
+  TerrainProcessor(Terrain_Curvature<T>, elevations, cell, zscale, curvatures);
 }
 
 
@@ -497,17 +521,19 @@ void TA_curvature(
 
   @param[in]  &elevations          An elevation grid
   @param[out] &planform_curvatures A planform curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_planform_curvature(
   const Array2D<T> &elevations,
   Array2D<float>   &planform_curvatures,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Planform curvature attribute calculation";
   RDLOG_CITATION<<"Zevenbergen, L.W., Thorne, C.R., 1987. Quantitative analysis of land surface topography. Earth surface processes and landforms 12, 47–56.";
-  TerrainProcessor(Terrain_Planform_Curvature<T>, elevations, zscale, planform_curvatures);
+  TerrainProcessor(Terrain_Planform_Curvature<T>, elevations, cell, zscale, planform_curvatures);
 }
 
 /**
@@ -519,17 +545,19 @@ void TA_planform_curvature(
 
   @param[in]  &elevations         An elevation grid
   @param[out] &profile_curvatures A profile curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 */
 template<class T>
 void TA_profile_curvature(
   const Array2D<T> &elevations,
   Array2D<float>   &profile_curvatures,
-  float zscale = 1.0f
+  const CellSize cell,
+  const float zscale = 1.0f
 ){
   RDLOG_ALG_NAME<<"Profile curvature attribute calculation";
   RDLOG_CITATION<<"Zevenbergen, L.W., Thorne, C.R., 1987. Quantitative analysis of land surface topography. Earth surface processes and landforms 12, 47–56.";
-  TerrainProcessor(Terrain_Profile_Curvature<T>, elevations, zscale, profile_curvatures);
+  TerrainProcessor(Terrain_Profile_Curvature<T>, elevations, cell, zscale, profile_curvatures);
 }
 
 }

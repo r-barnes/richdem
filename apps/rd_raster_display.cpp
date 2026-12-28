@@ -1,12 +1,13 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string flip, Array2D<T> raster) {
+int PerformAlgorithm(std::string flip, Raster<T> raster) {
   bool flipH = false;  // TODO
   bool flipV = false;
 
@@ -21,24 +22,24 @@ int PerformAlgorithm(std::string flip, Array2D<T> raster) {
     return -1;
   }
 
-  raster.loadData();
+  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
   std::cerr << "Geotransform: ";
-  for (auto const x : raster.geotransform)
+  for (auto const x : gt)
     std::cerr << std::setw(6) << std::setprecision(2) << x << " ";
   std::cerr << std::endl;
 
   // Flip tiles if the geotransform demands it
-  if ((raster.geotransform[1] < 0) ^ flipH)
-    raster.flipHorz();
-  if ((raster.geotransform[5] > 0) ^ flipV)
-    raster.flipVert();
+  if ((gt[1] < 0) ^ flipH)
+    raster.grid.flipHorz();
+  if ((gt[5] > 0) ^ flipV)
+    raster.grid.flipVert();
 
-  raster.printStamp(5);
+  raster.grid.printStamp(5);
 
-  for (int y = 0; y < raster.height(); y++) {
-    for (int x = 0; x < raster.width(); x++)
-      std::cout << std::setw(6) << std::setprecision(2) << (int)raster(x, y) << " ";
+  for (int y = 0; y < raster.grid.height(); y++) {
+    for (int x = 0; x < raster.grid.width(); x++)
+      std::cout << std::setw(6) << std::setprecision(2) << (int)raster.grid(x, y) << " ";
     std::cout << "\n";
   }
 

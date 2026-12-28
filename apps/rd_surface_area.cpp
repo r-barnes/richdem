@@ -1,22 +1,24 @@
 #include <richdem/common/Array2D.hpp>
-#include <richdem/common/router.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/misc/misc_methods.hpp>
 
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <string>
+using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(const double zscale, std::string analysis, Array2D<T> elevation) {
-  elevation.loadData();
+int PerformAlgorithm(const double zscale, std::string analysis, Raster<T> raster) {
+  const auto& elevation = raster.grid;
+  const auto cell       = raster.meta.cellSize();
 
-  const double sa_without_topo = elevation.numDataCells() * elevation.getCellArea();
-  const double sa_with_topo    = dem_surface_area(elevation, zscale);
+  const double sa_without_topo = elevation.numDataCells() * cell.area();
+  const double sa_with_topo    = dem_surface_area(elevation, cell, zscale);
   const double sa_diff         = sa_with_topo - sa_without_topo;
   const double sa_increase     = 100 * (sa_with_topo - sa_without_topo) / sa_without_topo;
-  const double perim_len       = Perimeter(elevation, PerimType::SQUARE_EDGE);
+  const double perim_len       = Perimeter(elevation, cell, PerimType::SQUARE_EDGE);
 
   std::cout << "Surface area with topography    = " << std::fixed << std::setprecision(10) << sa_with_topo << std::endl;
 
@@ -36,11 +38,13 @@ int PerformAlgorithm(const double zscale, std::string analysis, Array2D<T> eleva
   return 0;
 }
 
+#include "router.hpp"
+
 int main(int argc, char** argv) {
   std::string analysis = PrintRichdemHeader(argc, argv);
 
   if (argc != 3) {
-    std::cerr << "Calculate the surface are of a DEM accounting for topography." << std::endl;
+    std::cerr << "Calculate the surface area of a DEM accounting for topography." << std::endl;
     std::cerr << argv[0] << " <Input> <z-scale>" << std::endl;
     std::cerr << "\t<z-scale> - All elevations are multiplied by the z-scale prior to calculation." << std::endl;
     return -1;

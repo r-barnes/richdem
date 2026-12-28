@@ -142,7 +142,7 @@ void dinf_flow_directions(const Array2D<T> &elevations, Array2D<float> &flowdirs
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++)
-      if(elevations(x,y)==elevations.noData())
+      if(elevations.isNoData(x,y))
         flowdirs(x,y) = flowdirs.noData();
       else
         flowdirs(x,y) = dinf_FlowDir(elevations,x,y);

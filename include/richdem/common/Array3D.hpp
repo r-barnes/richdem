@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include "gdal.hpp"
 #include <vector>
 #include <iostream>
 #include <fstream>
@@ -19,13 +18,8 @@
 #include <typeinfo>
 #include <stdexcept>
 #include <limits>
-#include <ctime>         //Used for timestamping output files
-#include <unordered_set> //For printStamp
-#include <stdexcept>
-#include <map>
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/logger.hpp>
-#include <richdem/common/version.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/ManagedVector.hpp>
 
@@ -56,12 +50,6 @@ template<typename> class Array2D;
 template<class T>
 class Array3D {
  public:
-  std::string filename;             ///< File, if any, from which the data was loaded
-  std::string basename;             ///< Filename without path or extension
-  std::vector<double> geotransform; ///< Geotransform of the raster
-  std::string projection;           ///< Projection of the raster
-  std::map<std::string, std::string> metadata; ///< Raster's metadata in key-value pairs
-
   //Using uint32_t for i-addressing allows for rasters of ~65535^2. These
   //dimensions fit easily within an int32_t xy-address.
   typedef int32_t     xy_t;         ///< xy-addressing data type
@@ -77,18 +65,9 @@ class Array3D {
   ManagedVector<T> data;            ///< Holds the raster data in a 1D array
                                     ///< this improves caching versus a 2D array
 
-  T   no_data;                       ///< NoData value of the raster
-  mutable i_t num_data_cells = NO_I; ///< Number of cells which are not NoData
-
+  T   no_data = -1;                   ///< NoData value of the raster
   xy_t view_width  = 0;              ///< Height of raster in cells
   xy_t view_height = 0;              ///< Width of raster in cells
-
-  ///@{ A rectangular subregion of a larger raster can be extracted. These
-  ///   variables store the offsets of this subregion in case the subregion
-  ///   needs to be saved into a raster with other subregions
-  xy_t view_xoff = 0;
-  xy_t view_yoff = 0;
-  ///@}
 
  public:
   Array3D() = default;
@@ -116,48 +95,32 @@ class Array3D {
     @param[in] height  Height of the data
   */
   Array3D(T *data0, const xy_t width, const xy_t height) : Array3D() {
-    data        = ManagedVector<T>(data0, 9*width*height);
+    data        = ManagedVector<T>(data0, (i_t)9*(i_t)width*(i_t)height);
     view_width  = width;
     view_height = height;
   }
 
   /**
-    @brief Create a raster with the same properties and dimensions as another
+    @brief Create a raster with the same dimensions as another
            raster. No data is copied between the two.
 
-    @param[in] other   Raster whose properties and dimensions should be copied
+    @param[in] other   Raster whose dimensions should be copied
     @param[in] val     Initial value of all the raster's cells.
   */
   template<class U>
   Array3D(const Array3D<U> &other, const T& val=T()) : Array3D() {
-    view_width         = other.view_width;
-    view_height        = other.view_height;
-    view_xoff          = other.view_xoff;
-    view_yoff          = other.view_yoff;
-    geotransform       = other.geotransform;
-    metadata           = other.metadata;
-    projection         = other.projection;
-    basename           = other.basename;
     resize(other.width(), other.height(), val);
   }
 
   /**
-    @brief Create a raster with the same properties and dimensions as another
+    @brief Create a raster with the same dimensions as another
            raster. No data is copied between the two.
 
-    @param[in] other   Raster whose properties and dimensions should be copied
+    @param[in] other   Raster whose dimensions should be copied
     @param[in] val     Initial value of all the raster's cells.
   */
   template<class U>
   Array3D(const Array2D<U> &other, const T& val=T()) : Array3D() {
-    view_width         = other.view_width;
-    view_height        = other.view_height;
-    view_xoff          = other.view_xoff;
-    view_yoff          = other.view_yoff;
-    geotransform       = other.geotransform;
-    metadata           = other.metadata;
-    projection         = other.projection;
-    basename           = other.basename;
     resize(other.width(), other.height(), val);
   }
 
@@ -165,19 +128,13 @@ class Array3D {
   T* getData() { return data.data(); }
 
   ///@brief Number of cells in the DEM
-  i_t size() const { return view_width*view_height; }
+  i_t size() const { return (i_t)view_width*(i_t)view_height; }
 
   ///Width of the raster
   xy_t width() const { return view_width; }
 
   ///Height of the raster
   xy_t height() const { return view_height; }
-
-  ///X-Offset of this subregion of whatever raster we loaded from
-  xy_t viewXoff() const { return view_xoff; }
-
-  ///Y-Offset of this subregion of whatever raster we loaded from
-  xy_t viewYoff() const { return view_yoff; }
 
   ///Returns TRUE if no data is present in RAM
   bool empty() const { return data.empty(); }
@@ -316,28 +273,6 @@ class Array3D {
   void resize(const Array3D<U> &other, const T& val = T()){
     resize(other.width(), other.height(), val);
   }
-
-  /**
-    @brief Counts the number of cells which are not NoData.
-  */
-  void countDataCells() const {
-    num_data_cells = 0;
-    for(unsigned int i=0;i<size();i++)
-      if(data[i]!=no_data)
-        num_data_cells++;
-  }
-
-  /**
-    @brief Returns the number of cells which are not NoData. May count them.
-
-    @return Returns the number of cells which are not NoData.
-  */
-  i_t numDataCells() const {
-    if(num_data_cells==NO_I)
-      countDataCells();
-    return num_data_cells;
-  }
-
 
   /**
     @brief Return cell value based on x,y coordinates

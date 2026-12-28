@@ -2,16 +2,24 @@
 
 #include <richdem/common/constants.hpp>
 #include <richdem/common/Array2D.hpp>
-#include <richdem/common/loaders.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/misc/misc_methods.hpp>
 #include <richdem/richdem.hpp>
 #include <richdem/terrain_generation.hpp>
 
+#include <ogr_spatialref.h>
+
+#include <algorithm>
 #include <filesystem>
 #include <queue>
 
 namespace fs = std::filesystem;
 using namespace richdem;
+
+template<class T>
+Array2D<T> LoadGrid(const std::string &filename){
+  return ReadRaster<T>(filename).grid;
+}
 
 TEST_CASE("ManagedVector Construction"){
   auto TestFunc = [](){ManagedVector<int> vec(30,5); return vec;};
@@ -36,20 +44,111 @@ TEST_CASE("ManagedVector Resizing"){
   REQUIRE_NOTHROW(mvec.resize(30));
 }
 
-#ifdef USEGDAL
-TEST_CASE("Test padding on load") {
-  Array2D<int> temp;
-  LoadGDAL("ones_block.dem", temp, 1, 1);
-  for(int y=0;y<temp.height();y++)
-  for(int x=0;x<temp.width();x++){
-    if((x==0 || y==0 || x==temp.width()-1 || y==temp.height()-1)){
-      REQUIRE(temp(x,y)==0);
-    } else {
-      REQUIRE(temp(x,y)==1);
-    }
+TEST_CASE("Metadata passes from input rasters to output rasters"){
+  const auto in_name  = (fs::temp_directory_path() / "richdem_meta_in.tif").string();
+  const auto out_name = (fs::temp_directory_path() / "richdem_meta_out.tif").string();
+
+  //A rotated geotransform for which the cells are 5x10
+  RasterMetadata meta;
+  meta.geotransform = {{100,3,-8,200,4,6}};
+  meta.tags         = {{"SOURCE","survey=7"}};
+  {
+    OGRSpatialReference srs;
+    srs.importFromEPSG(26915);
+    char *wkt = nullptr;
+    srs.exportToWkt(&wkt);
+    meta.projection = wkt;
+    CPLFree(wkt);
   }
+
+  Array2D<int16_t> grid = {{1,2,3},{4,-7,6}};
+  grid.setNoData(-7);
+  WriteRaster(in_name, grid, meta, "first command");
+
+  const auto first = ReadRaster<int16_t>(in_name);
+  CHECK(first.grid==grid);
+  CHECK(first.grid.noData()==-7);
+
+  //The output of a tool usually has a different type than its input
+  Array2D<double> result(first.grid, 0.5);
+  result.clearNoData();
+  WriteRaster(out_name, result, first.meta, "second command");
+
+  const auto info = ReadRasterInfo(out_name);
+  CHECK(info.width==3);
+  CHECK(info.height==2);
+  CHECK(info.dtype==GDT_Float64);
+  CHECK(!info.no_data.has_value());
+  CHECK(info.meta.geotransform==meta.geotransform);
+  CHECK(info.meta.cellSize().x==doctest::Approx(5));
+  CHECK(info.meta.cellSize().y==doctest::Approx(10));
+  CHECK(info.meta.projection.find("26915")!=std::string::npos);
+  CHECK(info.meta.tags.at("SOURCE")=="survey=7");
+
+  const auto &history = info.meta.tags.at(PROCESSING_HISTORY_TAG);
+  CHECK(std::count(history.begin(), history.end(), '\n')==1);
+  CHECK(history.find("first command")<history.find("second command"));
+
+  CHECK_THROWS(ReadRaster<float>("this_file_does_not_exist.tif"));
+  CHECK_THROWS(WriteRaster("/this/path/does/not/exist.tif", result, meta, ""));
+
+  fs::remove(in_name);
+  fs::remove(out_name);
 }
-#endif
+
+TEST_CASE("Rasters without georeferencing"){
+  const auto name = (fs::temp_directory_path() / "richdem_no_meta.tif").string();
+  WriteRaster(name, Array2D<float>{{1,2},{3,4}}, {}, "command");
+  const auto info = ReadRasterInfo(name);
+  CHECK(!info.meta.geotransform.has_value());
+  CHECK(info.meta.projection.empty());
+  CHECK(info.meta.cellSize().area()==1);
+  fs::remove(name);
+}
+
+TEST_CASE("Copying, moving, and overwriting wrapped memory"){
+  std::vector<int> mem(6,4);
+  {
+    Array2D<int> wrapped(mem.data(), 3, 2);
+    Array2D<int> copy = wrapped;
+    copy(0,0) = 9;
+    CHECK(wrapped.owned()==false);
+    CHECK(copy.owned());
+    CHECK(mem[0]==4);
+    wrapped = copy; //Must neither free nor alter the wrapped memory
+    CHECK(wrapped.owned());
+  }
+  CHECK(mem==std::vector<int>(6,4));
+}
+
+TEST_CASE("NoData"){
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  Array2D<float> arr = {{1,-9999,nan},{nan,2,3}};
+
+  arr.setNoData(-9999);
+  CHECK(arr.isNoData(1,0));
+  CHECK(!arr.isNoData(2,0));
+  CHECK(arr.numDataCells()==5);
+
+  arr.setNoData(nan);
+  CHECK(!arr.isNoData(1,0));
+  CHECK(arr.isNoData(2,0));
+  CHECK(arr.numDataCells()==4);
+  CHECK(arr==Array2D<float>(arr));
+
+  arr.clearNoData();
+  CHECK(arr.numDataCells()==6);
+}
+
+TEST_CASE("Flipping and transposing"){
+  Array2D<int> odd  = {{1,2,3},{4,5,6}};
+  Array2D<int> even = {{1,2,3,4},{5,6,7,8}};
+
+  auto t = odd;  t.flipHorz();  CHECK(t==Array2D<int>{{3,2,1},{6,5,4}});
+  t      = even; t.flipHorz();  CHECK(t==Array2D<int>{{4,3,2,1},{8,7,6,5}});
+  t      = odd;  t.flipVert();  CHECK(t==Array2D<int>{{4,5,6},{1,2,3}});
+  t      = odd;  t.transpose(); CHECK(t==Array2D<int>{{1,4},{2,5},{3,6}});
+}
 
 TEST_CASE( "Array2D works" ) {
 
@@ -139,8 +238,8 @@ TEST_CASE("Checking flow accumulation") {
   for(auto p: fs::directory_iterator("flow_accum")){
     fs::path this_path = p.path();
     if(this_path.extension()==".d8"){
-        Array2D<d8_flowdir_t> fds(this_path.string(), false);
-        Array2D<int32_t>   correct_ans(this_path.replace_extension("out").string(), false);
+        auto fds = LoadGrid<d8_flowdir_t>(this_path.string());
+        auto   correct_ans = LoadGrid<int32_t>(this_path.replace_extension("out").string());
         Array2D<int32_t>   my_ans;
         d8_flow_accum(fds,my_ans);
         REQUIRE( correct_ans == my_ans );
@@ -235,41 +334,41 @@ TEST_CASE("Checking GridCellZk_pq") {
 
 TEST_CASE("Checking depression filling") {
   RDLOG_DEBUG<<"About to load depressions/testdem1.dem";
-  Array2D<int> elevation_orig("depressions/testdem1.dem");
+  auto elevation_orig = LoadGrid<int>("depressions/testdem1.dem");
   RDLOG_DEBUG<<"Loaded depressions/testdem1.dem";
 
   SUBCASE("PriorityFlood_Original"){
     auto elevation = elevation_orig;
     PriorityFlood_Original<Topology::D8>(elevation);
-    Array2D<int> manually_flooded("depressions/testdem1.all.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("PriorityFlood_Barnes2014"){
     auto elevation = elevation_orig;
     PriorityFlood_Barnes2014<Topology::D8>(elevation);
-    Array2D<int> manually_flooded("depressions/testdem1.all.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Zhou2016"){
     auto elevation = elevation_orig;
     PriorityFlood_Zhou2016(elevation);
-    Array2D<int> manually_flooded("depressions/testdem1.all.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Wei2018"){
     auto elevation = elevation_orig;
     PriorityFlood_Wei2018(elevation);
-    Array2D<int> manually_flooded("depressions/testdem1.all.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("FillDepressions"){
     auto elevation = elevation_orig;
     FillDepressions<Topology::D8>(elevation);
-    Array2D<int> manually_flooded("depressions/testdem1.all.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -277,7 +376,7 @@ TEST_CASE("Checking depression filling") {
     auto elevation = elevation_orig;
     PriorityFlood_Barnes2014_max_dep<Topology::D8>(elevation,1);
     elevation.printAll();
-    Array2D<int> manually_flooded("depressions/testdem1.1.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.1.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -285,7 +384,7 @@ TEST_CASE("Checking depression filling") {
     auto elevation = elevation_orig;
     PriorityFlood_Barnes2014_max_dep<Topology::D8>(elevation,2);
     elevation.printAll();
-    Array2D<int> manually_flooded("depressions/testdem1.2.out");
+    auto manually_flooded = LoadGrid<int>("depressions/testdem1.2.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -295,14 +394,14 @@ TEST_CASE("Checking depression filling") {
 
 TEST_CASE("Checking depression breaching") {
   RDLOG_DEBUG<<"About to load depressions/testdem1.dem";
-  Array2D<int> elevation_orig("breaching/testdem1.dem");
+  auto elevation_orig = LoadGrid<int>("breaching/testdem1.dem");
   RDLOG_DEBUG<<"Loaded breaching/testdem1.dem";
 
   SUBCASE("Lindsay2016 Complete Breaching"){
     auto elevation = elevation_orig;
     CompleteBreaching_Lindsay2016<Topology::D8>(elevation);
     elevation.printAll();
-    Array2D<int> manually_flooded("breaching/testdem1.complete.out");
+    auto manually_flooded = LoadGrid<int>("breaching/testdem1.complete.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -310,7 +409,7 @@ TEST_CASE("Checking depression breaching") {
     auto elevation = elevation_orig;
     Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,2,9999);
     elevation.printAll();
-    Array2D<int> manually_flooded("breaching/testdem1.selective-len2-depth9999.out");
+    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len2-depth9999.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -318,7 +417,7 @@ TEST_CASE("Checking depression breaching") {
     auto elevation = elevation_orig;
     Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,4,9999);
     elevation.printAll();
-    Array2D<int> manually_flooded("breaching/testdem1.selective-len4-depth9999.out");
+    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth9999.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -326,7 +425,7 @@ TEST_CASE("Checking depression breaching") {
     auto elevation = elevation_orig;
     Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,4,2);
     elevation.printAll();
-    Array2D<int> manually_flooded("breaching/testdem1.selective-len4-depth2.out");
+    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth2.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -334,7 +433,7 @@ TEST_CASE("Checking depression breaching") {
     auto elevation = elevation_orig;
     Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,true,4,2);
     elevation.printAll();
-    Array2D<int> manually_flooded("breaching/testdem1.selective-len4-depth2-filldep.out");
+    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth2-filldep.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -342,7 +441,7 @@ TEST_CASE("Checking depression breaching") {
     auto elevation = elevation_orig;
     Lindsay2016(elevation,LindsayMode::SELECTIVE_BREACHING,false,false,4,8);
     elevation.printAll();
-    Array2D<int> manually_flooded("breaching/testdem1.selective-len4-depth8.out");
+    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth8.out");
     REQUIRE(elevation==manually_flooded);
   }
 }
@@ -353,9 +452,9 @@ TEST_CASE("Checking depression breaching") {
 //This test is marked as `should_fail` so that it goes red once the algorithm is
 //fixed. When that happens, remove the decorator.
 TEST_CASE("Lindsay2016 Constrained Breaching (Length=4, Depth=3)" * doctest::should_fail()){
-  Array2D<int> elevation("breaching/testdem1.dem");
+  auto elevation = LoadGrid<int>("breaching/testdem1.dem");
   Lindsay2016(elevation,LindsayMode::CONSTRAINED_BREACHING,false,false,4,3);
-  Array2D<int> manually_breached("breaching/testdem1.constrained-len4-depth3.out");
+  auto manually_breached = LoadGrid<int>("breaching/testdem1.constrained-len4-depth3.out");
   REQUIRE(elevation==manually_breached);
 }
 
@@ -520,11 +619,6 @@ TEST_CASE("flow_accumulation_from_d8"){
 #ifdef RICHDEM_USE_BOOST_SERIALIZATION
 TEST_CASE("Array2D serialization"){
   auto original = generate_perlin_terrain(30, 123456);
-  original.filename = "random_test_terrain";
-  original.basename = "random_basename";
-  original.geotransform = {1,2,3,4,5,6};
-  original.projection = "random_projection";
-  original.metadata = {{"entry", "value"}};
 
   const auto tmpdir = fs::temp_directory_path();
   const auto tmpfile = tmpdir / "serialized_array2d";
@@ -543,10 +637,5 @@ TEST_CASE("Array2D serialization"){
   }
 
   CHECK(original == recovered);
-  CHECK(original.filename == recovered.filename);
-  CHECK(original.basename == recovered.basename);
-  CHECK(original.geotransform == recovered.geotransform);
-  CHECK(original.projection == recovered.projection);
-  CHECK(original.metadata == recovered.metadata);
 }
 #endif

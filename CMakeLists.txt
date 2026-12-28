@@ -41,6 +41,7 @@ add_library(richdem
   src/richdem.cpp
   src/random.cpp
   src/gdal.cpp
+  src/raster.cpp
 
   src/terrain_generation/terrain_generation.cpp
   src/terrain_generation/PerlinNoise.cpp

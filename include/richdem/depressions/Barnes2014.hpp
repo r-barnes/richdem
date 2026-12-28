@@ -338,7 +338,8 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
   ProgressBar progress;
   uint64_t processed_cells = 0;
   uint64_t pitc            = 0;
-  auto     PitTop          = elevations.noData();
+  bool     have_pit_top    = false;    //Whether PitTop is meaningful
+  elev_t   PitTop          = elev_t(); //Elevation at which the current pit was entered
   int      false_pit_cells = 0;
 
   RDLOG_ALG_NAME<<"Priority-Flood+Epsilon";
@@ -374,16 +375,18 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
     if(pit.size()>0 && open.size()>0 && open.top().z==pit.front().z){
       c=open.top();
       open.pop();
-      PitTop=elevations.noData();
+      have_pit_top=false;
     } else if(pit.size()>0){
       c=pit.front();
       pit.pop();
-      if(PitTop==elevations.noData())
+      if(!have_pit_top){
         PitTop=elevations(c.x,c.y);
+        have_pit_top=true;
+      }
     } else {
       c=open.top();
       open.pop();
-      PitTop=elevations.noData();
+      have_pit_top=false;
     }
     processed_cells++;
 
@@ -397,11 +400,11 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
         continue;
       closed(nx,ny)=true;
 
-      if(elevations(nx,ny)==elevations.noData())
+      if(elevations.isNoData(nx,ny))
         pit.push(GridCellZ<elev_t>(nx,ny,elevations.noData()));
 
       else if(elevations(nx,ny)<=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())){
-        if(PitTop!=elevations.noData() && PitTop<elevations(nx,ny) && std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())>=elevations(nx,ny))
+        if(have_pit_top && PitTop<elevations(nx,ny) && std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())>=elevations(nx,ny))
           ++false_pit_cells;
         ++pitc;
         elevations(nx,ny)=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity());
@@ -540,7 +543,7 @@ void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D
 
       closed(nx,ny)=true;
 
-      if(elevations(nx,ny)==elevations.noData())
+      if(elevations.isNoData(nx,ny))
         flowdirs(nx,ny)=flowdirs.noData();
       else
         flowdirs(nx,ny)=d8_inverse[n];
@@ -773,7 +776,7 @@ void PriorityFloodWatersheds_Barnes2014(
     //been processed, the following line identifies only the edge cells of the
     //DEM. Each edge cell seeds its own watershed/basin. The result of this will
     //be many small watersheds/basins around the edge of the DEM.
-    if(labels(c.x,c.y)==labels.noData() && elevations(c.x,c.y)!=elevations.noData())  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
+    if(labels.isNoData(c.x,c.y) && !elevations.isNoData(c.x,c.y))  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
       labels(c.x,c.y)=clabel++;
 
     for(int n=1;n<=nmax;n++){

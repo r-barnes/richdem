@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
@@ -7,15 +8,13 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(Array2D<T> rast) {
+int PerformAlgorithm(Raster<T> raster) {
   std::unordered_map<T, int> counts;
 
-  rast.loadData();
+  for (unsigned int i = 0; i < raster.grid.size(); i++)
+    counts[raster.grid(i)]++;
 
-  for (unsigned int i = 0; i < rast.size(); i++)
-    counts[rast(i)]++;
-
-  std::cout << "Nodata: " << (int)rast.noData() << std::endl;
+  std::cout << "Nodata: " << (int)raster.grid.noData() << std::endl;
 
   for (const auto& x : counts)
     std::cout << std::setw(20) << x.first << " " << std::setw(20) << x.second << "\n";

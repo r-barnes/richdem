@@ -1,28 +1,31 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outname, int new_width, int new_height, std::string analysis, Array2D<T> inp) {
-  inp.loadData();
-
-  if (new_width < inp.width()) {
+int PerformAlgorithm(std::string outname, int new_width, int new_height, std::string analysis, Raster<T> raster) {
+  if (new_width < raster.grid.width()) {
     std::cerr << "Desired width is smaller than DEM's current width!" << std::endl;
     return -1;
   }
 
-  if (new_height < inp.height()) {
+  if (new_height < raster.grid.height()) {
     std::cerr << "Desired height is smaller than DEM's current height!" << std::endl;
     return -1;
   }
 
-  inp.expand(new_width, new_height, inp.noData());
+  if (!raster.grid.hasNoData())
+    throw std::runtime_error("The raster needs a NoData value with which to fill the new cells!");
 
-  inp.saveGDAL(outname, analysis);
+  raster.grid.expand(new_width, new_height, raster.grid.noData());
+
+  WriteRaster(outname, raster.grid, raster.meta, analysis);
   return 0;
 }
 

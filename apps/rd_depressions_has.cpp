@@ -1,6 +1,7 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -9,10 +10,8 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string analysis, Array2D<T> elevation) {
-  elevation.loadData();
-
-  if (HasDepressions<Topology::D8>(elevation))
+int PerformAlgorithm(std::string analysis, Raster<T> raster) {
+  if (HasDepressions<Topology::D8>(raster.grid))
     std::cout << "m Depressions found." << std::endl;
   else
     std::cout << "m No depressions found." << std::endl;

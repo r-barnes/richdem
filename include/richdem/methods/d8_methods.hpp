@@ -224,9 +224,9 @@ void d8_upslope_cells(
         continue;
       else if(flowdirs(c.x+d8x[n],c.y+d8y[n])==NO_FLOW)
         continue;
-      else if(flowdirs(c.x+d8x[n],c.y+d8y[n])==flowdirs.noData())
+      else if(flowdirs.isNoData(c.x+d8x[n],c.y+d8y[n]))
         continue;
-      else if(upslope_cells(c.x+d8x[n],c.y+d8y[n])==upslope_cells.noData() && n==d8_inverse[flowdirs(c.x+d8x[n],c.y+d8y[n])]){
+      else if(upslope_cells.isNoData(c.x+d8x[n],c.y+d8y[n]) && n==d8_inverse[flowdirs(c.x+d8x[n],c.y+d8y[n])]){
         expansion.push(GridCell(c.x+d8x[n],c.y+d8y[n]));
         upslope_cells(c.x+d8x[n],c.y+d8y[n])=1;
       }

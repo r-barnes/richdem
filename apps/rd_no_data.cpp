@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -7,10 +8,9 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outname, char* nodata, std::string analysis, Array2D<T> inp) {
-  inp.loadData();
-  inp.setNoData((T)std::stoi(nodata));  // TODO
-  inp.saveGDAL(outname, analysis);
+int PerformAlgorithm(std::string outname, char* nodata, std::string analysis, Raster<T> raster) {
+  raster.grid.setNoData(static_cast<T>(std::stod(nodata)));
+  WriteRaster(outname, raster.grid, raster.meta, analysis);
   return 0;
 }
 
@@ -27,9 +27,8 @@ int main(int argc, char** argv) {
   }
 
   if (argc == 2) {
-    Array2D<int8_t> temp(
-        argv[1], false, 0, 0, 0, 0, false, false);  // Data type doesn't matter since we're not loading it
-    std::cerr << temp.noData() << std::endl;
+    const auto info = ReadRasterInfo(argv[1]);
+    std::cout << (info.no_data ? std::to_string(*info.no_data) : "none") << std::endl;
   } else {
     PerformAlgorithm(std::string(argv[1]), argv[2], argv[3], analysis);
   }

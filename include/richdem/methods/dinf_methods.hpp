@@ -90,7 +90,7 @@ static void area_proportion(float flowdir, int nhigh, int nlow, float &phigh, fl
 /*//TODO: Debugging code used for checking for loops. Since loops should not occur in the output of the production code, this is not needed.
 bool is_loop(const float_2d &flowdirs, int n, int x, int y, int c2x, int c2y){
   int nh,nl;
-  if(! flowdirs.inGrid(c2x, c2y) || flowdirs(c2x,c2y)==flowdirs.noData() || flowdirs(c2x,c2y)==NO_FLOW)
+  if(! flowdirs.inGrid(c2x, c2y) || flowdirs.isNoData(c2x,c2y) || flowdirs(c2x,c2y)==NO_FLOW)
     return false;
   where_do_i_flow(flowdirs(c2x,c2y),nh,nl);
   if(n==dinf_d8_inverse[nh] || (nl!=-1 && n==dinf_d8_inverse[nl])){
@@ -168,9 +168,9 @@ void dinf_upslope_area(
         nlx = x+dinf_dx[n_low];
         nly = y+dinf_dy[n_low];
       }
-      if( n_low!=-1 && flowdirs.inGrid(nlx,nly) && flowdirs(nlx,nly)!=flowdirs.noData() )
+      if( n_low!=-1 && flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly) )
         dependency(nlx,nly)++;
-      if( flowdirs.inGrid(nhx,nhy) && flowdirs(nhx,nhy)!=flowdirs.noData() )
+      if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) )
         dependency(nhx,nhy)++;
     }
   }
@@ -188,7 +188,7 @@ void dinf_upslope_area(
   for(int y=0;y<flowdirs.height();y++){
     progress.update( y*flowdirs.width() );
     for(int x=0;x<flowdirs.width();x++)
-      if(flowdirs(x,y)==flowdirs.noData())
+      if(flowdirs.isNoData(x,y))
         continue;
       else if(flowdirs(x,y)==NO_FLOW)
         continue;
@@ -230,20 +230,20 @@ void dinf_upslope_area(
 
     float phigh,plow;
     area_proportion(flowdirs(c.x,c.y), n_high, n_low, phigh, plow);
-    if(flowdirs.inGrid(nhx,nhy) && flowdirs(nhx,nhy)!=flowdirs.noData())
+    if(flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy))
       area(nhx,nhy)+=area(c.x,c.y)*phigh;
 
     if(n_low!=-1){
       nlx = c.x+dinf_dx[n_low];
       nly = c.y+dinf_dy[n_low];
-      if(flowdirs.inGrid(nlx,nly) && flowdirs(nlx,nly)!=flowdirs.noData()){
+      if(flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly)){
         area(nlx,nly)+=area(c.x,c.y)*plow;
         if((--dependency(nlx,nly))==0)
           sources.emplace(nlx,nly);
       }
     }
 
-    if( flowdirs.inGrid(nhx,nhy) && flowdirs(nhx,nhy)!=flowdirs.noData() && (--dependency(nhx,nhy))==0)
+    if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) && (--dependency(nhx,nhy))==0)
       sources.emplace(nhx,nhy);
   }
   RDLOG_PROGRESS<<"Succeeded in = "<<progress.stop()<<" s";

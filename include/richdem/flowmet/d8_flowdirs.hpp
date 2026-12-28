@@ -113,7 +113,7 @@ void d8_flow_directions(
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++)
-      if(elevations(x,y)==elevations.noData())
+      if(elevations.isNoData(x,y))
         flowdirs(x,y) = flowdirs.noData();
       else
         flowdirs(x,y) = d8_FlowDir(elevations,x,y);

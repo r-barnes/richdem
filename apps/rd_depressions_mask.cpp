@@ -1,6 +1,7 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -8,14 +9,12 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output, std::string analysis, Array2D<T> elevation) {
-  elevation.loadData();
+int PerformAlgorithm(std::string output, std::string analysis, Raster<T> raster) {
+  Array2D<uint8_t> mask(raster.grid);
 
-  Array2D<uint8_t> mask(elevation);
+  pit_mask<Topology::D8>(raster.grid, mask);
 
-  pit_mask<Topology::D8>(elevation, mask);
-
-  mask.saveGDAL(output, analysis);
+  WriteRaster(output, mask, raster.meta, analysis);
 
   return 0;
 }

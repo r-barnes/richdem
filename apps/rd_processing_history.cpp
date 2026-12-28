@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
@@ -14,11 +15,11 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  Array2D<int8_t> temp(argv[1], false, 0, 0, 0, 0, false, false);  // Data type doesn't matter since we're not loading
-                                                                   // it
+  const auto info = ReadRasterInfo(argv[1]);
 
-  if (temp.metadata["PROCESSING_HISTORY"].size() != 0)
-    std::cout << temp.metadata["PROCESSING_HISTORY"];
+  const auto history = info.meta.tags.find(PROCESSING_HISTORY_TAG);
+  if (history != info.meta.tags.end())
+    std::cout << history->second << std::endl;
   else
     std::cout << "No processing history!" << std::endl;
 

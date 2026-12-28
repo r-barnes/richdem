@@ -139,6 +139,8 @@ class ManagedVector {
   template<class U>
   ManagedVector<T>& operator=(ManagedVector<U>&& other) noexcept {
     //std::cerr<<"ManagedVector move assignment of "<<((void*)other._data.get())<<std::endl;
+    if(!_owned)
+      _data.release(); //We don't own our current memory, so we mustn't free it
     _size        = other.size();
     _data        = std::move(other._data);
     _owned       = other._owned;

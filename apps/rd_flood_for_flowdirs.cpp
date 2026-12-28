@@ -2,6 +2,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
 #include <richdem/flats/flat_resolution.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/methods/d8_methods.hpp>
 
 #include <cstdlib>
@@ -10,28 +11,17 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputname, std::string analysis, Array2D<T> elevations) {
-  bool flipH       = false;  // TODO
-  bool flipV       = false;
-  std::string flip = "noflip";
+int PerformAlgorithm(std::string outputname, std::string analysis, Raster<T> raster) {
+  auto& elevations = raster.grid;
 
-  if (flip == "fliph")
-    flipH = true;
-  else if (flip == "flipv")
-    flipV = true;
-  else if (flip == "fliphv")
-    flipH = flipV = true;
-  else if (flip != "noflip") {
-    std::cerr << "Unrecognised flip directive." << std::endl;
-    return -1;
-  }
+  // Orientate the raster so that x increases to the east and y to the south
+  const auto gt    = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  const bool flipH = gt[1] < 0;
+  const bool flipV = gt[5] > 0;
 
-  elevations.loadData();
-
-  // Flip tiles if the geotransform demands it
-  if ((elevations.geotransform[1] < 0) ^ flipH)
+  if (flipH)
     elevations.flipHorz();
-  if ((elevations.geotransform[5] > 0) ^ flipV)
+  if (flipV)
     elevations.flipVert();
 
   PriorityFlood_Barnes2014<Topology::D8>(elevations);
@@ -44,15 +34,15 @@ int PerformAlgorithm(std::string outputname, std::string analysis, Array2D<T> el
 
   flowdirs.printStamp(5);
 
-  // Flip tiles if the geotransform demands it
-  if ((flowdirs.geotransform[1] < 0) ^ flipH)
+  // Restore the original orientation
+  if (flipH)
     flowdirs.flipHorz();
-  if ((flowdirs.geotransform[5] > 0) ^ flipV)
+  if (flipV)
     flowdirs.flipVert();
 
   flowdirs.printStamp(5);
 
-  flowdirs.saveGDAL(outputname, analysis);
+  WriteRaster(outputname, flowdirs, raster.meta, analysis);
 
   return 0;
 }

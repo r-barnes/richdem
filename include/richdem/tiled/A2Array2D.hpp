@@ -7,14 +7,14 @@
 
 #include <richdem/common/logger.hpp>
 #include <richdem/common/Layoutfile.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/tiled/TileRaster.hpp>
 #include <richdem/common/gdal.hpp>
 #include <richdem/tiled/lru.hpp>
 #include "gdal_priv.h"
 
 namespace richdem {
 
-GDALDataType peekLayoutType(const std::string &layout_filename) {
+inline GDALDataType peekLayoutType(const std::string &layout_filename) {
   LayoutfileReader lf(layout_filename);
 
   while(lf.next()){
@@ -38,7 +38,7 @@ GDALDataType peekLayoutType(const std::string &layout_filename) {
   throw std::runtime_error("Empty layout file!");
 }
 
-int peekLayoutTileSize(const std::string &layout_filename) {
+inline int peekLayoutTileSize(const std::string &layout_filename) {
   LayoutfileReader lf(layout_filename);
 
   GDALAllRegister();
@@ -68,9 +68,9 @@ class A2Array2D {
   int quick_width_in_tiles;
   int quick_height_in_tiles;
 
-  class WrappedArray2D : public Array2D<T> {
+  class WrappedArray2D : public TileRaster<T> {
    public:
-    using Array2D<T>::Array2D;
+    using TileRaster<T>::TileRaster;
     bool null_tile         = false;
     bool loaded            = false;
     bool created           = true;
@@ -558,7 +558,7 @@ class A2Array2D {
 
       _LoadTile(tx,ty);
 
-      auto temp = oband->RasterIO(GF_Write, tx*stdTileWidth(), ty*stdTileHeight(), tileWidth(tx,ty), tileHeight(tx,ty), data[ty][tx].getData(), tileWidth(tx,ty), tileHeight(tx,ty), myGDALType(), 0, 0);
+      auto temp = oband->RasterIO(GF_Write, tx*stdTileWidth(), ty*stdTileHeight(), tileWidth(tx,ty), tileHeight(tx,ty), data[ty][tx].data(), tileWidth(tx,ty), tileHeight(tx,ty), myGDALType(), 0, 0);
       if(temp!=CE_None)
         throw std::runtime_error("Error writing file!");
     }

@@ -117,7 +117,7 @@ Array2D<uint32_t> flow_accumulation_from_d8(const Array2D<T>& d8_in) {
 
   for (auto i = d8_in.i0(); i < d8_in.size(); i++) {
     if (d8_in.isNoData(i)) {
-      accum(i) = d8_in.noData();
+      accum(i) = accum.noData();
     }
   }
 

@@ -1,6 +1,8 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/gdal.hpp>
+#include <richdem/common/version.hpp>
 #include <richdem/depressions/fill_spill_merge.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/misc/misc_methods.hpp>
 #include <richdem/ui/cli_options.hpp>
 
@@ -37,6 +39,8 @@ int main(int argc, char** argv) {
 
   CLI11_PARSE(app, argc, argv);
 
+  const std::string analysis = rd::PrintRichdemHeader(argc, argv);
+
   std::cout << "m Input DEM           = " << topography_filename << std::endl;
   std::cout << "m Output prefix       = " << output_prefix << std::endl;
   std::cout << "m Surface water level = " << surface_water_level << std::endl;
@@ -46,7 +50,8 @@ int main(int argc, char** argv) {
   std::cout << "p Reading topography..." << std::endl;
   rd::Timer timer_io;
   timer_io.start();
-  rd::Array2D<double> topo(topography_filename);
+  const auto raster = rd::ReadRaster<double>(topography_filename);
+  const auto& topo  = raster.grid;
   timer_io.stop();
 
   std::cout << "m Data width  = " << topo.width() << std::endl;
@@ -58,13 +63,18 @@ int main(int argc, char** argv) {
     // All cells have the same amount of water
     wtd = rd::Array2D<double>(topo, surface_water_level);
   } else {
-    wtd = rd::Array2D<double>(surface_water_filename);
+    wtd = rd::ReadRaster<double>(surface_water_filename).grid;
+    if (wtd.width() != topo.width() || wtd.height() != topo.height())
+      throw std::runtime_error("The surface water and topography must have the same dimensions!");
   }
 
   rd::Array2D<dh::dh_label_t> label(topo.width(), topo.height(), dh::NO_DEP);     // No cells are part of a depression
   rd::Array2D<rd::flowdir_t> flowdirs(topo.width(), topo.height(), rd::NO_FLOW);  // No cells flow anywhere
 
-  wtd.setNoData(topo.noData());
+  if (topo.hasNoData())
+    wtd.setNoData(topo.noData());
+  else
+    wtd.clearNoData();
 
   // Label the ocean cells. This is a precondition for using
   //`GetDepressionHierarchy()`.
@@ -119,7 +129,7 @@ int main(int argc, char** argv) {
   timer_io.start();
 
   // Output the water table depth
-  wtd.saveGDAL(output_prefix + "-wtd.tif");
+  rd::WriteRaster(output_prefix + "-wtd.tif", wtd, raster.meta, analysis);
 
   for (unsigned int i = 0; i < topo.size(); i++) {
     if (!topo.isNoData(i)) {
@@ -128,7 +138,7 @@ int main(int argc, char** argv) {
   }
 
   // Output the new height of the hydraulic surface
-  wtd.saveGDAL(output_prefix + "-hydrologic-surface-height.tif");
+  rd::WriteRaster(output_prefix + "-hydrologic-surface-height.tif", wtd, raster.meta, analysis);
 
   timer_io.stop();
 

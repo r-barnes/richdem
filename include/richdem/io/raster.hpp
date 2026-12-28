@@ -1,0 +1,160 @@
+/**
+  @file
+  @brief Read and write georeferenced rasters using GDAL
+
+  RichDEM's algorithms operate on bare grids of numbers. Everything which ties
+  such a grid to the real world (its geotransform, projection, and metadata
+  tags) is held separately in a RasterMetadata object. Tools read a grid along
+  with its metadata, run an algorithm on the grid, and then write the result
+  using the metadata of the input:
+
+      const auto dem = ReadRaster<float>("dem.tif");
+      Array2D<float> slope;
+      TA_slope_riserun(dem.grid, slope, dem.meta.cellSize());
+      WriteRaster("slope.tif", slope, dem.meta, "rd_slope dem.tif slope.tif");
+*/
+#pragma once
+
+#ifdef USEGDAL
+
+#include <richdem/common/Array2D.hpp>
+#include <richdem/common/constants.hpp>
+#include <richdem/common/gdal.hpp>
+
+#include <gdal_priv.h>
+
+#include <array>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+
+namespace richdem {
+
+///Metadata tag in which the commands used to produce a raster are recorded
+inline constexpr const char *PROCESSING_HISTORY_TAG = "PROCESSING_HISTORY";
+
+///Everything about a raster which isn't the values of its cells
+struct RasterMetadata {
+  ///Affine transform from cell coordinates to projected coordinates, in GDAL
+  ///order. Absent if the raster isn't georeferenced.
+  std::optional<std::array<double, 6>> geotransform;
+  std::string projection;                  ///< Projection as WKT, or empty
+  std::map<std::string, std::string> tags; ///< Tags of the default GDAL domain
+
+  ///Dimensions of the raster's cells in projected units, or 1x1 if the raster
+  ///isn't georeferenced
+  CellSize cellSize() const;
+};
+
+///A grid along with its metadata
+template<class T>
+struct Raster {
+  Array2D<T>     grid;
+  RasterMetadata meta;
+};
+
+///The dimensions, type, and metadata of a raster file
+struct RasterFileInfo {
+  int32_t        width  = 0;
+  int32_t        height = 0;
+  GDALDataType   dtype  = GDT_Unknown;
+  std::optional<double> no_data;
+  RasterMetadata meta;
+};
+
+struct GDALDatasetCloser {
+  void operator()(GDALDataset *ds) const { GDALClose(ds); }
+};
+using GDALDatasetPtr = std::unique_ptr<GDALDataset, GDALDatasetCloser>;
+
+///Open a raster for reading. Throws if it can't be opened. Thread-safe.
+GDALDatasetPtr OpenRaster(const std::string &filename);
+
+///Get everything about a raster except for its cells
+RasterFileInfo ReadRasterInfo(const std::string &filename);
+
+///Create a one-band GeoTIFF. The current time, version of RichDEM, and
+///\p command are appended to the raster's processing history.
+GDALDatasetPtr CreateRaster(
+  const std::string &filename,
+  int32_t width,
+  int32_t height,
+  GDALDataType dtype,
+  const RasterMetadata &meta,
+  const std::string &command
+);
+
+///Flush and close a raster which has been written to. Throws on failure.
+void FinishRaster(GDALDatasetPtr ds, const std::string &filename);
+
+///Read the first band of a raster, converting its cells to type \p T.
+template<class T>
+Raster<T> ReadRaster(const std::string &filename){
+  const auto info = ReadRasterInfo(filename);
+  const auto ds   = OpenRaster(filename);
+
+  Raster<T> ret;
+  ret.meta = info.meta;
+  ret.grid.resize(info.width, info.height);
+
+  //A NoData value which T can't represent can't appear among the cells
+  ret.grid.clearNoData();
+  if(info.no_data){
+    const double nd = *info.no_data;
+    if constexpr(std::is_floating_point_v<T>){
+      ret.grid.setNoData(static_cast<T>(nd));
+    } else {
+      if(nd>=std::numeric_limits<T>::lowest() && nd<=std::numeric_limits<T>::max() && nd==std::floor(nd))
+        ret.grid.setNoData(static_cast<T>(nd));
+    }
+  }
+
+  const auto err = ds->GetRasterBand(1)->RasterIO(
+    GF_Read, 0, 0, info.width, info.height,
+    ret.grid.data(), info.width, info.height, NativeTypeToGDAL<T>(), 0, 0
+  );
+  if(err!=CE_None)
+    throw std::runtime_error("Could not read the cells of '"+filename+"'!");
+
+  return ret;
+}
+
+/**
+  @brief Write a grid to a GeoTIFF
+
+  @param[in] filename  File to create
+  @param[in] grid      Cells to write. The grid's NoData value is written too.
+  @param[in] meta      Metadata to attach, usually that of the tool's input
+  @param[in] command   Command used to generate the grid. Appended to the
+                       processing history.
+*/
+template<class T>
+void WriteRaster(
+  const std::string &filename,
+  const Array2D<T> &grid,
+  const RasterMetadata &meta,
+  const std::string &command
+){
+  auto ds    = CreateRaster(filename, grid.width(), grid.height(), NativeTypeToGDAL<T>(), meta, command);
+  auto *band = ds->GetRasterBand(1);
+
+  if(grid.hasNoData())
+    band->SetNoDataValue(static_cast<double>(grid.noData()));
+
+  const auto err = band->RasterIO(
+    GF_Write, 0, 0, grid.width(), grid.height(),
+    const_cast<T*>(grid.data()), grid.width(), grid.height(), NativeTypeToGDAL<T>(), 0, 0
+  );
+  if(err!=CE_None)
+    throw std::runtime_error("Could not write the cells of '"+filename+"'!");
+
+  FinishRaster(std::move(ds), filename);
+}
+
+}
+
+#endif

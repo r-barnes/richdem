@@ -413,12 +413,10 @@ void GetFlatMask(
   FindFlats(elevations, flats);
 
   RDLOG_PROGRESS<<"Setting up labels matrix...";
-  labels.templateCopy(elevations);
   labels.resize(elevations);
   labels.setAll(0);
 
   RDLOG_PROGRESS<<"Setting up flat resolution mask...";
-  flat_mask.templateCopy(elevations);
   flat_mask.resize(elevations);
   flat_mask.setAll(0);
   flat_mask.setNoData(-1);

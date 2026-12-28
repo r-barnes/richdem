@@ -85,7 +85,7 @@ void dinf_flow_flats(
   for(int x=1;x<flat_resolution_mask.width()-1;x++){
     progress.update( x*flat_resolution_mask.height() );
     for(int y=1;y<flat_resolution_mask.height()-1;y++)
-      if(flat_resolution_mask(x,y)==flat_resolution_mask.noData())
+      if(flat_resolution_mask.isNoData(x,y))
         continue;
       else if(flowdirs(x,y)==NO_FLOW)
         flowdirs(x,y)=dinf_masked_FlowDir(flat_resolution_mask,groups,x,y);

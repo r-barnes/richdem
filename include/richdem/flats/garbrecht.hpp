@@ -43,7 +43,7 @@ void GradientTowardsLower(
 			int y=flats[i].y;
 			for(int n=1;n<=8;n++){
 				if(	elevations(x+dx[n],y+dy[n])<elevations(x,y) &&
-					flowdirs(x+dx[n],y+dy[n])!=NO_FLOW && flowdirs(x+dx[n],y+dy[n])!=flowdirs.noData()
+					flowdirs(x+dx[n],y+dy[n])!=NO_FLOW && !flowdirs.isNoData(x+dx[n],y+dy[n])
 				){
 					increment_elevation=false;
 					break;

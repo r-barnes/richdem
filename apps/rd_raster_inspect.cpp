@@ -1,22 +1,24 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool flipH, Array2D<T> inp) {
-  inp.loadData();
+int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool flipH, Raster<T> raster) {
+  auto& inp     = raster.grid;
+  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
   const int fwidth = 10;
 
   int cx = -1;
   int cy = -1;
 
-  if (inp.geotransform[1] < 0)
+  if (gt[1] < 0)
     flipH = !flipH;
-  if (inp.geotransform[5] > 0)
+  if (gt[5] > 0)
     flipV = !flipV;
 
   if (flipV)
@@ -70,10 +72,6 @@ int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool fl
 int main(int argc, char** argv) {
   std::string analysis = PrintRichdemHeader(argc, argv);
 
-  int32_t total_height;
-  int32_t total_width;
-  GDALDataType file_type;
-
   bool flipV = false;
   bool flipH = false;
   std::string inputfile;
@@ -124,9 +122,6 @@ int main(int argc, char** argv) {
 
     return -1;
   }
-
-  // Get the total dimensions of the input file
-  getGDALDimensions(inputfile, total_height, total_width, file_type, NULL);
 
   return PerformAlgorithm(inputfile, minx, maxx, miny, maxy, flipV, flipH);
 }

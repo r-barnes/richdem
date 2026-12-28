@@ -106,7 +106,7 @@ void d8_flow_flats(
   for(int x=1;x<flat_mask.width()-1;x++){
     progress.update( x*flat_mask.height() );
     for(int y=1;y<flat_mask.height()-1;y++)
-      if(flat_mask(x,y)==flat_mask.noData())
+      if(flat_mask.isNoData(x,y))
         continue;
       else if (flowdirs(x,y)==NO_FLOW)
         flowdirs(x,y)=d8_masked_FlowDir(flat_mask,labels,x,y);
@@ -391,7 +391,7 @@ static void find_flat_edges(
   for(int x=0;x<flowdirs.width();x++){
     progress.update( x*flowdirs.height() );
     for(int y=0;y<flowdirs.height();y++){
-      if(flowdirs(x,y)==flowdirs.noData())
+      if(flowdirs.isNoData(x,y))
         continue;
       if(flowdirs(x,y)==NO_FLOW)
         cells_without_flow++;
@@ -400,7 +400,7 @@ static void find_flat_edges(
         int ny = y+d8y[n];
 
         if(!flowdirs.inGrid(nx,ny)) continue;
-        if(flowdirs(nx,ny)==flowdirs.noData()) continue;
+        if(flowdirs.isNoData(nx,ny)) continue;
 
         if(flowdirs(x,y)!=NO_FLOW && flowdirs(nx,ny)==NO_FLOW && elevations(nx,ny)==elevations(x,y)){
           low_edges.push_back(GridCell(x,y));
@@ -459,12 +459,10 @@ void resolve_flats_barnes(
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014a. An efficient assignment of drainage direction over flat surfaces in raster digital elevation models. Computers & Geosciences 62, 128–135. doi:10.1016/j.cageo.2013.01.009";
 
   RDLOG_PROGRESS<<"Setting up labels matrix...";
-  labels.templateCopy(elevations);
   labels.resize(flowdirs);
   labels.setAll(0);
 
   RDLOG_PROGRESS<<"Setting up flat resolution mask...";
-  flat_mask.templateCopy(elevations);
   flat_mask.resize(elevations);
   flat_mask.setAll(0);
   flat_mask.setNoData(-1);
@@ -599,8 +597,6 @@ void barnes_flat_resolution_d8(Array2D<T> &elevations, Array2D<U> &flowdirs, boo
   } else {
     d8_flow_flats(flat_mask,labels,flowdirs);
   }
-
-  flowdirs.templateCopy(elevations);
 }
 
 }

@@ -1,6 +1,7 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Lindsay2016.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -17,12 +18,10 @@ int PerformAlgorithm(
     uint32_t max_path_len,
     double max_depth,
     std::string analysis,
-    Array2D<T> elevation) {
-  elevation.loadData();
+    Raster<T> raster) {
+  Lindsay2016(raster.grid, mode, eps_gradients, fill_depressions, max_path_len, (T)max_depth);
 
-  Lindsay2016(elevation, mode, eps_gradients, fill_depressions, max_path_len, (T)max_depth);
-
-  elevation.saveGDAL(outputname, analysis);
+  WriteRaster(outputname, raster.grid, raster.meta, analysis);
 
   return 0;
 }

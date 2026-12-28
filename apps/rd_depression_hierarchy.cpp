@@ -1,6 +1,8 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/gdal.hpp>
+#include <richdem/common/version.hpp>
 #include <richdem/depressions/depression_hierarchy.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iostream>
 #include <stdexcept>
@@ -10,6 +12,8 @@ namespace rd = richdem;
 namespace dh = richdem::dephier;
 
 int main(int argc, char** argv) {
+  const std::string analysis = rd::PrintRichdemHeader(argc, argv);
+
   if (argc != 4) {
     std::cout << "Syntax: " << argv[0] << " <Input> <Output Prefix> <Ocean Level>" << std::endl;
     return -1;
@@ -25,7 +29,8 @@ int main(int argc, char** argv) {
 
   rd::Timer timer_io;
   timer_io.start();
-  rd::Array2D<float> topo(in_name);  // Recharge (Percipitation minus Evapotranspiration)
+  const auto raster = rd::ReadRaster<float>(in_name);
+  const auto& topo  = raster.grid;
   timer_io.stop();
 
   std::cout << "m Data width  = " << topo.width() << std::endl;
@@ -64,8 +69,7 @@ int main(int argc, char** argv) {
     }
   }
 
-  label.projection = topo.projection;
-  label.saveGDAL(out_name + "-label.tif");
+  rd::WriteRaster(out_name + "-label.tif", label, raster.meta, analysis);
 
   timer_io.stop();
 

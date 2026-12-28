@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -9,11 +10,11 @@ using namespace richdem;
 
 template<class T>
 int PerformAlgorithm(std::string filename, std::string output){
-  Array2D<T> dem(filename,false);
+  auto raster = ReadRaster<T>(filename);
 
-  PriorityFlood_Barnes2014<Topology::D8>(dem);
+  PriorityFlood_Barnes2014<Topology::D8>(raster.grid);
 
-  dem.saveGDAL(output,filename,0,0);
+  WriteRaster(output, raster.grid, raster.meta, "auth_gen.exe "+filename+" "+output);
 
   return 0;
 }

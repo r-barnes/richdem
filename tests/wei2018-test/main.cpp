@@ -12,6 +12,7 @@
 
 #include <richdem/depressions/depressions.hpp>
 #include <richdem/common/Array2D.hpp>
+#include <richdem/io/raster.hpp>
 #include <stdexcept>
 
 
@@ -55,14 +56,14 @@ int main(int argc, char* argv[]){
 
 	auto dem2 = dem;
 
-  dem.saveGDAL("/z/before.tif");
+  WriteRaster("/z/before.tif", dem, {}, "wei2018-test");
 
   richdem::PriorityFlood_Wei2018(dem);
 
   richdem::FillDepressions(dem2);
 
-	dem.saveGDAL("/z/after_wei.tif");
-	dem2.saveGDAL("/z/after_richdem.tif");
+	WriteRaster("/z/after_wei.tif", dem, {}, "wei2018-test");
+	WriteRaster("/z/after_richdem.tif", dem2, {}, "wei2018-test");
 
 	dem2.setNoData(dem.noData());
 

@@ -5,6 +5,7 @@
 #include "perimeters.hpp"
 
 #include <richdem/common/Array2D.hpp>
+#include <richdem/tiled/TileRaster.hpp>
 #include <richdem/common/communication.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/common/Layoutfile.hpp>
@@ -213,7 +214,7 @@ class Job1 {
 
 template<class T> using Job1Grid    = std::vector< std::vector< Job1<T> > >;
 template<class T> using Job2        = std::vector<accum_t>;
-template<class T> using StorageType = std::map<std::pair<int,int>, std::pair< Array2D<pd8_flowdir_t>, Array2D<accum_t> > >;
+template<class T> using StorageType = std::map<std::pair<int,int>, std::pair< TileRaster<pd8_flowdir_t>, TileRaster<accum_t> > >;
 
 
 
@@ -249,8 +250,8 @@ class ConsumerSpecifics {
   Timer timer_calc;
 
  private:
-  Array2D<pd8_flowdir_t> flowdirs;
-  Array2D<accum_t  >  accum;
+  TileRaster<pd8_flowdir_t> flowdirs;
+  TileRaster<accum_t  >  accum;
   std::vector<link_t> links;
 
 
@@ -371,8 +372,8 @@ class ConsumerSpecifics {
 
 
   void FlowAccumulation(
-    const Array2D<pd8_flowdir_t> &flowdirs,
-    Array2D<accum_t>         &accum
+    const TileRaster<pd8_flowdir_t> &flowdirs,
+    TileRaster<accum_t>      &accum
   ){
     typedef Array2D<pd8_flowdir_t>::i_t i_t;
     auto NO_I = Array2D<pd8_flowdir_t>::NO_I;
@@ -387,6 +388,7 @@ class ConsumerSpecifics {
     //a cell is its "dependency count". In this section of the code we find
     //each cell's dependency count.
 
+    accum.templateCopy(flowdirs);
     accum.resize(flowdirs,0); //TODO: Is the initialization needed?
     accum.setNoData(ACCUM_NO_DATA);
 
@@ -471,7 +473,7 @@ class ConsumerSpecifics {
     #endif
 
     timer_io.start();
-    flowdirs = Array2D<pd8_flowdir_t>(tile.filename, false, tile.x, tile.y, tile.width, tile.height);
+    flowdirs = TileRaster<pd8_flowdir_t>(tile.filename, false, tile.x, tile.y, tile.width, tile.height);
 
     //TODO: Figure out a clever way to allow tiles of different widths/heights
     if(flowdirs.width()!=tile.width){
@@ -599,8 +601,8 @@ class ConsumerSpecifics {
 
   void LoadFromCache(const TileInfo &tile){
     timer_io.start();
-    flowdirs = Array2D<pd8_flowdir_t>(tile.retention+"-flowdirs.dat", true);
-    accum    = Array2D<accum_t  >(tile.retention+"-accum.dat",    true);
+    flowdirs = TileRaster<pd8_flowdir_t>(tile.retention+"-flowdirs.dat", true);
+    accum    = TileRaster<accum_t  >(tile.retention+"-accum.dat",    true);
     timer_io.stop();
   }
 

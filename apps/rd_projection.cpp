@@ -1,23 +1,21 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputfile, std::string templatefile, std::string analysis, Array2D<T> raster) {
-  raster.loadData();
-
+int PerformAlgorithm(std::string outputfile, std::string templatefile, std::string analysis, Raster<T> raster) {
   if (templatefile[0] == ':') {
-    raster.projection = templatefile.substr(1);  // Leave off the colon
+    raster.meta.projection = templatefile.substr(1);  // Leave off the colon
   } else {
-    Array2D<int8_t> temp(
-        templatefile, false, 0, 0, 0, 0, false, false);  // Data type doesn't matter since we're not loading it
-    raster.projection = temp.projection;
+    const auto info = ReadRasterInfo(templatefile);
+    raster.meta.projection = info.meta.projection;
   }
 
-  raster.saveGDAL(outputfile, analysis);
+  WriteRaster(outputfile, raster.grid, raster.meta, analysis);
 
   return 0;
 }

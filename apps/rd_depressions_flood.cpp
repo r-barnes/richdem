@@ -2,6 +2,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
 #include <richdem/depressions/Zhou2016.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -10,15 +11,13 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Array2D<T> elevation) {
-  elevation.loadData();
-
+int PerformAlgorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Raster<T> raster) {
   if (max_dep_size == 0)
-    PriorityFlood_Zhou2016(elevation);
+    PriorityFlood_Zhou2016(raster.grid);
   else
-    PriorityFlood_Barnes2014_max_dep<Topology::D8>(elevation, max_dep_size);
+    PriorityFlood_Barnes2014_max_dep<Topology::D8>(raster.grid, max_dep_size);
 
-  elevation.saveGDAL(outputname, analysis);
+  WriteRaster(outputname, raster.grid, raster.meta, analysis);
 
   return 0;
 }

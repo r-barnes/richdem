@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -8,9 +9,9 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outname, std::string analysis, Array2D<T> inp) {
+int PerformAlgorithm(std::string outname, std::string analysis, Raster<T> raster) {
   const int taudem_to_richdem[9] = {0, 5, 4, 3, 2, 1, 8, 7, 6};
-  inp.loadData();
+  auto& inp = raster.grid;
   for (int y = 0; y < inp.height(); y++)
     for (int x = 0; x < inp.width(); x++)
       if (!inp.isNoData(x, y)) {
@@ -18,7 +19,7 @@ int PerformAlgorithm(std::string outname, std::string analysis, Array2D<T> inp) 
           throw std::runtime_error("Invalid flow direction '" + std::to_string(inp(x, y)) + "' found!");
         inp(x, y) = taudem_to_richdem[(int)inp(x, y)];
       }
-  inp.saveGDAL(outname, analysis);
+  WriteRaster(outname, inp, raster.meta, analysis);
 
   return 0;
 }

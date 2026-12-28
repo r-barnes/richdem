@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/methods/terrain_attributes.hpp>
 
 #include <cstdlib>
@@ -8,39 +9,40 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output, int algorithm, float z_scale, std::string analysis, Array2D<T> dem) {
-  dem.loadData();
+int PerformAlgorithm(std::string output, int algorithm, float z_scale, std::string analysis, Raster<T> raster) {
+  const auto& dem = raster.grid;
+  const auto cell = raster.meta.cellSize();
 
-  Array2D<float> result(dem);
+  Array2D<float> result;
 
   switch (algorithm) {
     case 1:
-      TA_slope_riserun(dem, result, z_scale);
+      TA_slope_riserun(dem, result, cell, z_scale);
       break;
     case 2:
-      TA_slope_percentage(dem, result, z_scale);
+      TA_slope_percentage(dem, result, cell, z_scale);
       break;
     case 3:
-      TA_slope_degrees(dem, result, z_scale);
+      TA_slope_degrees(dem, result, cell, z_scale);
       break;
     case 4:
-      TA_slope_radians(dem, result, z_scale);
+      TA_slope_radians(dem, result, cell, z_scale);
       break;
     case 5:
-      TA_aspect(dem, result, z_scale);
+      TA_aspect(dem, result, cell, z_scale);
       break;
     case 6:
-      TA_curvature(dem, result, z_scale);
+      TA_curvature(dem, result, cell, z_scale);
       break;
     case 7:
-      TA_planform_curvature(dem, result, z_scale);
+      TA_planform_curvature(dem, result, cell, z_scale);
       break;
     case 8:
-      TA_profile_curvature(dem, result, z_scale);
+      TA_profile_curvature(dem, result, cell, z_scale);
       break;
   }
 
-  result.saveGDAL(output, analysis);
+  WriteRaster(output, result, raster.meta, analysis);
 
   return 0;
 }

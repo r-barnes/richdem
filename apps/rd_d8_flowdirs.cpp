@@ -2,6 +2,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/Barnes2014.hpp>
 #include <richdem/flats/flat_resolution.hpp>
+#include <richdem/io/raster.hpp>
 #include <richdem/methods/d8_methods.hpp>
 
 #include <cstdlib>
@@ -11,8 +12,8 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output_prefix, std::string analysis, Array2D<T> elevations) {
-  elevations.loadData();
+int PerformAlgorithm(std::string output_prefix, std::string analysis, Raster<T> raster) {
+  auto& elevations = raster.grid;
 
   PriorityFlood_Barnes2014<Topology::D8>(elevations);
 
@@ -20,7 +21,7 @@ int PerformAlgorithm(std::string output_prefix, std::string analysis, Array2D<T>
 
   barnes_flat_resolution_d8(elevations, flowdirs, false);
 
-  flowdirs.saveGDAL(output_prefix + "-flowdirs.tif", analysis);
+  WriteRaster(output_prefix + "-flowdirs.tif", flowdirs, raster.meta, analysis);
 
   return 0;
 }

@@ -33,6 +33,13 @@ namespace richdem {
 constexpr double SQRT2 = 1.414213562373095048801688724209698078569671875376948;
 
 
+///Dimensions of a grid cell, in the same units as the elevations
+struct CellSize {
+  double x = 1; ///< Length of a cell along the grid's horizontal axis
+  double y = 1; ///< Length of a cell along the grid's vertical axis
+  double area() const { return x*y; }
+};
+
 //Constant used to hold D8 flow directions
 typedef uint8_t d8_flowdir_t;
 typedef int8_t  flowdir_t;

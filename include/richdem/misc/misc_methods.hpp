@@ -32,6 +32,7 @@ namespace richdem {
     <doi:10.2193/0091-7648(2004)032[0829:CLSAFD]2.0.CO;2>
 
   @param[in]  &elevations   A grid of elevations
+  @param[in]   cell         Dimensions of a cell
   @param[in]   zscale       DEM is scaled by this factor prior to calculation
 
   @return The surface area of the digital elevation model
@@ -39,6 +40,7 @@ namespace richdem {
 template <class T>
 double dem_surface_area(
   const Array2D<T> &elevations,
+  const CellSize cell,
   const double zscale
 ){
   ProgressBar progress;
@@ -70,8 +72,8 @@ double dem_surface_area(
   //uncertainty.
   double area = 0;
 
-  const double xdist            = elevations.getCellLengthX();
-  const double ydist            = elevations.getCellLengthY();
+  const double xdist            = cell.x;
+  const double ydist            = cell.y;
   const double planar_diag_dist = euc_dist(xdist,ydist);
 
   //TODO: This algorithm would benefit from GPU integration
@@ -147,9 +149,9 @@ double dem_surface_area(
         cell_area += tri_area;
       }
 
-      if(cell_area<elevations.getCellArea()){
-        if(cell_area+fudge_factor>=elevations.getCellArea())
-          cell_area = elevations.getCellArea();
+      if(cell_area<cell.area()){
+        if(cell_area+fudge_factor>=cell.area())
+          cell_area = cell.area();
         else
           throw std::runtime_error("A cell had a topographic surface area less than its planar surface area!");
       }
@@ -159,7 +161,7 @@ double dem_surface_area(
   }
   std::cerr<<"p Succeeded in = "<<progress.stop()<<" s"<<std::endl;
 
-  const double dem_planar_area = elevations.numDataCells()*elevations.getCellArea();
+  const double dem_planar_area = elevations.numDataCells()*cell.area();
   if(area<dem_planar_area){
     std::cerr<<"W Topographic surface area ("+std::to_string(area)+") < planar surface area ("+std::to_string(dem_planar_area) +")! Choosing planar area.";
     return dem_planar_area;
@@ -180,6 +182,7 @@ enum class PerimType {
   @author Richard Barnes (rbarnes@umn.edu)
 
   @param[in]  &arr
+  @param[in]  cell        Dimensions of a cell
   @param[in]  perim_type  A `PerimType` value indicating how to calculate the
                           perimeter.
 
@@ -188,6 +191,7 @@ enum class PerimType {
 template <class T>
 double Perimeter(
   const Array2D<T> &arr,
+  const CellSize cell,
   const PerimType perim_type
 ){
   ProgressBar progress;
@@ -234,7 +238,7 @@ double Perimeter(
   if(perim_type==PerimType::CELL_COUNT)
     return cell_edges;
   else if(perim_type==PerimType::SQUARE_EDGE)
-    return horizontal_edges*arr.getCellLengthX()+vertical_edges*arr.getCellLengthY();
+    return horizontal_edges*cell.x+vertical_edges*cell.y;
   else
     throw std::runtime_error("Unrecognised PerimType!");
 }

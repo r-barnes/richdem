@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
@@ -15,23 +16,25 @@ int PerformAlgorithm(
     std::string geo5,
     std::string geo6,
     std::string analysis,
-    Array2D<T> raster) {
-  raster.loadData();
+    Raster<T> raster) {
+  auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
   if (geo1 != "x")
-    raster.geotransform[0] = std::stod(geo1);
+    gt[0] = std::stod(geo1);
   if (geo2 != "x")
-    raster.geotransform[1] = std::stod(geo2);
+    gt[1] = std::stod(geo2);
   if (geo3 != "x")
-    raster.geotransform[2] = std::stod(geo3);
+    gt[2] = std::stod(geo3);
   if (geo4 != "x")
-    raster.geotransform[3] = std::stod(geo4);
+    gt[3] = std::stod(geo4);
   if (geo5 != "x")
-    raster.geotransform[4] = std::stod(geo5);
+    gt[4] = std::stod(geo5);
   if (geo6 != "x")
-    raster.geotransform[5] = std::stod(geo6);
+    gt[5] = std::stod(geo6);
 
-  raster.saveGDAL(outputfile, analysis);
+  raster.meta.geotransform = gt;
+
+  WriteRaster(outputfile, raster.grid, raster.meta, analysis);
 
   return 0;
 }
@@ -42,13 +45,16 @@ int main(int argc, char** argv) {
   std::string analysis = PrintRichdemHeader(argc, argv);
 
   if (argc == 2) {
-    Array2D<int8_t> temp(
-        argv[1], false, 0, 0, 0, 0, false, false);  // Data type doesn't matter since we're not loading it
+    const auto info = ReadRasterInfo(argv[1]);
     std::cout << "Geotransform: ";
-    for (auto v : temp.geotransform)
-      std::cout << std::setw(10) << v << " ";
-    std::cout << "Width:  " << temp.width() << std::endl;
-    std::cout << "Height: " << temp.height() << std::endl;
+    if (info.meta.geotransform)
+      for (auto v : *info.meta.geotransform)
+        std::cout << std::setw(10) << v << " ";
+    else
+      std::cout << "none";
+    std::cout << std::endl;
+    std::cout << "Width:  " << info.width << std::endl;
+    std::cout << "Height: " << info.height << std::endl;
     std::cout << std::endl;
     return 0;
   }

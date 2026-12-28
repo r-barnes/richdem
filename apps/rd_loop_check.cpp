@@ -1,5 +1,6 @@
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
 
 #include <iomanip>
 #include <iostream>
@@ -45,12 +46,10 @@ void FollowPath(
 }
 
 template <class T>
-int PerformAlgorithm(Array2D<T> inp) {
-  inp.loadData();
-
-  for (int32_t y = 0; y < inp.height(); y++)
-    for (int32_t x = 0; x < inp.width(); x++)
-      FollowPath(x, y, inp);
+int PerformAlgorithm(Raster<T> raster) {
+  for (int32_t y = 0; y < raster.grid.height(); y++)
+    for (int32_t x = 0; x < raster.grid.width(); x++)
+      FollowPath(x, y, raster.grid);
 
   return 0;
 }
@@ -60,10 +59,6 @@ int PerformAlgorithm(Array2D<T> inp) {
 int main(int argc, char** argv) {
   std::string analysis = PrintRichdemHeader(argc, argv);
 
-  int32_t total_height;
-  int32_t total_width;
-  GDALDataType file_type;
-
   std::string inputfile;
 
   if (argc != 2) {
@@ -72,9 +67,6 @@ int main(int argc, char** argv) {
   }
 
   inputfile = argv[1];
-
-  // Get the total dimensions of the input file
-  getGDALDimensions(inputfile, total_height, total_width, file_type, NULL);
 
   return PerformAlgorithm(inputfile);
 }
