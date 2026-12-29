@@ -5,7 +5,7 @@
 
 //TODO: Shim to make MSVC compile
 #ifdef _MSC_VER
-int fpclassify(uint64_t arg) {
+inline int fpclassify(uint64_t) {
   return FP_NORMAL;
 }
 #endif
