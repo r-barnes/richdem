@@ -11,8 +11,8 @@
 
   We choose the lowest level, no lower than the pit, for which the channel
 
-    * doesn't lower any cell by more than BreachLimits::depth and
-    * doesn't lower more than BreachLimits::length cells.
+    * doesn't lower any cell by more than BreachOptions::depth and
+    * doesn't lower more than BreachOptions::length cells.
 
   Without limits, this is complete breaching. If the limits prevent a depression from
   being drained completely, then a shallower depression is left behind. Filling the
@@ -21,6 +21,20 @@
   A depression's channel depends only on the original elevations along its path. Where
   channels overlap, the lowest level wins. The result therefore depends neither on the
   order in which depressions are considered nor on how the DEM is divided into tiles.
+
+  Channels can be made to slope: BreachOptions::gradient is how far they fall with each cell.
+  A channel's level is then what it would be at the pit, and it's lower by the gradient for
+  each cell between there and where the channel is. (If the bottom of the depression is flat,
+  its pit is the cell by which the drainage tree leaves it.) This takes no more work than making flat
+  channels. If we raise each cell of a path by the gradient times its distance from the pit,
+  then the sloping channel becomes flat, and we're back to the original problem. Levels are
+  said to be *relative to* the cell from which distances are measured.
+
+  Rounding could make parts of a gentle slope flat, so the levels of sloping channels are
+  multiples of a power of two which is no more than half of the gradient. These can be added
+  and subtracted exactly, so the result still doesn't depend on the tiling. Only channels
+  slope. Other flat areas, including the bottoms of depressions and those which are created
+  by filling, stay flat.
 
   The steps are
 
@@ -37,7 +51,7 @@
 
   The size of the first and last summaries is proportional to a tile's perimeter. So is
   that of the second if the length of channels isn't limited. If it is, there are also up
-  to BreachLimits::length values for each place where the drainage tree enters a tile.
+  to BreachOptions::length values for each place where the drainage tree enters a tile.
 */
 #pragma once
 
@@ -49,37 +63,51 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <queue>
 #include <stdexcept>
+#include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace richdem::tiled {
 
 ///Limits on the channels made by breaching
-struct BreachLimits {
+struct BreachOptions {
   static constexpr uint32_t UNLIMITED = std::numeric_limits<uint32_t>::max();
 
   double depth    = std::numeric_limits<double>::infinity(); ///< Greatest amount by which a cell can be lowered
   uint32_t length = UNLIMITED; ///< Greatest number of cells which a depression's channel can lower
   bool partial    = true;      ///< If false, depressions which can't be drained completely are left alone
 
+  ///How far channels fall with each cell, regardless of whether they move diagonally. If
+  ///this isn't zero, it's rounded up to a number with few digits, which is at most 1.5 times
+  ///as large, and elevations must be floating-point.
+  double gradient = 0;
+
   void validate() const {
     if(!(depth>=0))
       throw std::invalid_argument("The depth of channels must be limited to a non-negative number!");
+    if(!(gradient>=0) || std::isinf(gradient))
+      throw std::invalid_argument("The gradient of channels must be a non-negative number!");
   }
 };
+
+///Used for the levels of channels
+template<class T>
+using level_t = std::conditional_t<std::is_integral_v<T>, T, double>;
 
 ///A choice of how much to dig: `level` is the lowest that water can be drained to by
 ///lowering `length` cells
 template<class T>
 struct Channel {
-  uint32_t length = 0;
-  T level         = 0;
+  uint32_t length  = 0;
+  level_t<T> level = 0;
 
   template<class Archive>
   void serialize(Archive &ar){ ar(length, level); }
@@ -90,40 +118,43 @@ struct Channel {
 template<class T>
 using Channels = std::vector<Channel<T>>;
 
-///What digging within a tile can do for water which begins at one of its cells
+///What digging within a tile can do for water which begins at one of its cells. Levels are
+///relative to that cell.
 template<class T>
 struct Passage {
   static constexpr uint32_t NOWHERE = std::numeric_limits<uint32_t>::max();
-  static constexpr T UNDRAINED      = std::numeric_limits<T>::max();
+  static constexpr level_t<T> UNDRAINED = std::numeric_limits<level_t<T>>::max();
 
   uint32_t entry = 0;       ///< Cell of the perimeter at which water enters the tile
   uint32_t exit  = NOWHERE; ///< Cell of the perimeter at which it leaves, if this matters
+  uint64_t steps = 0;       ///< Distance to the exit, in cells
 
   //For channels which have already begun when they reach this cell, so that it has to be
   //lowered too
   Channels<T> channels;     ///< Those which end within the tile
   bool crosses    = false;  ///< Whether channels can continue into the next tile
   uint32_t length = 0;      ///< How many cells are lowered by those which do
-  T floor         = 0;      ///< Lowest that these cells can be made
+  level_t<T> floor = 0;     ///< Lowest level which these cells permit
 
   //For a pool of water which is at least as high as this cell
-  T level     = UNDRAINED;  ///< Lowest level possible using channels which end within the tile
+  level_t<T> level = UNDRAINED; ///< Lowest level possible using channels which end within the tile
   Channels<T> outflow;      ///< Ways of draining the pool into the next tile
   bool climbs = false;      ///< Whether the pool can also extend into the next tile
 
   template<class Archive>
   void serialize(Archive &ar){
-    ar(entry, exit, channels, crosses, length, floor, level, outflow, climbs);
+    ar(entry, exit, steps, channels, crosses, length, floor, level, outflow, climbs);
   }
 };
 
-///What digging beyond a tile can do for water which leaves it
+///What digging beyond a tile can do for water which leaves it. Levels are relative to the
+///next cell.
 template<class T>
 struct Beyond {
   uint32_t exit = 0;    ///< Cell of the perimeter at which the water leaves
   T elevation   = 0;    ///< Elevation of the next cell
   Channels<T> channels; ///< Choices for channels which lower the next cell
-  T level       = 0;    ///< Lowest level for a pool which extends into the next cell
+  level_t<T> level = 0; ///< Lowest level for a pool which extends into the next cell
 
   template<class Archive>
   void serialize(Archive &ar){ ar(exit, elevation, channels, level); }
@@ -158,25 +189,26 @@ struct ChannelSolution {
 template<class T>
 struct CarveSummary {
   ///Indicates that there's no channel
-  static constexpr T NONE = std::numeric_limits<T>::max();
+  static constexpr level_t<T> NONE = std::numeric_limits<level_t<T>>::max();
 
   ///How low the cells are between where the tree enters and leaves a tile
   struct Crossing {
     uint32_t entry = 0;
     uint32_t exit  = 0;
-    T channel = 0; ///< Channels below this level cross the tile
-    T pool    = 0; ///< As above, but for channels which might not have begun yet
+    uint64_t steps = 0;     ///< Distance between them, in cells
+    level_t<T> channel = 0; ///< Channels below this level, relative to the entry, cross the tile
+    level_t<T> pool    = 0; ///< As above, but for channels which might not have begun yet
 
     template<class Archive>
-    void serialize(Archive &ar){ ar(entry, exit, channel, pool); }
+    void serialize(Archive &ar){ ar(entry, exit, steps, channel, pool); }
   };
 
   TileSize size;
   //One element for each cell of the tile's perimeter; see TileSize
   std::vector<uint8_t> drains; ///< See tiled::drain
   std::vector<T> elevations;   ///< After carving
-  std::vector<T> channels;     ///< Level of the lowest channel which leaves here, or NONE
-  std::vector<T> pools;        ///< As above, but for channels which haven't begun yet
+  std::vector<level_t<T>> channels; ///< Level, relative to the cell, of the lowest channel which leaves here, or NONE
+  std::vector<level_t<T>> pools;    ///< As above, but for channels which haven't begun yet
   std::vector<Crossing> crossings;
 
   template<class Archive>
@@ -187,8 +219,8 @@ struct CarveSummary {
 ///the tile's perimeter and are as in CarveSummary.
 template<class T>
 struct CarveSolution {
-  std::vector<T> channels;
-  std::vector<T> pools;
+  std::vector<level_t<T>> channels;
+  std::vector<level_t<T>> pools;
 
   template<class Archive>
   void serialize(Archive &ar){ ar(channels, pools); }
@@ -196,9 +228,63 @@ struct CarveSolution {
 
 namespace detail {
 
+///Converts between elevations and the levels of channels
+template<class T>
+class Gradient {
+ public:
+  explicit Gradient(const double gradient){
+    if(gradient==0)
+      return;
+    if constexpr(std::is_integral_v<T>)
+      throw std::invalid_argument("Channels can only have a gradient if elevations are floating-point!");
+    unit  = std::exp2(std::floor(std::log2(gradient/2)));
+    slope = std::ceil(gradient/unit)*unit;
+    if(!(unit>0))
+      throw std::invalid_argument("The gradient is too small!");
+  }
+
+  ///Level relative to a cell which is `steps` cells before one at which it's `level`
+  level_t<T> before(const level_t<T> level, const uint64_t steps) const {
+    if constexpr(std::is_integral_v<T>)
+      return level;
+    else
+      return level+slope*static_cast<double>(steps);
+  }
+
+  ///The reverse of before()
+  level_t<T> after(const level_t<T> level, const uint64_t steps) const {
+    if constexpr(std::is_integral_v<T>)
+      return level;
+    else
+      return level-slope*static_cast<double>(steps);
+  }
+
+  ///Lowest level which isn't below an elevation
+  level_t<T> level(const T elevation) const {
+    if constexpr(!std::is_integral_v<T>)
+      if(slope>0)
+        return std::ceil(elevation/unit)*unit;
+    return elevation;
+  }
+
+  ///Make sure that channels near this elevation can be represented exactly
+  void check(const T elevation) const {
+    if constexpr(!std::is_integral_v<T>)
+      if(slope>0 && std::abs(static_cast<double>(elevation))>std::ldexp(unit, std::numeric_limits<T>::digits))
+        throw std::invalid_argument(
+          "The type of the elevations isn't precise enough for a gradient of "+std::to_string(slope)
+          +" at an elevation of "+std::to_string(elevation)+". Use a larger gradient or a more precise type."
+        );
+  }
+
+ private:
+  double slope = 0;
+  double unit  = 0; //All levels are multiples of this, unless there's no slope
+};
+
 ///Add a choice which is at least as long as the others
 template<class T>
-void AddChannel(Channels<T> &channels, const uint32_t length, const T level){
+void AddChannel(Channels<T> &channels, const uint32_t length, const level_t<T> level){
   if(!channels.empty()){
     if(level>=channels.back().level)
       return;
@@ -208,10 +294,10 @@ void AddChannel(Channels<T> &channels, const uint32_t length, const T level){
   channels.push_back({length, level});
 }
 
-///Extend channels by `length` cells which can't be lowered any further than `floor`
+///Extend channels by `length` cells which don't permit levels below `floor`
 template<class T>
 void AddExtended(
-  Channels<T> &to, const Channels<T> &channels, const uint32_t length, const T floor, const uint32_t limit
+  Channels<T> &to, const Channels<T> &channels, const uint32_t length, const level_t<T> floor, const uint32_t limit
 ){
   for(const auto &c: channels){
     if(c.length>limit-length)
@@ -222,9 +308,9 @@ void AddExtended(
 
 ///Lowest level possible if a channel's two ends are chosen separately
 template<class T>
-T BestLevel(const Channels<T> &a, const Channels<T> &b, const uint32_t limit){
-  T ret  = Passage<T>::UNDRAINED;
-  auto j = b.size();
+level_t<T> BestLevel(const Channels<T> &a, const Channels<T> &b, const uint32_t limit){
+  auto ret = Passage<T>::UNDRAINED;
+  auto j   = b.size();
   for(const auto &c: a){
     while(j>0 && b[j-1].length>limit-c.length)
       j--;
@@ -235,22 +321,26 @@ T BestLevel(const Channels<T> &a, const Channels<T> &b, const uint32_t limit){
   return ret;
 }
 
-///All of the ways of draining water which leaves a cell for another tile
+///All of the ways of draining water which leaves a tile, given where it was before that.
+///Levels are relative to where the passage begins.
 template<class T>
-Channels<T> ChannelsBeyond(const Beyond<T> &beyond, const T exit_elevation){
+Channels<T> ChannelsBeyond(const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const Gradient<T> &gradient){
   Channels<T> ret;
   if(beyond.elevation<exit_elevation) //No need to dig any farther
-    ret.push_back({0, beyond.elevation});
-  AddExtended(ret, beyond.channels, 0, std::numeric_limits<T>::lowest(), BreachLimits::UNLIMITED);
+    ret.push_back({0, gradient.before(gradient.level(beyond.elevation), p.steps+1)});
+  for(const auto &c: beyond.channels)
+    AddChannel(ret, c.length, gradient.before(c.level, p.steps+1));
   return ret;
 }
 
 ///Lowest level for a pool, considering what can be done beyond the tile
 template<class T>
-T PoolLevel(const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const uint32_t limit){
-  T ret = std::min(p.level, BestLevel(p.outflow, ChannelsBeyond(beyond, exit_elevation), limit));
+level_t<T> PoolLevel(
+  const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const Gradient<T> &gradient, const uint32_t limit
+){
+  auto ret = std::min(p.level, BestLevel(p.outflow, ChannelsBeyond(p, beyond, exit_elevation, gradient), limit));
   if(p.climbs)
-    ret = std::min(ret, beyond.level);
+    ret = std::min(ret, gradient.before(beyond.level, p.steps+1));
   return ret;
 }
 
@@ -258,9 +348,9 @@ T PoolLevel(const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation
 template<class T>
 class ChannelFinder {
  public:
-  ChannelFinder(const Array2D<T> &dem, const Array2D<uint8_t> &drains, const BreachLimits &limits)
-    : dem(dem), drains(drains), limits(limits), offsets(NeighbourOffsets(dem)),
-      size{dem.width(), dem.height()}, unit(limits.length==BreachLimits::UNLIMITED ? 0 : 1) {}
+  ChannelFinder(const Array2D<T> &dem, const Array2D<uint8_t> &drains, const BreachOptions &options)
+    : dem(dem), drains(drains), options(options), gradient(options.gradient), offsets(NeighbourOffsets(dem)),
+      size{dem.width(), dem.height()}, unit(options.length==BreachOptions::UNLIMITED ? 0 : 1) {}
 
   ///The next cell in the same tile, if there is one
   uint32_t next(const uint32_t c) const { return c+offsets[drains(c) & drain::DIRECTION]; }
@@ -272,16 +362,17 @@ class ChannelFinder {
 
   ///Find channels which begin by lowering `c`. This sets the parts of `p` which are for
   ///channels. If channels as low as `enough` are found, there's no need for lower ones.
-  void findChannels(uint32_t c, Passage<T> &p, const T enough) const {
+  ///Levels are relative to a cell which is `steps` cells earlier.
+  void findChannels(uint32_t c, uint64_t steps, Passage<T> &p, const level_t<T> enough) const {
     uint32_t length = 0;
-    T floor         = std::numeric_limits<T>::lowest();
+    auto floor      = std::numeric_limits<level_t<T>>::lowest();
     while(true){
       if(!p.channels.empty() && p.channels.back().level<=enough)
         return;
-      if(limits.length-length<unit)
+      if(options.length-length<unit)
         return;
       length += unit;
-      floor   = std::max(floor, LowestAllowed(dem(c), limits.depth));
+      floor   = std::max(floor, floorAt(dem(c), steps));
       if(!p.channels.empty() && floor>=p.channels.back().level)
         return; //Digging any farther can't help
       if(drainsToOcean(c)){
@@ -290,6 +381,7 @@ class ChannelFinder {
       }
       if(drains(c) & drain::EXITS){
         p.exit    = perimeterIndex(c);
+        p.steps   = steps;
         p.crosses = true;
         p.length  = length;
         p.floor   = floor;
@@ -298,30 +390,34 @@ class ChannelFinder {
       //If the next cell isn't lower, then this isn't a place where channels can end
       const bool rises = drains(c) & drain::RISES;
       c = next(c);
+      steps++;
       if(!rises)
-        AddChannel(p.channels, length, std::max(floor, dem(c)));
+        AddChannel(p.channels, length, std::max(floor, levelAt(dem(c), steps)));
     }
   }
 
   ///Find ways of draining a pool which contains `c`. This sets the parts of `p` which are
-  ///for pools.
+  ///for pools. Levels are relative to `c`.
   void findOutflow(uint32_t c, Passage<T> &p){
     //The pool rises along the tree until reaching the top, where water would spill over
     climb.clear();
     while(true){
-      climb.push_back(dem(c));
+      climb.push_back(levelAt(dem(c), climb.size()));
       if(!(drains(c) & drain::RISES) || (drains(c) & drain::EXITS))
         break;
       c = next(c);
     }
+    const uint64_t steps = climb.size()-1;
     p.climbs = drains(c) & drain::RISES;
+    if(!p.climbs)
+      p.level = climb.back(); //There's no need for a channel
 
     //Channels which end just after the top. They can begin anywhere before it.
-    const T floor = LowestAllowed(climb.back(), limits.depth);
+    const auto floor = floorAt(dem(c), steps);
     begins.clear();
     begins.push_back({0, climb.back()});
     uint32_t length = 0;
-    for(size_t i=climb.size()-1;i>0 && begins.back().level>floor && limits.length-length>=unit;i--){
+    for(size_t i=steps;i>0 && begins.back().level>floor && options.length-length>=unit;i--){
       length += unit;
       AddChannel(begins, length, std::max(climb[i-1], floor));
     }
@@ -330,16 +426,18 @@ class ChannelFinder {
       p.level = begins.back().level;
     } else if(drains(c) & drain::EXITS){
       p.exit    = perimeterIndex(c);
+      p.steps   = steps;
       p.outflow = begins;
     } else {
       c = next(c);
-      after.channels.assign(1, {0, dem(c)});
+      after.channels.assign(1, {0, levelAt(dem(c), steps+1)});
       after.crosses = false;
-      findChannels(c, after, std::max(climb.front(), floor));
-      p.level = BestLevel(begins, after.channels, limits.length);
+      findChannels(c, steps+1, after, std::max(climb.front(), floor));
+      p.level = std::min(p.level, BestLevel(begins, after.channels, options.length));
       if(after.crosses){
-        p.exit = after.exit;
-        AddExtended(p.outflow, begins, after.length, after.floor, limits.length);
+        p.exit  = after.exit;
+        p.steps = after.steps;
+        AddExtended(p.outflow, begins, after.length, after.floor, options.length);
       }
     }
   }
@@ -347,13 +445,24 @@ class ChannelFinder {
  private:
   const Array2D<T> &dem;
   const Array2D<uint8_t> &drains;
-  const BreachLimits limits;
+  const BreachOptions options;
+  const Gradient<T> gradient;
   const std::array<int64_t, 9> offsets;
   const TileSize size;
   const uint32_t unit; //What each cell adds to the length of a channel
 
+  ///Level at which water stands at an elevation, relative to a cell `steps` cells earlier
+  level_t<T> levelAt(const T elevation, const uint64_t steps) const {
+    return gradient.before(gradient.level(elevation), steps);
+  }
+
+  ///Lowest level which doesn't require lowering a cell too much, relative as above
+  level_t<T> floorAt(const T elevation, const uint64_t steps) const {
+    return levelAt(LowestAllowed(elevation, options.depth), steps);
+  }
+
   //These are only here to avoid allocating memory for each pit
-  std::vector<T> climb;
+  std::vector<level_t<T>> climb;
   Channels<T> begins;
   Passage<T> after;
 };
@@ -376,20 +485,20 @@ uint32_t Relieve(const Array2D<T> &dem, Array2D<uint8_t> &drains, const std::arr
   @brief Lower the cells of a channel within a tile
 
   @param[in] c      Where to start
-  @param[in] level  Elevation to lower cells to
+  @param[in] level  Elevation to lower cells to, relative to `c`
   @param[in] begun  If not, water may have to rise to `level` before the channel begins
-  @param[in] leave  `leave(c, begun)` is called if the channel leaves the tile
+  @param[in] leave  `leave(c, level, begun)` is called if the channel leaves the tile
 */
 template<class T, class F>
 void Carve(
   Array2D<T> &dem, const Array2D<uint8_t> &drains, const std::array<int64_t, 9> &offsets,
-  uint32_t c, const T level, bool begun, const F leave
+  uint32_t c, level_t<T> level, bool begun, const Gradient<T> &gradient, const F leave
 ){
   while(true){
     //Cells may have been lowered by other channels. If one of those is at least as low
     //as this one, then it takes care of whatever is downstream.
     if(dem(c)>level){
-      dem(c) = level;
+      dem(c) = static_cast<T>(level);
       begun  = true;
     } else if(begun || !(drains(c) & drain::RISES)){
       return;
@@ -398,10 +507,11 @@ void Carve(
     if(n==drain::OCEAN)
       return;
     if(drains(c) & drain::EXITS){
-      leave(c, begun);
+      leave(c, level, begun);
       return;
     }
-    c += offsets[n];
+    c    += offsets[n];
+    level = gradient.after(level, 1);
   }
 }
 
@@ -435,15 +545,16 @@ void ForExits(const TileLayout &layout, const size_t tile, const TileSize &size,
   @param[in]     dem       A tile's elevations
   @param[in,out] drains    Directions from FinishTree()
   @param[in]     solution  This tile's solution from SolveTree()
-  @param[in]     limits    Limits on the channels
+  @param[in]     options   What the channels must be like
 
   @return A summary of the tile for use by SolveChannels()
 */
 template<class T>
 ChannelSummary<T> SummarizeChannels(
-  const Array2D<T> &dem, Array2D<uint8_t> &drains, const TreeSolution<T> &solution, const BreachLimits &limits
+  const Array2D<T> &dem, Array2D<uint8_t> &drains, const TreeSolution<T> &solution, const BreachOptions &options
 ){
-  limits.validate();
+  options.validate();
+  const detail::Gradient<T> gradient(options.gradient);
   const auto offsets = detail::NeighbourOffsets(dem);
 
   ChannelSummary<T> ret;
@@ -451,6 +562,8 @@ ChannelSummary<T> SummarizeChannels(
 
   for(uint32_t c=0;c<static_cast<uint32_t>(dem.size());c++){
     const uint8_t d = drains(c);
+    if(d!=0)
+      gradient.check(dem(c));
     if(!(d & drain::RISES) || (d & drain::EXITS))
       continue;
     const uint32_t next = c+offsets[d & drain::DIRECTION];
@@ -458,7 +571,7 @@ ChannelSummary<T> SummarizeChannels(
       detail::Relieve(dem, drains, offsets, next);
   }
 
-  detail::ChannelFinder<T> finder(dem, drains, limits);
+  detail::ChannelFinder<T> finder(dem, drains, options);
 
   ret.size.forPerimeter([&](const int x, const int y){
     const auto i     = ret.size.index(x,y);
@@ -479,7 +592,7 @@ ChannelSummary<T> SummarizeChannels(
 
     Passage<T> p;
     p.entry = i;
-    finder.findChannels(c, p, std::numeric_limits<T>::lowest());
+    finder.findChannels(c, 0, p, std::numeric_limits<level_t<T>>::lowest());
     if(entry==TreeSolution<T>::UPWARD)
       finder.findOutflow(c, p);
     ret.passages.push_back(std::move(p));
@@ -493,15 +606,16 @@ ChannelSummary<T> SummarizeChannels(
 
   @param[in] tiles       Summary of each tile, arranged as for SolveTree()
   @param[in] grid_width  Number of tiles in each row
-  @param[in] limits      Limits on the channels
+  @param[in] options      Limits on the channels
 
   @return For each tile, the solution for use by SummarizeCarving()
 */
 template<class T>
 std::vector<ChannelSolution<T>> SolveChannels(
-  const std::vector<ChannelSummary<T>> &tiles, const int grid_width, const BreachLimits &limits
+  const std::vector<ChannelSummary<T>> &tiles, const int grid_width, const BreachOptions &options
 ){
   constexpr uint32_t NOWHERE = Passage<T>::NOWHERE;
+  const detail::Gradient<T> gradient(options.gradient);
 
   std::vector<TileSize> sizes;
   for(const auto &tile: tiles)
@@ -596,8 +710,8 @@ std::vector<ChannelSolution<T>> SolveChannels(
       const auto &beyond     = results[to.tile][passage_at[to.tile][to.index]];
       const auto exit_height = tile.elevations[p.exit];
       if(p.crosses)
-        detail::AddExtended(result.channels, detail::ChannelsBeyond(beyond, exit_height), p.length, p.floor, limits.length);
-      result.level = detail::PoolLevel(p, beyond, exit_height, limits.length);
+        detail::AddExtended(result.channels, detail::ChannelsBeyond(p, beyond, exit_height, gradient), p.length, p.floor, options.length);
+      result.level = detail::PoolLevel(p, beyond, exit_height, gradient, options.length);
     }
     for(const auto &w: waiting[c.tile][c.index])
       ready.push_back(w);
@@ -622,18 +736,19 @@ std::vector<ChannelSolution<T>> SolveChannels(
   @param[in,out] dem       The tile's elevations
   @param[in,out] drains    Directions from SummarizeChannels()
   @param[in]     solution  This tile's solution from SolveChannels()
-  @param[in]     limits    Limits on the channels
+  @param[in]     options   What the channels must be like
 
   @return A summary of the tile for use by SolveCarving()
 */
 template<class T>
 CarveSummary<T> SummarizeCarving(
-  Array2D<T> &dem, Array2D<uint8_t> &drains, const ChannelSolution<T> &solution, const BreachLimits &limits
+  Array2D<T> &dem, Array2D<uint8_t> &drains, const ChannelSolution<T> &solution, const BreachOptions &options
 ){
   using detail::PoolLevel;
   constexpr uint32_t NOWHERE = Passage<T>::NOWHERE;
-  constexpr T NONE           = CarveSummary<T>::NONE;
+  constexpr auto NONE        = CarveSummary<T>::NONE;
   const auto offsets         = detail::NeighbourOffsets(dem);
+  const detail::Gradient<T> gradient(options.gradient);
 
   CarveSummary<T> ret;
   ret.size = {dem.width(), dem.height()};
@@ -652,10 +767,10 @@ CarveSummary<T> SummarizeCarving(
   for(uint32_t b=0;b<solution.beyond.size();b++)
     beyond_at.at(solution.beyond[b].exit) = b;
 
-  detail::ChannelFinder<T> finder(dem, drains, limits);
+  detail::ChannelFinder<T> finder(dem, drains, options);
 
   //Channels have to be chosen before any are carved, since this changes the elevations
-  std::vector<std::pair<uint32_t, T>> channels; //Pits and the levels of their channels
+  std::vector<std::pair<uint32_t, level_t<T>>> channels; //Pits and the levels of their channels
   Passage<T> p;
   for(uint32_t c=0;c<static_cast<uint32_t>(dem.size());c++){
     const uint8_t d = drains(c);
@@ -671,15 +786,15 @@ CarveSummary<T> SummarizeCarving(
     p.level = Passage<T>::UNDRAINED;
     p.outflow.clear();
     finder.findOutflow(c, p);
-    const T level = p.exit==NOWHERE
+    const auto level = p.exit==NOWHERE
       ? p.level
-      : PoolLevel(p, solution.beyond[beyond_at[p.exit]], dem(perimeter_cells[p.exit]), limits.length);
-    if(limits.partial || level==dem(c))
+      : PoolLevel(p, solution.beyond[beyond_at[p.exit]], dem(perimeter_cells[p.exit]), gradient, options.length);
+    if(options.partial || level==gradient.level(dem(c)))
       channels.emplace_back(c, level);
   }
 
-  for(const auto &[pit, level]: channels)
-    detail::Carve(dem, drains, offsets, pit, level, false, [&, level=level](const uint32_t c, const bool begun){
+  for(const auto &[pit, pit_level]: channels)
+    detail::Carve(dem, drains, offsets, pit, pit_level, false, gradient, [&](const uint32_t c, const level_t<T> level, const bool begun){
       auto &leaving = (begun ? ret.channels : ret.pools)[finder.perimeterIndex(c)];
       leaving       = std::min(leaving, level);
     });
@@ -693,11 +808,12 @@ CarveSummary<T> SummarizeCarving(
     uint32_t length  = 0;     //Cells which any channel which gets this far must've lowered
     uint32_t c       = perimeter_cells.at(i);
     while(true){
-      crossing.channel = std::min(crossing.channel, dem(c));
+      const auto level = gradient.before(gradient.level(dem(c)), crossing.steps);
+      crossing.channel = std::min(crossing.channel, level);
       pooling          = pooling && (drains(c) & drain::RISES);
       if(!pooling){
-        crossing.pool = std::min(crossing.pool, dem(c));
-        if(length++==limits.length)
+        crossing.pool = std::min(crossing.pool, level);
+        if(length++==options.length)
           break;
       }
       if(finder.drainsToOcean(c))
@@ -708,6 +824,7 @@ CarveSummary<T> SummarizeCarving(
         break;
       }
       c = finder.next(c);
+      crossing.steps++;
     }
   }
 
@@ -724,14 +841,18 @@ CarveSummary<T> SummarizeCarving(
 
   @param[in] tiles       Summary of each tile, arranged as for SolveTree()
   @param[in] grid_width  Number of tiles in each row
+  @param[in] options     What the channels must be like
 
   @return For each tile, the solution for use by FinishCarving()
 */
 template<class T>
-std::vector<CarveSolution<T>> SolveCarving(const std::vector<CarveSummary<T>> &tiles, const int grid_width){
+std::vector<CarveSolution<T>> SolveCarving(
+  const std::vector<CarveSummary<T>> &tiles, const int grid_width, const BreachOptions &options
+){
   using Crossing             = typename CarveSummary<T>::Crossing;
-  constexpr T NONE           = CarveSummary<T>::NONE;
+  constexpr auto NONE        = CarveSummary<T>::NONE;
   constexpr uint32_t NOWHERE = std::numeric_limits<uint32_t>::max();
+  const detail::Gradient<T> gradient(options.gradient);
 
   std::vector<TileSize> sizes;
   for(const auto &tile: tiles)
@@ -740,7 +861,7 @@ std::vector<CarveSolution<T>> SolveCarving(const std::vector<CarveSummary<T>> &t
 
   //A channel which is about to enter a tile
   struct Entering {
-    T level;
+    level_t<T> level; //Relative to the cell it enters
     uint32_t tile;
     uint32_t index;
     bool begun;
@@ -764,14 +885,15 @@ std::vector<CarveSolution<T>> SolveCarving(const std::vector<CarveSummary<T>> &t
       const auto oi   = sizes[ti].index(to.x, to.y);
       receivers[t][i] = {ti, oi};
       if(tile.channels[i]!=NONE)
-        open.push({tile.channels[i], ti, oi, true});
+        open.push({gradient.after(tile.channels[i], 1), ti, oi, true});
       if(tile.pools[i]!=NONE)
-        open.push({tile.pools[i], ti, oi, false});
+        open.push({gradient.after(tile.pools[i], 1), ti, oi, false});
     });
   }
 
-  //Lower channels go at least as far as higher ones, so only the lowest matters. Since
-  //we consider the lowest first, this is the first one to arrive.
+  //Lower channels go at least as far as higher ones, so only the lowest matters. We
+  //consider the lowest first since this is usually the first one to arrive. If it isn't,
+  //which can only happen if channels slope, it replaces the other when it does.
   while(!open.empty()){
     const auto c = open.top();
     open.pop();
@@ -787,7 +909,8 @@ std::vector<CarveSolution<T>> SolveCarving(const std::vector<CarveSummary<T>> &t
     if(c.level>=(c.begun ? crossing.channel : crossing.pool))
       continue;
     const auto [tile, index] = receivers[c.tile][crossing.exit];
-    open.push({c.level, tile, index, c.begun || tiles[c.tile].elevations[crossing.exit]>c.level});
+    const auto level = gradient.after(c.level, crossing.steps); //Relative to the exit
+    open.push({gradient.after(level, 1), tile, index, c.begun || tiles[c.tile].elevations[crossing.exit]>level});
   }
 
   return ret;
@@ -799,17 +922,21 @@ std::vector<CarveSolution<T>> SolveCarving(const std::vector<CarveSummary<T>> &t
   @param[in,out] dem       The tile's elevations from SummarizeCarving()
   @param[in]     drains    Directions from SummarizeCarving()
   @param[in]     solution  This tile's solution from SolveCarving()
+  @param[in]     options   What the channels must be like
 */
 template<class T>
-void FinishCarving(Array2D<T> &dem, const Array2D<uint8_t> &drains, const CarveSolution<T> &solution){
+void FinishCarving(
+  Array2D<T> &dem, const Array2D<uint8_t> &drains, const CarveSolution<T> &solution, const BreachOptions &options
+){
+  const detail::Gradient<T> gradient(options.gradient);
   const auto offsets = detail::NeighbourOffsets(dem);
   const TileSize size{dem.width(), dem.height()};
   size.forPerimeter([&](const int x, const int y){
     const auto i = size.index(x,y);
     for(const bool begun: {true, false}){
-      const T level = (begun ? solution.channels : solution.pools).at(i);
+      const auto level = (begun ? solution.channels : solution.pools).at(i);
       if(level!=CarveSummary<T>::NONE)
-        detail::Carve(dem, drains, offsets, dem.xyToI(x,y), level, begun, [](uint32_t, bool){});
+        detail::Carve(dem, drains, offsets, dem.xyToI(x,y), level, begun, gradient, [](uint32_t, level_t<T>, bool){});
     }
   });
 }
@@ -821,17 +948,17 @@ void FinishCarving(Array2D<T> &dem, const Array2D<uint8_t> &drains, const CarveS
   shallower. To eliminate them, use FillDepressions() on the result.
 
   @param[in,out] dem     Elevations
-  @param[in]     limits  Limits on the channels
+  @param[in]     options  What the channels must be like
 */
 template<Topology topo, class T>
-void BreachDepressionsWithLimits(Array2D<T> &dem, const BreachLimits &limits){
+void BreachDepressionsWithLimits(Array2D<T> &dem, const BreachOptions &options){
   if(dem.empty())
     return;
   Array2D<uint8_t> drains;
   const auto tree     = SolveTree<topo>(std::vector{SummarizeTree<topo>(dem, drains)}, 1).front();
   FinishTree<topo>(dem, drains, tree);
-  const auto channels = SolveChannels(std::vector{SummarizeChannels(dem, drains, tree, limits)}, 1, limits).front();
-  SummarizeCarving(dem, drains, channels, limits);
+  const auto channels = SolveChannels(std::vector{SummarizeChannels(dem, drains, tree, options)}, 1, options).front();
+  SummarizeCarving(dem, drains, channels, options);
 }
 
 }

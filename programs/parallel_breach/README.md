@@ -15,10 +15,15 @@ The options, other than those below, are the same as for the other tiled program
 * `--max-length L`: Don't lower more than `L` cells for each depression.
 * `--all-or-nothing`: If the limits prevent a depression from being drained completely,
   leave it alone. Otherwise, it's drained to the lowest level that the limits permit.
+* `--gradient G`: Make channels fall by at least `G` with each cell. This counts towards the
+  limit on depth. `G` is rounded up slightly (by less than half) so that arithmetic is
+  exact. Elevations must be floating-point, and precise enough: 32-bit elevations of up to
+  8192 permit a gradient of 0.001, but higher ones don't.
 * `--fill`: Fill what remains of depressions afterwards.
 
-Without `--fill`, depressions which couldn't be drained remain. Channels are flat, so flow
-directions along them need flat resolution.
+Without `--fill`, depressions which couldn't be drained remain. Without `--gradient`,
+channels are flat. The gradient only applies to channels: areas which are flat to begin with,
+or which are flat because they were filled, stay that way.
 
 Algorithm
 ---------

@@ -78,7 +78,7 @@ Python:
 Tiled programs:
 
 * Add `parallel_breach`, which breaches depressions using channels of limited length and
-  depth. See `richdem/tiled/breach_depressions.hpp`.
+  depth. Channels can be made to slope so that they don't need flat resolution. See `richdem/tiled/breach_depressions.hpp`.
 * `parallel_priority_flood` drains water into NoData cells in the interior of a DEM.
   Previously, it filled them and the surrounding area.
 * `parallel_priority_flood` accepts tiles of any size.

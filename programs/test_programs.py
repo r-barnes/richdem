@@ -337,6 +337,29 @@ def test_breach(tmp_path, retention, tile, dtype, nodata):
     np.testing.assert_array_equal(filled, fill(whole, nodata)[0])
 
 
+@pytest.mark.parametrize("retention", ("@evict", "disk"))
+def test_breach_gradient(tmp_path, retention):
+    nodata = -9999
+    dem = terrain((93, 121), "float32", nodata)
+    options = ("--gradient", 0.01, "--max-depth", 30)
+    whole = breach(tmp_path, dem, nodata, *options)
+    tiled = breach(tmp_path, dem, nodata, *options, "-w", 40, "-h", 30, processes=3, retention=retention)
+    np.testing.assert_array_equal(tiled, whole)
+    flat = breach(tmp_path, dem, nodata, "--max-depth", 30)
+    assert (whole != flat).any()
+
+    # Water can always move downwards from cells which were lowered
+    for y, x in np.argwhere(whole < dem):
+        assert any(
+            not inside or dem[ny, nx] == nodata or whole[ny, nx] < whole[y, x]
+            for _, ny, nx, inside in neighbours(dem.shape, y, x)
+        )
+
+    write(tmp_path / "dem.tif", dem.astype("int16"), nodata)
+    args = ("one", "@evict", tmp_path / "dem.tif", tmp_path / "%n.tif", *options)
+    assert "floating-point" in mpirun(2, BREACH, *args, fails=True)
+
+
 def test_breach_options(tmp_path):
     nodata = -9999
     dem = terrain((60, 80), "float32", nodata)

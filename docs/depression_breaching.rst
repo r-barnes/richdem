@@ -109,5 +109,8 @@ Large DEMs
 are too large for memory. It divides the DEM into tiles and processes each of them a fixed
 number of times. In C++, see `richdem/tiled/breach_depressions.hpp`.
 
+Its channels can be made to slope using `--gradient`, so that water flows along them without
+resolving flats.
+
 Its channels can differ from those of the functions above since it follows the steepest
 path out of a depression when several are equally low, and it doesn't raise pits.

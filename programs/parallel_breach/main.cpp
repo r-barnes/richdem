@@ -15,7 +15,7 @@ using namespace richdem;
 namespace {
 
 //The same for each process, since each has the same arguments
-tiled::BreachLimits limits;
+tiled::BreachOptions options;
 bool fill = false;
 
 }
@@ -59,11 +59,11 @@ struct BreachDepressionsInTile {
     Summary ret;
     if(round==0){
       tiled::FinishTree<Topology::D8>(dem, drains, solution.tree);
-      ret.channels = tiled::SummarizeChannels(dem, drains, solution.tree, limits);
+      ret.channels = tiled::SummarizeChannels(dem, drains, solution.tree, options);
     } else if(round==1){
-      ret.carving = tiled::SummarizeCarving(dem, drains, solution.channels, limits);
+      ret.carving = tiled::SummarizeCarving(dem, drains, solution.channels, options);
     } else {
-      tiled::FinishCarving(dem, drains, solution.carving);
+      tiled::FinishCarving(dem, drains, solution.carving, options);
       drains      = Array2D<uint8_t>();
       ret.filling = tiled::SummarizeFill<Topology::D8>(dem, watersheds);
     }
@@ -84,9 +84,9 @@ struct BreachDepressionsInTile {
     if(round==0)
       solve_with(&Summary::tree, &Solution::tree, [&](const auto &s){ return tiled::SolveTree<Topology::D8>(s, grid_width); });
     else if(round==1)
-      solve_with(&Summary::channels, &Solution::channels, [&](const auto &s){ return tiled::SolveChannels(s, grid_width, limits); });
+      solve_with(&Summary::channels, &Solution::channels, [&](const auto &s){ return tiled::SolveChannels(s, grid_width, options); });
     else if(round==2)
-      solve_with(&Summary::carving, &Solution::carving, [&](const auto &s){ return tiled::SolveCarving(s, grid_width); });
+      solve_with(&Summary::carving, &Solution::carving, [&](const auto &s){ return tiled::SolveCarving(s, grid_width, options); });
     else
       solve_with(&Summary::filling, &Solution::levels, [&](const auto &s){ return tiled::SolveFill<Topology::D8>(s, grid_width); });
     return ret;
@@ -96,7 +96,7 @@ struct BreachDepressionsInTile {
     if(fill)
       tiled::FinishFill(dem, watersheds, solution.levels);
     else
-      tiled::FinishCarving(dem, drains, solution.carving);
+      tiled::FinishCarving(dem, drains, solution.carving, options);
     return std::move(dem);
   }
 
@@ -109,30 +109,33 @@ struct BreachDepressionsInTile {
 };
 
 ///Read a non-negative number, all of which must be valid
-double ParseLimit(const std::string &value){
+double ParseNumber(const std::string &value){
   size_t used = 0;
   double ret  = -1;
   try {
     ret = std::stod(value, &used);
   } catch (const std::logic_error &){}
   if(used!=value.size() || !(ret>=0))
-    throw tiled_program::UsageError("Limits must be non-negative numbers, not '"+value+"'.");
+    throw tiled_program::UsageError("Expected a non-negative number, not '"+value+"'.");
   return ret;
 }
 
 int main(int argc, char **argv){
   const std::vector<tiled_program::Flag> flags = {
     {"--max-depth", "D", "Don't lower any cell by more than this. Default: no limit.", [](const std::string &value){
-      limits.depth = ParseLimit(value);
+      options.depth = ParseNumber(value);
     }},
     {"--max-length", "L", "Don't lower more than this many cells for each depression. Default: no limit.", [](const std::string &value){
-      const double length = ParseLimit(value);
-      if(length>=tiled::BreachLimits::UNLIMITED || length!=static_cast<uint32_t>(length))
+      const double length = ParseNumber(value);
+      if(length>=tiled::BreachOptions::UNLIMITED || length!=static_cast<uint32_t>(length))
         throw tiled_program::UsageError("The length must be a whole number less than 2^32-1, not '"+value+"'.");
-      limits.length = static_cast<uint32_t>(length);
+      options.length = static_cast<uint32_t>(length);
     }},
     {"--all-or-nothing", "", "Leave depressions alone if the limits prevent draining them completely.", [](const std::string &){
-      limits.partial = false;
+      options.partial = false;
+    }},
+    {"--gradient", "G", "How far channels fall with each cell. Requires floating-point elevations. Default: channels are flat.", [](const std::string &value){
+      options.gradient = ParseNumber(value);
     }},
     {"--fill", "", "Fill whatever remains of depressions afterwards.", [](const std::string &){
       fill = true;
