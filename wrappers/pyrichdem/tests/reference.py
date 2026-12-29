@@ -61,7 +61,7 @@ def accumulate(proportions, weights):
                     if valid[ny, nx]:
                         system[ny * w + nx, y * w + x] -= proportions[y, x, n]
     flow = np.linalg.solve(system, np.where(valid, weights, 0).ravel()).reshape(h, w)
-    return np.where(valid, flow, np.nan)
+    return np.where(valid, flow, -1)
 
 
 def horn(dem, valid, cell_x, cell_y):

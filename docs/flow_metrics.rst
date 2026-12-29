@@ -99,7 +99,7 @@ This is a convergent, deterministic flow method.
 
     dem = rd.fill_depressions_epsilon(dem, nodata=-9999)
     accum_d8 = rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=-9999))
-    d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum_d8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 ================= ==================================================================
 Language          Command
@@ -129,7 +129,7 @@ This is a convergent, deterministic flow method.
     :context: close-figs
 
     accum_d4 = rd.flow_accumulation(rd.flow_proportions_d4(dem, nodata=-9999))
-    d8_fig = rd.show(accum_d4, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum_d4, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 ================= ==================================================================
 Language          Command
@@ -164,7 +164,7 @@ This is a convergent, stochastic flow method.
     :context: close-figs
 
     accum_rho8 = rd.flow_accumulation(rd.flow_proportions_rho8(dem, nodata=-9999))
-    rd.show(accum_rho8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    rd.show(accum_rho8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
@@ -199,7 +199,7 @@ This is a convergent, stochastic flow method.
     :context: close-figs
 
     accum_rho4 = rd.flow_accumulation(rd.flow_proportions_rho4(dem, nodata=-9999))
-    rd.show(accum_rho4, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    rd.show(accum_rho4, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
@@ -230,7 +230,7 @@ This is a divergent, deterministic flow method.
     :context: close-figs
 
     accum_quinn = rd.flow_accumulation(rd.flow_proportions_quinn(dem, nodata=-9999))
-    rd.show(accum_quinn, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    rd.show(accum_quinn, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
@@ -266,7 +266,7 @@ This is a divergent, deterministic flow method.
     :context: close-figs
 
     accum_freeman = rd.flow_accumulation(rd.flow_proportions_freeman(dem, exponent=1.1, nodata=-9999))
-    rd.show(accum_freeman, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    rd.show(accum_freeman, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
@@ -309,7 +309,7 @@ This is a divergent, deterministic flow method.
     :context: close-figs
 
     accum_holmgren = rd.flow_accumulation(rd.flow_proportions_holmgren(dem, exponent=5, nodata=-9999))
-    rd.show(accum_holmgren, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    rd.show(accum_holmgren, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
@@ -345,7 +345,7 @@ This is a divergent, deterministic flow method.
     :context: close-figs
 
     accum_dinf = rd.flow_accumulation(rd.flow_proportions_dinf(dem, nodata=-9999))
-    rd.show(accum_dinf, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    rd.show(accum_dinf, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
 ================= ==================================================================
 Language          Command
@@ -381,7 +381,7 @@ Side-by-Side Comparisons of Flow Metrics
     #Flatten list
     axs = [item for sublist in axs for item in sublist]
 
-    vmin, vmax = np.nanpercentile(subr(accum_d4), [2, 98])
+    vmin, vmax = np.percentile(subr(accum_d4), [2, 98])
 
     for i, met in enumerate(metrics):
       axs[i].imshow(subr(met[1]), vmin=vmin, vmax=vmax, cmap='jet')

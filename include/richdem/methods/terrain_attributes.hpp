@@ -49,7 +49,8 @@ void ta_spi(
 
   RDLOG_PROGRESS<<"Setting up the SPI matrix..."<<std::flush;
   result.resize(flow_accumulation);
-  result.set_no_data(-1);  //Log(x) can't take this value of real inputs, so we're good
+  static_assert(std::is_floating_point_v<V>, "The result can be negative and has a fractional part");
+  result.set_no_data(std::numeric_limits<V>::quiet_NaN()); //Logarithms can be negative
 
   RDLOG_PROGRESS<<"Calculating SPI...";
   timer.start();
@@ -104,7 +105,8 @@ void ta_cti(
 
   RDLOG_PROGRESS<<"Setting up the CTI matrix..."<<std::flush;
   result.resize(flow_accumulation);
-  result.set_no_data(-1);  //Log(x) can't take this value of real inputs, so we're good
+  static_assert(std::is_floating_point_v<V>, "The result can be negative and has a fractional part");
+  result.set_no_data(std::numeric_limits<V>::quiet_NaN()); //Logarithms can be negative
   RDLOG_PROGRESS<<"succeeded.";
 
   RDLOG_PROGRESS<<"Calculating CTI..."<<std::flush;

@@ -103,6 +103,29 @@ GDALDatasetPtr create_raster(
 ///Flush and close a raster which has been written to. Throws on failure.
 void finish_raster(GDALDatasetPtr ds, const std::string &filename);
 
+///Convert a NoData value to the type of the cells it's compared with. Returns nothing if
+///no cell of that type could hold the value.
+template<class T>
+std::optional<T> to_no_data(const double val){
+  using limits = std::numeric_limits<T>;
+  if constexpr(std::is_floating_point_v<T>){
+    //Some files store the decimal representation of the most extreme float, which may be
+    //ever so slightly out of range
+    if(!std::isfinite(val) || std::abs(val)<=limits::max()){
+      return static_cast<T>(val);
+    } else if(std::abs(val)<=1.000001*limits::max()){
+      return std::copysign(limits::max(), static_cast<T>(val<0 ? -1 : 1));
+    }
+  } else {
+    //The greatest 64-bit integers aren't representable as doubles, so compare with the
+    //next power of two instead
+    if(val>=static_cast<double>(limits::lowest()) && val<std::ldexp(1., limits::digits) && val==std::floor(val)){
+      return static_cast<T>(val);
+    }
+  }
+  return std::nullopt;
+}
+
 ///Read the first band of a raster, converting its cells to type \p T. If a window is
 ///given, only that part is read and the geotransform is that of the part.
 template<class T>
@@ -128,13 +151,8 @@ Raster<T> read_raster(const std::string &filename, const std::optional<RasterWin
   //A NoData value which T can't represent can't appear among the cells
   ret.grid.clear_no_data();
   if(info.no_data){
-    const double nd = *info.no_data;
-    if constexpr(std::is_floating_point_v<T>){
-      ret.grid.set_no_data(static_cast<T>(nd));
-    } else {
-      if(nd>=std::numeric_limits<T>::lowest() && nd<=std::numeric_limits<T>::max() && nd==std::floor(nd)){
-        ret.grid.set_no_data(static_cast<T>(nd));
-      }
+    if(const auto no_data = to_no_data<T>(*info.no_data)){
+      ret.grid.set_no_data(*no_data);
     }
   }
 

@@ -1,9 +1,11 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <iomanip>
 #include <iostream>
+#include <string>
 using namespace richdem;
 
 template <class T>
@@ -23,16 +25,20 @@ int perform_algorithm(std::string outputfile, std::string templatefile, std::str
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Change the projection of a raster. Cells are unaffected.");
 
-  if (argc != 4) {
-    std::cerr << "Alter a given raster's projection." << std::endl;
-    std::cerr << "<New Projection> may be either" << std::endl;
-    std::cerr << "  *A filename, in which case the projection is copied from the file." << std::endl;
-    std::cerr << "  *A projection string, with a colon preceding it." << std::endl;
-    std::cerr << argv[0] << " <Input file> <Output File> <New Projection>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Raster")->required();
+  app.add_option("output", output, "Raster with the new projection")->required();
 
-  return perform_algorithm(std::string(argv[1]), std::string(argv[2]), std::string(argv[3]), analysis);
+  std::string projection;
+  app.add_option("projection", projection, "Raster whose projection is copied or a projection preceded by a colon")
+      ->required();
+
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, output, projection, analysis);
 }

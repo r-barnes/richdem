@@ -49,7 +49,10 @@ RasterFileInfo read_raster_info(const std::string &filename){
   int has_no_data      = 0;
   const double no_data = band->GetNoDataValue(&has_no_data);
   if(has_no_data){
-    info.no_data = no_data;
+    //Cells are rounded to the precision of the file, so NoData must be too. Otherwise,
+    //-9999.9 wouldn't match the cells of a 32-bit file which was read as doubles.
+    const auto rounded = to_no_data<float>(no_data);
+    info.no_data       = (info.dtype==GDT_Float32 && rounded) ? *rounded : no_data;
   }
 
   std::array<double, 6> gt;

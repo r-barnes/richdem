@@ -1,6 +1,7 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -33,15 +34,21 @@ int perform_algorithm(std::string outname, int new_width, int new_height, std::s
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Enlarge a raster by adding NoData cells to its right and bottom");
 
-  if (argc != 5) {
-    std::cerr << argv[0] << " <Input> <Output name> <Width> <Height>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Raster")->required();
+  app.add_option("output", output, "Larger raster")->required();
 
-  int new_width  = std::stoi(argv[3]);
-  int new_height = std::stoi(argv[4]);
+  int width  = 0;
+  int height = 0;
+  app.add_option("width", width, "Width of the output")->required();
+  app.add_option("height", height, "Height of the output")->required();
 
-  return perform_algorithm(argv[1], argv[2], new_width, new_height, analysis);
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, output, width, height, analysis);
 }

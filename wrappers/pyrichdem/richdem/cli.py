@@ -76,6 +76,9 @@ def read_raster(filename: str) -> Raster:
             info = np.iinfo(cells.dtype)
             if not (info.min <= nodata <= info.max and nodata == int(nodata)):
                 nodata = None
+        elif nodata is not None and cells.dtype == np.float32:
+            if np.isfinite(nodata) and abs(nodata) > 1.000001 * float(np.finfo(np.float32).max):
+                nodata = None
         return Raster(cells, nodata, src.crs, src.transform, src.tags())
 
 
@@ -181,7 +184,7 @@ def flow_accumulation() -> None:
 
     dem = read_raster(args.dem)
     out = rd.flow_accumulation(metric(dem.cells, nodata=dem.nodata, **options))
-    write_raster(args.outname, out, np.nan, like=dem)
+    write_raster(args.outname, out, -1, like=dem)
 
 
 def terrain_attribute() -> None:
@@ -287,6 +290,9 @@ def compare() -> None:
     da, db = data(a), data(b)
     if np.any(np.isnan(da) != np.isnan(db)):
         report("Locations of NoData cells differ")
+    # Large integers may be equal once they're converted to float64
+    both = ~np.isnan(da) & ~np.isnan(db)
+    differs = differs or bool(np.any(a.cells[both] != b.cells[both]))
     diff = np.abs(da - db)
     diff = diff[~np.isnan(diff)]
     if diff.size > 0:

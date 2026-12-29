@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <queue>
 #include <vector>
 
@@ -168,6 +169,106 @@ TEST_CASE("NoData"){
   CHECK(arr.num_data_cells()==6);
 }
 
+TEST_CASE("NoData values are only used if the cells can hold them"){
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+
+  CHECK(*to_no_data<uint8_t>(255)==255);
+  CHECK(!to_no_data<uint8_t>(256));
+  CHECK(!to_no_data<uint8_t>(-1));
+  CHECK(!to_no_data<int16_t>(1.5));
+  CHECK(!to_no_data<int32_t>(nan));
+  CHECK(!to_no_data<int32_t>(inf));
+  CHECK(!to_no_data<int32_t>(-inf));
+
+  //As doubles, the greatest 64-bit integers round up to a value which is out of range
+  CHECK(*to_no_data<int64_t>(-std::pow(2., 63))==std::numeric_limits<int64_t>::min());
+  CHECK(!to_no_data<int64_t>(std::pow(2., 63)));
+  CHECK(!to_no_data<uint64_t>(std::pow(2., 64)));
+
+  const auto most = std::numeric_limits<float>::max();
+  CHECK(std::isnan(*to_no_data<float>(nan)));
+  CHECK(*to_no_data<float>(-inf)==-inf);
+  CHECK(*to_no_data<float>(-9999.9)==-9999.9f);
+  CHECK(*to_no_data<float>(most)==most);
+  CHECK(*to_no_data<float>(-3.40282347e+38)==-most); //Slightly out of range
+  CHECK(!to_no_data<float>(1e300));
+  CHECK(*to_no_data<double>(1e300)==1e300);
+}
+
+
+
+TEST_CASE("NoData is recognized when a raster's cells are converted to another type"){
+  const auto name = (fs::temp_directory_path() / "richdem_no_data_types.tif").string();
+  for(const float no_data: {-9999.9f, -std::numeric_limits<float>::max(), std::numeric_limits<float>::quiet_NaN()}){
+    Array2D<float> grid = {{1, no_data}, {3, 4}};
+    grid.set_no_data(no_data);
+    write_raster(name, grid, {}, "");
+    const auto as_double = read_raster<double>(name).grid;
+    CHECK(as_double.is_no_data(1,0));
+    CHECK(as_double.num_data_cells()==3);
+  }
+  fs::remove(name);
+}
+
+
+
+TEST_CASE_TEMPLATE("Counting and replacing NoData", T, float, double, int32_t, uint8_t){
+  const T no_data = std::is_floating_point_v<T> ? std::numeric_limits<T>::quiet_NaN() : T(99);
+  Array2D<T> grid = {{1, no_data}, {no_data, 4}};
+  grid.set_no_data(no_data);
+  CHECK(grid.countval(no_data)==2);
+  CHECK(grid.min()==1);
+  CHECK(grid.max()==4);
+  grid.replace(no_data, 7);
+  CHECK(grid.countval(no_data)==0);
+  CHECK(grid.countval(7)==2);
+}
+
+
+
+TEST_CASE_TEMPLATE("Flow accumulation is the same for every type", T, int32_t, int64_t, float, double){
+  //Each cell flows to the right and the last is NoData
+  std::vector<float> props(9*4, 0.f);
+  for(int i=0;i<3;i++){
+    props[9*i+5] = 1;
+  }
+  props[9*3] = NO_DATA_GEN;
+
+  Array2D<T> accum(4, 1, 1);
+  flow_accumulation_in_place(props.data(), accum);
+  CHECK(accum==[](){ Array2D<T> ret = {{1, 2, 3, ACCUM_NO_DATA}}; ret.set_no_data(ACCUM_NO_DATA); return ret; }());
+
+  //This integer isn't representable as a float
+  if constexpr(!std::is_same_v<T, float>){
+    accum = Array2D<T>(4, 1, 0);
+    accum(0) = (1<<24)+1;
+    flow_accumulation_in_place(props.data(), accum);
+    CHECK(accum(2)==(1<<24)+1);
+  }
+}
+
+
+
+TEST_CASE("Topographic indices can be negative"){
+  //Both logarithms are -1 for the first cell, so this must not be the NoData value
+  Array2D<double> accum = {{1, -1}};
+  accum.set_no_data(-1);
+  const Array2D<double> spi_slope = {{std::exp(-1.)-0.001, 1}};
+  const Array2D<double> cti_slope = {{std::exp( 1.)-0.001, 1}};
+  Array2D<double> result;
+  ta_spi(accum, spi_slope, result, 1);
+  CHECK(result(0)==doctest::Approx(-1));
+  CHECK(!result.is_no_data(0));
+  CHECK(result.is_no_data(1));
+  ta_cti(accum, cti_slope, result, 1);
+  CHECK(result(0)==doctest::Approx(-1));
+  CHECK(!result.is_no_data(0));
+  CHECK(result.is_no_data(1));
+}
+
+
+
 TEST_CASE("Flipping and transposing"){
   Array2D<int> odd  = {{1,2,3},{4,5,6}};
   Array2D<int> even = {{1,2,3,4},{5,6,7,8}};
@@ -274,7 +375,7 @@ TEST_CASE("Checking flow accumulation") {
         );
         for(size_t i=0;i<my_ans.size();i++){
           if(correct_ans.is_no_data(i)){
-            CHECK(std::isnan(my_ans[i]));
+            CHECK(my_ans[i]==ACCUM_NO_DATA);
           } else {
             CHECK(my_ans[i]==correct_ans(i));
           }

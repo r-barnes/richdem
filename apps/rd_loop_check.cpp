@@ -2,8 +2,10 @@
 #include <richdem/common/version.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <iostream>
+#include <string>
 
 #include "views.hpp"
 using namespace richdem;
@@ -24,13 +26,13 @@ int perform_algorithm(Raster<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Determine whether D8 flow directions contain a loop");
 
-  if (argc != 2) {
-    std::cerr << "Determine whether D8 flow directions contain a loop." << std::endl;
-    std::cerr << argv[0] << " <FILE>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  app.add_option("input", input, "D8 flow directions")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  return perform_algorithm(std::string(argv[1]));
+  print_richdem_header(argc, argv);
+
+  return perform_algorithm(input);
 }

@@ -131,6 +131,8 @@ def test_value_of_nodata_is_irrelevant(function, nodata):
         np.testing.assert_array_equal(result[~valid], nodata)
     elif name == "proportions":
         assert np.all(result[~valid][:, 0] == -2)
+    elif name == "accumulation":
+        assert np.all(result[~valid] == -1)
     else:
         assert np.isnan(result[~valid]).all()
 
@@ -209,7 +211,7 @@ def test_symmetry(function):
 def test_all_nodata(function):
     name, func = function
     result = func(np.full((5, 6), -1.0), -1)
-    if name in KEEPS_ELEVATIONS:
+    if name in KEEPS_ELEVATIONS or name == "accumulation":
         assert np.all(result == -1)
     elif name != "proportions":
         assert np.isnan(result).all()

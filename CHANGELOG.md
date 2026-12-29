@@ -26,7 +26,14 @@ Results which differ from those of previous versions:
 * D∞ and terrain attributes no longer lose small differences between large integers.
 * Flow accumulation raises an error if flow goes in a loop, as do epsilon filling and
   flat resolution if elevations are too high to be raised.
-* Terrain attributes use NaN for NoData. Flat cells have an aspect of -1.
+* Terrain attributes use NaN for NoData. Flat cells have an aspect of -1. The stream power and
+  topographic wetness indices also use NaN, since -1 is a possible value of theirs.
+* Files with 32-bit cells and a NoData value which isn't exactly representable, such as
+  -9999.9, had their NoData cells treated as terrain if they were read as doubles.
+* Accumulating flow in integers lost precision for accumulations above 2^24.
+* `rd_no_data.exe` rejects values which the cells can't hold. Previously, it altered them: 300
+  became 44 for 8-bit cells. `rd_hist.exe` and `rd_raster_display.exe` print 8-bit integers,
+  fractions, and NaN properly. `rd_compare.exe` compares different types by value.
 * Rho8 and Rho4 take a seed and don't depend on the number of threads.
 
 C++:
@@ -49,7 +56,14 @@ C++:
 * The command-line apps use the interface, except for `rd_depression_hierarchy.exe` and
   `rd_fill_spill_merge.exe`. They report errors, including non-finite elevations which
   aren't marked as NoData, instead of crashing or claiming success. Curvatures require
-  square cells. Flow accumulation uses NaN for NoData.
+  square cells.
+* Every app has `--help`. Choices and limits are named options: `--method`, `--exponent`, and
+  `--seed` for `rd_flow_accumulation.exe`; `--attrib` and `--zscale` for
+  `rd_terrain_property.exe`; `--zscale` for `rd_surface_area.exe`; `--max-size` for
+  `rd_depressions_flood.exe`; `--max-length` and `--max-depth` for
+  `rd_depressions_breach.exe`; and `--flipH` and `--flipV` for `rd_raster_display.exe`.
+  `rd_depression_hierarchy.exe` hasn't changed.
+* CLI11 is updated to 2.6.2.
 * `rd_loop_check.exe` detects loops. Previously, it reported any path longer than the
   width of the grid.
 * `fa_d8()` and the other `fa_` functions are gone. Use `flow_proportions_d8()` and the like

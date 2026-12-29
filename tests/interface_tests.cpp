@@ -213,7 +213,7 @@ TEST_CASE("Interface: Flow accumulation from D8"){
 TEST_CASE("Interface: Accumulating into the memory which holds the D8 flow directions"){
   std::vector<double> grid = {255, 0};
   flow_accumulation_from_d8(cview(grid, 2), view(grid, 2), 255);
-  CHECK(std::isnan(grid[0]));
+  CHECK(grid[0]==ACCUM_NO_DATA);
   CHECK(grid[1]==1);
 }
 
@@ -422,7 +422,7 @@ TEST_CASE("Interface: D8 flow directions"){
 
   std::vector<double> accum(dem.size());
   flow_accumulation_from_d8(cview(flowdirs, 5), view(accum, 5), FLOWDIR_NO_DATA);
-  CHECK(std::isnan(accum[14]));
+  CHECK(accum[14]==ACCUM_NO_DATA);
 }
 
 

@@ -10,7 +10,8 @@ Every function in this module takes and returns ordinary NumPy arrays.
   cell contains data. The value never affects the results: ``-9999`` and
   ``9999`` work equally well.
 * Functions which return elevations leave NoData cells as they were. Functions
-  which return other quantities mark them with NaN.
+  which return other quantities mark them with NaN, except that flow
+  accumulation uses ``-1``.
 
 RichDEM doesn't read files or track projections. Use a library such as
 `rasterio <https://rasterio.readthedocs.io>`_ for this.
@@ -18,6 +19,7 @@ RichDEM doesn't read files or track projections. Use a library such as
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence, Tuple, Union
 
@@ -101,7 +103,7 @@ def _nodata(nodata: Optional[Number], dtype: np.dtype) -> Optional[Number]:
         return None
     if dtype.kind in "iu":
         info = np.iinfo(dtype)
-        if not np.isfinite(nodata) or nodata != int(nodata) or not info.min <= nodata <= info.max:
+        if not math.isfinite(nodata) or nodata != int(nodata) or not info.min <= nodata <= info.max:
             raise ValueError(f"An array of type {dtype} can't hold a nodata value of {nodata}!")
         return int(nodata)
     nodata = float(nodata)
@@ -112,6 +114,8 @@ def _nodata(nodata: Optional[Number], dtype: np.dtype) -> Optional[Number]:
         if abs(nodata) > 1.000001 * limit:
             raise ValueError(f"An array of type {dtype} can't hold a nodata value of {nodata}!")
         nodata = min(max(nodata, -limit), limit)
+        # Round it as the cells were, so that it matches if they're converted to float64
+        nodata = float(np.float32(nodata))
     return nodata
 
 
@@ -409,7 +413,8 @@ def flow_accumulation(
     Returns:
         A ``float64`` array of the flow passing through each cell, including the
         flow the cell itself generates. Multiply this by the area of a cell to get
-        the upstream area.
+        the upstream area. NoData cells are ``-1``, which is never an accumulation
+        unless there are negative weights.
     """
     return _richdem.flow_accumulation(np.asarray(proportions), _weights(weights))
 
@@ -450,6 +455,7 @@ def d8_from_arcgis(flowdirs: np.ndarray, nodata: Optional[Number] = None) -> np.
         A ``uint8`` array in which NoData cells have the value 255
     """
     flowdirs = _grid(flowdirs, "flow directions")
+    nodata = _nodata(nodata, flowdirs.dtype)
     result = np.full(flowdirs.shape, 255, dtype=np.uint8)
     converted = np.zeros(flowdirs.shape, dtype=bool)
     if nodata is not None:
@@ -607,8 +613,9 @@ def ocean_from_edge(
     Returns:
         A boolean array suitable for :py:func:`depression_hierarchy`
     """
-    dem = _grid(dem, "DEM", dtype=np.float64)
-    return _richdem.ocean_from_edge(dem, float(level), _nodata(nodata, dem.dtype)).astype(bool)
+    dem = _grid(dem, "DEM")
+    nodata = _nodata(nodata, dem.dtype)
+    return _richdem.ocean_from_edge(dem.astype(np.float64), float(level), nodata).astype(bool)
 
 
 def depression_hierarchy(
@@ -625,10 +632,12 @@ def depression_hierarchy(
         nodata: Value of cells which aren't part of the terrain. These are treated
             as ocean.
     """
-    dem = _grid(dem, "DEM", dtype=np.float64)
+    dem = _grid(dem, "DEM")
     ocean = _grid(ocean, "ocean").astype(bool)
     return DepressionHierarchy(
-        *_richdem.depression_hierarchy(dem, ocean, _nodata(nodata, dem.dtype))
+        *_richdem.depression_hierarchy(
+            dem.astype(np.float64), ocean, _nodata(nodata, dem.dtype)
+        )
     )
 
 

@@ -55,6 +55,23 @@ It is important that you choose a value that doesn't correspond to any of your
 actual data values. In 8-bit DEMs this may not be possible since there are only 256
 distinct values available. In this case, convert your data to a larger type first.
 
+Outputs mark *NoData* cells too. The mark depends on the function, but not on the type
+of the input:
+
+============================ ==================================================
+Output                       Value of *NoData* cells
+============================ ==================================================
+Elevations                   Unchanged
+Flow accumulation            -1. Unlike NaN, integers can hold this
+Flow proportions             The first of the cell's nine values is -2
+D8 flow directions           255
+Slope, aspect, and curvature NaN, since other numbers could be genuine results
+============================ ==================================================
+
+It's an error to specify a value which the grid can't hold, such as -9999 for 8-bit
+unsigned integers. The command-line tools ignore such values since files often contain
+them.
+
 NumPy's masked arrays aren't accepted. Use their `filled()` method to convert them.
 
 

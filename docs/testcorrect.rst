@@ -23,14 +23,15 @@ only a single row or column of cells. The results are checked in several ways:
 
 - **Invariance.** Results can't depend on the data type, the memory layout, or the
   value used for *NoData*. Rotating the terrain rotates the results.
+  `test_special_values.py` checks how each function treats NaN, infinity, and *NoData* for
+  every data type.
 
 The **C++ tests** (`tests/`) compare algorithms which should have identical results,
 such as the many ways of filling depressions; compare the output of algorithms to
 that of hand-crafted examples; and cover parts of RichDEM which aren't available from
 Python, such as reading and writing rasters.
 
-The programs for very large datasets (`programs/`) are compiled by the automated
-tests, but aren't run.
+The **command-line apps** have tests in `apps/test_apps.py`.
 
 Tiled Algorithms
 ================

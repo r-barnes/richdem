@@ -1,41 +1,22 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <iomanip>
 #include <iostream>
+#include <string>
+#include <vector>
 using namespace richdem;
 
 template <class T>
-int perform_algorithm(
-    std::string outputfile,
-    std::string geo1,
-    std::string geo2,
-    std::string geo3,
-    std::string geo4,
-    std::string geo5,
-    std::string geo6,
-    std::string analysis,
-    Raster<T> raster) {
+int perform_algorithm(std::string outputfile, std::vector<std::string> values, std::string analysis, Raster<T> raster) {
   auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
-  if (geo1 != "x") {
-    gt[0] = std::stod(geo1);
-  }
-  if (geo2 != "x") {
-    gt[1] = std::stod(geo2);
-  }
-  if (geo3 != "x") {
-    gt[2] = std::stod(geo3);
-  }
-  if (geo4 != "x") {
-    gt[3] = std::stod(geo4);
-  }
-  if (geo5 != "x") {
-    gt[4] = std::stod(geo5);
-  }
-  if (geo6 != "x") {
-    gt[5] = std::stod(geo6);
+  for (size_t i = 0; i < gt.size(); i++) {
+    if (values.at(i) != "x") {
+      gt[i] = std::stod(values[i]);
+    }
   }
 
   raster.meta.geotransform = gt;
@@ -47,15 +28,30 @@ int perform_algorithm(
 
 #include "router.hpp"
 
-int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+int main(int argc, char** argv) try {
+  CLI::App app("Display the geotransform of a raster or, if an output is given, change it");
 
-  if (argc == 2) {
-    const auto info = read_raster_info(argv[1]);
+  std::string input;
+  std::string output;
+  std::vector<std::string> values;
+  app.add_option("input", input, "Raster")->required();
+  const auto output_option = app.add_option("output", output, "Raster with the new geotransform");
+  const auto values_option =
+      app.add_option("values", values, "Six values, in GDAL's order. Use x for those which shouldn't change")
+          ->expected(6);
+  output_option->needs(values_option);
+
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  if (output.empty()) {
+    const auto info = read_raster_info(input);
     std::cout << "Geotransform: ";
     if (info.meta.geotransform) {
-      for (auto v : *info.meta.geotransform)
+      for (auto v : *info.meta.geotransform) {
         std::cout << std::setw(10) << v << " ";
+      }
     } else {
       std::cout << "none";
     }
@@ -66,21 +62,8 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  if (argc != 9) {
-    std::cerr << "Display or set the geotransform of a raster." << std::endl;
-    std::cerr << argv[0] << " <Display geotransform of this file>" << std::endl;
-    std::cerr << argv[0] << " <Input file> <Output File> <Geo1> <Geo2> <Geo3> <Geo4> <Geo5> <Geo6>" << std::endl;
-    return -1;
-  }
-
-  return perform_algorithm(
-      std::string(argv[1]),
-      std::string(argv[2]),
-      std::string(argv[3]),
-      std::string(argv[4]),
-      std::string(argv[5]),
-      std::string(argv[6]),
-      std::string(argv[7]),
-      std::string(argv[8]),
-      analysis);
+  return perform_algorithm(input, output, values, analysis);
+} catch (const std::exception& e) {
+  std::cerr << "Error: " << e.what() << std::endl;
+  return -1;
 }

@@ -219,14 +219,19 @@ class Array2D {
   ///Returns TRUE if the raster has a value which marks cells without data
   bool has_no_data() const { return has_no_data_value; }
 
+  ///Returns TRUE if the values are equal or are both NaN
+  static bool same_value(const T a, const T b){
+    if constexpr(std::is_floating_point_v<T>){
+      return a==b || (std::isnan(a) && std::isnan(b));
+    } else {
+      return a==b;
+    }
+  }
+
   ///Returns TRUE if \p val marks a cell without data. NaN is a valid NoData
   ///value, even though NaN never compares equal to itself.
   inline bool is_no_data_value(const T val) const {
-    if constexpr(std::is_floating_point_v<T>){
-      return has_no_data_value && (val==no_data_value || (std::isnan(no_data_value) && std::isnan(val)));
-    } else {
-      return has_no_data_value && val==no_data_value;
-    }
+    return has_no_data_value && same_value(val, no_data_value);
   }
 
   ///Finds the minimum value of the raster, ignoring NoData cells
@@ -262,7 +267,7 @@ class Array2D {
   */
   void replace(const T oldval, const T newval){
     for(unsigned int i=0;i<size();i++)
-      if(_data[i]==oldval){
+      if(same_value(_data[i],oldval)){
         _data[i] = newval;
       }
   }
@@ -279,7 +284,7 @@ class Array2D {
   i_t countval(const T val) const {
     i_t count=0;
     for(unsigned int i=0;i<size();i++)
-      if(_data[i]==val){
+      if(same_value(_data[i],val)){
         count++;
       }
     return count;

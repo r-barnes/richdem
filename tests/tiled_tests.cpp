@@ -210,7 +210,7 @@ Array2D<double> accumulate_tiles(
 
   const auto entering = tiled::solve_accumulation(summaries, grid_width);
 
-  Array2D<double> ret(flowdirs.width(), flowdirs.height(), std::numeric_limits<double>::quiet_NaN());
+  Array2D<double> ret(flowdirs.width(), flowdirs.height(), ACCUM_NO_DATA);
   for(size_t t=0;t<tiles.size();t++){
     if(missing[t]){
       continue;
@@ -289,7 +289,7 @@ TEST_CASE("Accumulating flow in tiles is the same as in the whole grid"){
 
     int differences = 0;
     for(int i=0;i<width*height;i++)
-      differences += std::isnan(whole(i)) ? !std::isnan(tiled(i)) : whole(i)!=tiled(i);
+      differences += whole(i)!=tiled(i);
     CHECK(differences==0);
   }
 }

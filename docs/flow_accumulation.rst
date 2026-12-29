@@ -27,7 +27,7 @@ D8 metric:
     #Get flow accumulation with no explicit weighting. The default will be 1.
     props = rd.flow_proportions_d8(dem, nodata=-9999)
     accum_d8 = rd.flow_accumulation(props)
-    d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum_d8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 But the amount of flow produced per cell can also be varied. For example, the
 amount of flow generated could be uniform random:
@@ -42,7 +42,7 @@ amount of flow generated could be uniform random:
 
     accum = rd.flow_accumulation(props, weights=weights)
 
-    d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to an area, as if there were a
 localized rain event:
@@ -63,7 +63,7 @@ localized rain event:
 
     accum = rd.flow_accumulation(props, weights=circle)
 
-    d8_fig = rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to part of a region, as though a
 mountain range were affecting weather:
@@ -84,7 +84,7 @@ mountain range were affecting weather:
 
     accum = rd.flow_accumulation(props, weights=weights)
 
-    d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 
 
@@ -104,4 +104,4 @@ Flow proportions can be altered before they're accumulated:
     props[props>0] *= 0.7
     accum = rd.flow_accumulation(props)
 
-    rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))
+    rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))

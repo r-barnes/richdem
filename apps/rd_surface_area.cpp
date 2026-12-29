@@ -2,6 +2,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iomanip>
@@ -42,14 +43,18 @@ int perform_algorithm(const double zscale, std::string analysis, Raster<T> raste
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Calculate the surface area of a DEM, accounting for topography, and its perimeter");
 
-  if (argc != 3) {
-    std::cerr << "Calculate the surface area of a DEM accounting for topography." << std::endl;
-    std::cerr << argv[0] << " <Input> <z-scale>" << std::endl;
-    std::cerr << "\t<z-scale> - All elevations are multiplied by the z-scale prior to calculation." << std::endl;
-    return -1;
-  }
+  std::string input;
+  app.add_option("input", input, "Elevation model")->required();
 
-  return perform_algorithm(argv[1], std::stod(argv[2]), analysis);
+  double z_scale = 1;
+  app.add_option(
+      "-z,--zscale", z_scale, "Scale elevations by this factor. Use it to convert them to horizontal units.");
+
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, z_scale, analysis);
 }

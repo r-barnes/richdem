@@ -2,8 +2,10 @@
 #include <richdem/common/version.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -12,8 +14,8 @@
 using namespace richdem;
 
 struct Limits {
-  uint32_t length;
-  double depth;
+  uint32_t length = std::numeric_limits<uint32_t>::max();
+  double depth    = std::numeric_limits<double>::infinity();
 };
 
 template <class T>
@@ -34,22 +36,26 @@ int perform_algorithm(std::string outputname, std::optional<Limits> limits, std:
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Eliminate depressions by breaching them");
 
-  if (argc != 3 && argc != 5) {
-    std::cerr << "Eliminate depressions by breaching them." << std::endl;
-    std::cerr << argv[0] << " <Input> <Output name> [<Max Path Length> <Max Depth>]" << std::endl;
-    std::cerr << "\tIf limits are given, depressions which would exceed them aren't breached." << std::endl;
-    std::cerr << "\tUse rd_depressions_flood.exe on the output to fill them." << std::endl;
-    std::cerr << "\t<Max Path Length>  - Integer [0, Inf): How many cells long a breach path can be" << std::endl;
-    std::cerr << "\t<Max Depth>        - Float [0, Inf): How deep a breach path can be" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Elevation model")->required();
+  app.add_option("output", output, "Elevation model with fewer depressions")->required();
 
-  std::optional<Limits> limits;
-  if (argc == 5) {
-    limits = Limits{static_cast<uint32_t>(std::stoul(argv[3])), std::stod(argv[4])};
-  }
+  Limits limits;
+  const auto max_length = app.add_option("-l,--max-length", limits.length, "Greatest number of cells in a channel");
+  const auto max_depth =
+      app.add_option("-d,--max-depth", limits.depth, "Greatest amount by which a cell can be lowered")
+          ->check(CLI::NonNegativeNumber);
+  app.footer(
+      "If limits are given, depressions which would exceed them aren't breached.\n"
+      "Use rd_depressions_flood.exe on the output to fill them.");
 
-  return perform_algorithm(argv[1], argv[2], limits, analysis);
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  const bool limited = *max_length || *max_depth;
+  return perform_algorithm(input, output, limited ? std::make_optional(limits) : std::nullopt, analysis);
 }

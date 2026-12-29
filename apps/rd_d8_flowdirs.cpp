@@ -2,6 +2,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -29,12 +30,15 @@ int perform_algorithm(std::string output_prefix, std::string analysis, Raster<T>
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Fill depressions and then determine D8 flow directions, including those of flats");
 
-  if (argc != 3) {
-    std::cerr << argv[0] << " <INPUT> <OUTPUT_PREFIX>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Elevation model")->required();
+  app.add_option("output", output, "Prefix of the output file, to which -flowdirs.tif is added")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  return perform_algorithm(argv[1], argv[2], analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, output, analysis);
 }

@@ -26,8 +26,6 @@ namespace richdem {
 
 namespace {
 
-constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
-
 ///Many of the algorithms require that NoData be less than every elevation. To
 ///ensure this, and to limit the number of types for which the algorithms must
 ///be compiled, the algorithms operate on one of these types. Each has room for
@@ -142,17 +140,6 @@ void fill_weights(const GridView<double> &accum, const GridView<const double> &w
   #pragma omp parallel for
   for(int64_t i=0;i<accum.size();i++)
     accum.data[i] = (weights.data==nullptr) ? 1 : weights.data[i];
-}
-
-///Accumulates flow and marks cells without data with NaN
-void accumulate(const float *const props, const GridView<double> &accum){
-  auto wrapped = wrap(accum);
-  flow_accumulation_in_place(props, wrapped);
-  #pragma omp parallel for
-  for(int64_t i=0;i<accum.size();i++)
-    if(props[9*i]==NO_DATA_GEN){
-      accum.data[i] = NaN;
-    }
 }
 
 ///Calculates flow proportions using `metric(elevations, props)`
@@ -371,7 +358,8 @@ void flow_accumulation(const float *props, GridView<double> accum, GridView<cons
     throw std::invalid_argument("Cells on the edge of the grid must not direct flow anywhere!");
   }
 
-  accumulate(props, accum);
+  auto wrapped = wrap(accum);
+  flow_accumulation_in_place(props, wrapped);
 }
 
 
@@ -486,7 +474,7 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
 
   for(int64_t i=0;i<flowdirs.size();i++)
     if(directions[i]==NO_DATA){
-      accum.data[i] = NaN;
+      accum.data[i] = ACCUM_NO_DATA;
     }
 }
 

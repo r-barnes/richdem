@@ -2,6 +2,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -25,12 +26,13 @@ int perform_algorithm(std::string analysis, Raster<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Determine whether an elevation model has depressions");
 
-  if (argc != 2) {
-    std::cerr << argv[0] << " <Input>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  app.add_option("input", input, "Elevation model")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  return perform_algorithm(argv[1], analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, analysis);
 }

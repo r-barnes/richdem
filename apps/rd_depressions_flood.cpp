@@ -2,9 +2,11 @@
 #include <richdem/common/version.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string>
 
 #include "views.hpp"
@@ -12,13 +14,17 @@
 using namespace richdem;
 
 template <class T>
-int perform_algorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Raster<T> raster) {
+int perform_algorithm(
+    std::string outputname,
+    std::optional<uint64_t> max_size,
+    std::string analysis,
+    Raster<T> raster) {
   auto& dem = raster.grid;
 
-  if (max_dep_size == 0) {
-    fill_depressions<T>(view(dem), view(dem), no_data(dem));
+  if (max_size) {
+    fill_small_depressions<T>(view(dem), view(dem), *max_size, no_data(dem));
   } else {
-    fill_small_depressions<T>(view(dem), view(dem), max_dep_size, no_data(dem));
+    fill_depressions<T>(view(dem), view(dem), no_data(dem));
   }
 
   write_raster(outputname, dem, raster.meta, analysis);
@@ -29,17 +35,19 @@ int perform_algorithm(std::string outputname, uint32_t max_dep_size, std::string
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = print_richdem_header(argc, argv);
+  CLI::App app("Eliminate depressions by filling them");
 
-  if (argc != 4) {
-    std::cerr << "Eliminate all depressions via flooding." << std::endl;
-    std::cerr << argv[0] << " <Input> <Output name> <Maximum Depression Size>" << std::endl;
-    std::cerr << "\t<Maximum Depression Size> - Depressions larger than this are not flooded." << std::endl;
-    std::cerr << "                              Use `0` to flood all depressions.            " << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Elevation model")->required();
+  app.add_option("output", output, "Elevation model without depressions")->required();
 
-  uint32_t max_dep_size = std::stoul(argv[3]);
+  std::optional<uint64_t> max_size;
+  app.add_option("-m,--max-size", max_size, "Only fill depressions with at most this many cells");
 
-  return perform_algorithm(argv[1], argv[2], max_dep_size, analysis);
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, output, max_size, analysis);
 }

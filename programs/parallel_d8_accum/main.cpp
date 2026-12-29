@@ -26,11 +26,6 @@ struct AccumulateFlowInTile {
 
   Array2D<double> finish(const Solution &entering){
     tiled::finish_accumulation(flowdirs, accum, entering);
-    accum.set_no_data(ACCUM_NO_DATA);
-    for(auto i=accum.i0();i<accum.size();i++)
-      if(flowdirs.is_no_data(i)){
-        accum(i) = ACCUM_NO_DATA;
-      }
     return std::move(accum);
   }
 

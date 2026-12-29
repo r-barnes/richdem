@@ -87,7 +87,8 @@ void flow_accumulation_in_place(const float *const props, Array2D<A> &accum){
 
     const auto c_accum = accum(ci);
     for_receivers(ci, [&](const i_t ni, const float p){
-      accum(ni) += p*c_accum;
+      //Converting large integers to `float` would alter them
+      accum(ni) += static_cast<double>(p)*c_accum;
       if(--deps(ni)==0){
         q.emplace(ni);
       }
