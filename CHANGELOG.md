@@ -70,7 +70,7 @@ Python:
   `FlowAccumulation(dem, 'D8')` is now `flow_accumulation(flow_proportions_d8(dem))`.
 * `slope` returns rise over run. Use NumPy to convert it to degrees or percentages.
   Terrain attributes don't have a `zscale`: multiply slopes and curvatures instead.
-* Python 3.10 or later is required.
+* Python 3.12 or later is required.
 * Wheels are published to PyPI for Linux, macOS, and Windows.
 * The command-line tools require rasterio: `pip install 'richdem[cli]'`.
 * `rd_breach_depressions` saves its result. Previously, it saved its input.

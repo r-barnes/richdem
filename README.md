@@ -75,7 +75,7 @@ accum  = rd.flow_accumulation(props)
 slope  = rd.slope(dem, cell_size=30, nodata=-9999)
 ```
 
-To install it from source, you will need Python 3.9+ and a C++17 compiler:
+To install it from source, you will need Python 3.12+ and a C++17 compiler:
 
     git clone https://github.com/r-barnes/richdem
     pip install ./richdem/wrappers/pyrichdem
