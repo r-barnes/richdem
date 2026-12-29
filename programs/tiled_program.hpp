@@ -24,6 +24,12 @@
         template<class F> void for_grids(F f);
       };
 
+  If tiles are evicted, their inputs are read again and summarize() is repeated in order to
+  recover what the object held. If that's a waste of time, the algorithm can have
+
+        //Do whatever summarize() does to the object, but without making a summary
+        void reload(Array2D<T> input);
+
   Some algorithms need to consult the other tiles several times. These also have
 
         //How many times solve() is needed. This may depend on the program's options, but
@@ -97,6 +103,12 @@ template<class A, class = void>
 struct HasRounds : std::false_type {};
 template<class A>
 struct HasRounds<A, std::void_t<decltype(A::rounds())>> : std::true_type {};
+
+///Whether an algorithm can recover from being evicted without repeating summarize()
+template<class A, class T, class = void>
+struct HasReload : std::false_type {};
+template<class A, class T>
+struct HasReload<A, T, std::void_t<decltype(std::declval<A&>().reload(std::declval<Array2D<T>>()))>> : std::true_type {};
 
 struct Options {
   bool help        = false;
@@ -392,7 +404,7 @@ void run(Communicator &comm, const Options &options, const TileGrid &grid, const
   };
   std::vector<Work> work;
 
-  const auto summarize = [&](Work &w){
+  const auto read = [&](Work &w){
     io.start();
     auto raster = read_raster<T>(w.tile.input, w.tile.window);
     w.meta      = std::move(raster.meta);
@@ -406,8 +418,12 @@ void run(Communicator &comm, const Options &options, const TileGrid &grid, const
       flip(raster.grid, w.flip_x, w.flip_y);
     }
     io.stop();
+    return std::move(raster.grid);
+  };
+  const auto summarize = [&](Work &w){
+    auto input = read(w);
     calc.start();
-    auto summary = w.algorithm.summarize(std::move(raster.grid));
+    auto summary = w.algorithm.summarize(std::move(input));
     calc.stop();
     return summary;
   };
@@ -437,7 +453,14 @@ void run(Communicator &comm, const Options &options, const TileGrid &grid, const
   };
   const auto take_out = [&](Work &w){
     if(options.retention=="@evict"){
-      summarize(w);
+      if constexpr(HasReload<Algorithm, T>::value){
+        auto input = read(w);
+        calc.start();
+        w.algorithm.reload(std::move(input));
+        calc.stop();
+      } else {
+        summarize(w);
+      }
       for(int round=0;round+1<static_cast<int>(w.solutions.size());round++)
         proceed(w, round);
     } else if(options.retention!="@retain"){

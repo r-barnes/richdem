@@ -16,7 +16,8 @@ Algorithm
 
 The result is the same as that of `resolve_flats_flowdirs()`, which uses the algorithm of
 Barnes (2014), no matter how the DEM is divided into tiles. Each tile is processed twice, no
-matter how many tiles a flat covers. With `@evict`, this means that each tile is read twice.
+matter how many tiles a flat covers. With `@evict`, this means that each tile is read twice. The slowest part, summarizing the
+tile, is only done the first time.
 
 `include/richdem/tiled/flat_resolution.hpp` and
 `include/richdem/tiled/boundary_distances.hpp` explain how it works.
@@ -24,16 +25,17 @@ matter how many tiles a flat covers. With `@evict`, this means that each tile is
 Choosing the size of tiles
 --------------------------
 
-Process 0 needs to hold a summary of every tile. Summaries are proportional to the
-perimeters of tiles, so larger tiles are better. However, a tile which is covered by a flat
+Process 0 needs to hold a summary of every tile. Summaries are usually proportional
+to the perimeters of tiles, so larger tiles are better. (They can be larger if flats are
+interrupted many times where they meet the edge of a tile.) However, a tile which is covered by a flat
 that isn't a rectangle, such as a lake with islands, temporarily needs up to about 650 bytes
 per cell. These were measured using a DEM of 3000x3000 32-bit cells, all of which is a lake
 with islands:
 
 | Tile size | Summaries (bytes per cell of the DEM) | Peak memory per tile being processed |
 |-----------|---------------------------------------|--------------------------------------|
-| 250x250   | 0.93                                  | ~40 MB                               |
-| 500x500   | 0.47                                  | ~170 MB                              |
-| 1000x1000 | 0.23                                  | ~650 MB                              |
+| 250x250   | 1.05                                  | ~50 MB                               |
+| 500x500   | 0.53                                  | ~180 MB                              |
+| 1000x1000 | 0.27                                  | ~680 MB                              |
 
 Such tiles are also the slowest: one of 1000x1000 cells takes about 6 s.

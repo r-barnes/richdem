@@ -19,9 +19,12 @@
      monotone as `j` travels around the perimeter from `i` to `i-1`. The
      difference is bounded by `D(i-1,i)`, which is 1 for adjacent cells, so it
      takes only the values -1,0,1, in that order: two breakpoints describe a
-     whole row. We therefore store only the nonzero second differences of `D`;
-     there are O(P) of them if successive perimeter cells are adjacent and, in
-     general, no more than O(length of the region's outline).
+     whole row. We therefore store only the nonzero second differences of `D`.
+     There are O(P) of them if the region's successive perimeter cells are
+     adjacent. If they aren't, because something interrupts the region at the
+     perimeter, row `i` can have as many as O(min(P, D(i-1,i))). The total is then
+     bounded by O(P^2) and by O(length of the region's outline), which can be
+     longer than the tile's perimeter, but not by O(P).
 
   2. **The searches share almost all their work.** We compute the rows by
      divide-and-conquer on the sources, in the manner of Das, Kipouridis, Probst
@@ -34,9 +37,16 @@
      range of sources does. In practice a level of the recursion costs about as
      much as a few searches of the region and there are only log2(P) levels.
 
-  The price is memory: up to about 650 bytes per cell of the largest region being
-  processed. Rectangular regions, such as tiles of open ocean, are special-cased
-  and need neither the time nor the memory.
+  This compresses the space needed to store the distances, not the time needed to
+  find them: every one of the P^2 distances is still calculated, a row at a time,
+  before being compressed. The time is therefore O(P^2) plus that of the recursion
+  above, for which we have measurements but no useful bound. P^2 is at most 16
+  times the number of cells in a square tile, but is worse for elongated ones.
+
+  The other price is memory: up to about 650 bytes per cell of the largest region
+  being processed. Rectangular regions, such as tiles of open ocean, are
+  special-cased. They need neither the recursion nor the memory, but still take
+  O(P^2) time.
 */
 #pragma once
 
@@ -244,8 +254,7 @@ inline Problem contract(
     for(int32_t p=g.start[v];p<g.start[v+1];p++){
       const auto &h = g.adj[p];
       if(h.weight==0){
-        {               //Paths which start here arrive from outside
-      }
+        //Paths which start here arrive from outside
         if(is_a){
           edge_a[v] = p;
         }

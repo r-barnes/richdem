@@ -29,8 +29,8 @@
        depends on other tiles, but everything about the cells inside of it is known. The
        summary has the elevations of rings 0 and 1, the distances from ring 1 to edges of
        flats inside of ring 0, and the distances between the cells of ring 1 when walking
-       through flats inside of ring 0. Its size is proportional to the tile's perimeter;
-       boundary_distances.hpp explains how.
+       through flats inside of ring 0. Its size is usually proportional to the tile's
+       perimeter; boundary_distances.hpp explains how, and what the exceptions are.
     2. solve_flats() uses all of the summaries to find `towards` and `away` for the cells
        of every ring 0. Paths between tiles alternate between single steps to or from ring
        0 and excursions within ring 1, whose lengths are known, so this is exact.
@@ -40,6 +40,11 @@
   Tiles can be processed in any order, simultaneously, and on different machines:
   nothing here reads files or communicates. The result doesn't depend on the tiling, and
   each tile is processed twice no matter how many tiles a flat covers.
+
+  For a tile with N cells, P of which are on its perimeter, finish_flats() takes O(N) time.
+  summarize_flats() takes O(N) time and also needs that of boundary_distances(), which is
+  at least O(P^2) for a tile covered by a flat. In solve_flats(), most cells' excursions
+  don't need to be considered, but in the worst case they take O(P^2) time for each tile.
 */
 #pragma once
 
@@ -62,7 +67,10 @@
 namespace richdem::tiled {
 
 ///Value of `towards` and `away` if there isn't a path to a suitable edge
-constexpr int32_t FLAT_UNREACHED = std::numeric_limits<int32_t>::max();
+///
+///A flat can cover many tiles, so paths may be longer than any one tile allows. Only
+///distances within a tile's regions are stored using fewer bits.
+constexpr int64_t FLAT_UNREACHED = std::numeric_limits<int64_t>::max();
 
 ///Everything that needs to be known about a tile to resolve flats in other tiles.
 ///The vectors have one element for each cell of a ring; see TileSize.
@@ -76,8 +84,8 @@ struct FlatSummary {
   std::vector<uint8_t> flags0;
   std::vector<T>       elevations1; ///< Of ring 1
   std::vector<uint8_t> flags1;
-  std::vector<int32_t> towards1;    ///< Considering only cells inside of ring 0
-  std::vector<int32_t> away1;       ///< Considering only paths inside of ring 0
+  std::vector<int64_t> towards1;    ///< Considering only cells inside of ring 0
+  std::vector<int64_t> away1;       ///< Considering only paths inside of ring 0
   std::vector<RegionDistances> regions; ///< Distances between cells of ring 1
 
   ///Dimensions of the part of the tile whose perimeter is ring 1
@@ -94,21 +102,22 @@ struct FlatSummary {
 ///What a tile needs to know about the others to resolve its flats
 template<class T>
 struct FlatSolution {
+  TileSize size;                    ///< Dimensions of the tile
   uint8_t dem_edges = 0;            ///< Sides of the tile which are edges of the DEM: GRID_LEFT, &c
 
-  std::vector<int32_t> towards;     ///< Of the tile's perimeter
-  std::vector<int32_t> away;
+  std::vector<int64_t> towards;     ///< Of the tile's perimeter
+  std::vector<int64_t> away;
 
   //The halo is the cells of other tiles which surround this one. It's the perimeter of a
   //tile which is larger by one cell on each side.
   std::vector<T>       halo_elevations;
   std::vector<uint8_t> halo_is_nodata; ///< Also true where there isn't a cell
-  std::vector<int32_t> halo_towards;
-  std::vector<int32_t> halo_away;
+  std::vector<int64_t> halo_towards;
+  std::vector<int64_t> halo_away;
 
   template<class Archive>
   void serialize(Archive &ar){
-    ar(dem_edges, towards, away, halo_elevations, halo_is_nodata, halo_towards, halo_away);
+    ar(size, dem_edges, towards, away, halo_elevations, halo_is_nodata, halo_towards, halo_away);
   }
 };
 
@@ -126,13 +135,13 @@ inline void spread_distances(
   const int64_t               stride,
   const std::vector<uint8_t> &flat,
   std::vector<int64_t>        seeds,
-  std::vector<int32_t>       &values
+  std::vector<int64_t>       &values
 ){
   std::sort(seeds.begin(), seeds.end(), [&](const int64_t a, const int64_t b){ return values[a]<values[b]; });
 
   std::vector<int64_t> current, next;
   size_t  s = 0;
-  int32_t d = 0;
+  int64_t d = 0;
   while(!current.empty() || s<seeds.size()){
     if(current.empty()){
       d = std::max(d, values[seeds[s]]);
@@ -205,16 +214,18 @@ FlatSummary<T> summarize_flats(const Array2D<T> &dem){
     return ret;
   }
 
-  //From here on, only cells inside of ring 0 can be part of a flat
+  //From here on, only cells inside of ring 0 can be part of a flat. NaN can be present
+  //without being NoData. It isn't equal to anything, so it isn't part of a flat. This means
+  //that cells of flats which are next to each other always have the same elevation.
   const auto index = [&](const int x, const int y){ return static_cast<int64_t>(y)*width+x; };
   std::vector<uint8_t> flat   (index(0,height), false);
-  std::vector<int32_t> towards(index(0,height), FLAT_UNREACHED);
-  std::vector<int32_t> away   (index(0,height), FLAT_UNREACHED);
+  std::vector<int64_t> towards(index(0,height), FLAT_UNREACHED);
+  std::vector<int64_t> away   (index(0,height), FLAT_UNREACHED);
   std::vector<int64_t> low, high;
 
   for(int y=1;y<height-1;y++)
   for(int x=1;x<width-1;x++)
-    flat[index(x,y)] = flags(x,y)==0;
+    flat[index(x,y)] = flags(x,y)==0 && dem(x,y)==dem(x,y);
 
   for(int y=1;y<height-1;y++)
   for(int x=1;x<width-1;x++){
@@ -227,7 +238,7 @@ FlatSummary<T> summarize_flats(const Array2D<T> &dem){
       const int ny = y+d8y[n];
       if(dem(nx,ny)>dem(x,y)){
         away[i] = 1;
-      } else if(!dem.is_edge_cell(nx,ny) && !flat[index(nx,ny)]){
+      } else if(dem(nx,ny)==dem(x,y) && !dem.is_edge_cell(nx,ny) && !flat[index(nx,ny)]){
         towards[i] = 2; //The neighbour is a low edge, for which this is 1
       }
     }
@@ -328,7 +339,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
   #pragma omp parallel for schedule(dynamic)
   for(size_t t=0;t<tiles.size();t++){
     for_rings(t, [&](const Cell &c, const int x, const int y){
-      bool is_flat = flags(c)==0;
+      bool is_flat = flags(c)==0 && elevation(c)==elevation(c); //False for NaN
       for(int n=1;n<=8 && is_flat && c.ring==0;n++){
         const auto nc = locate(t, x+d8x[n], y+d8y[n]);
         //Water leaves via the edge of the DEM
@@ -345,13 +356,13 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
   }
 
   struct Field {
-    std::vector<int32_t> values;
+    std::vector<int64_t> values;
     //Whether the value came from within ring 1 of the cell's own tile. If so, the values
     //of the region's other cells already account for it.
     std::vector<uint8_t> internal;
   };
-  Field towards{std::vector<int32_t>(count, FLAT_UNREACHED), std::vector<uint8_t>(count, false)};
-  Field away   {std::vector<int32_t>(count, FLAT_UNREACHED), std::vector<uint8_t>(count, false)};
+  Field towards{std::vector<int64_t>(count, FLAT_UNREACHED), std::vector<uint8_t>(count, false)};
+  Field away   {std::vector<int64_t>(count, FLAT_UNREACHED), std::vector<uint8_t>(count, false)};
 
   #pragma omp parallel for schedule(dynamic)
   for(size_t t=0;t<tiles.size();t++)
@@ -391,7 +402,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
     auto &values   = field.values;
     auto &internal = field.internal;
 
-    radix_heap::pair_radix_heap<uint32_t, uint64_t> queue;
+    radix_heap::pair_radix_heap<uint64_t, uint64_t> queue;
     for(uint64_t i=0;i<count;i++)
       if(flat[i] && values[i]!=FLAT_UNREACHED){
         queue.push(values[i], i);
@@ -399,7 +410,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
 
     std::vector<int32_t> row;
     while(!queue.empty()){
-      const int32_t  d = queue.top_key();
+      const int64_t  d = queue.top_key();
       const uint64_t i = queue.top_value();
       queue.pop();
       if(d!=values[i]){
@@ -464,6 +475,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
       continue;
     }
     auto &sol = ret[t];
+    sol.size  = size;
 
     if(t%grid_width==0){
       sol.dem_edges |= GRID_LEFT;
@@ -511,7 +523,7 @@ void finish_flats(const Array2D<T> &dem, const FlatSolution<T> &solution, Array2
   const int      height = dem.height();
   const TileSize size{width, height};
 
-  if(solution.towards.size()!=size.perimeter()){
+  if(solution.size.width!=width || solution.size.height!=height){
     throw std::invalid_argument("The solution is for a tile with different dimensions!");
   }
 
@@ -523,8 +535,8 @@ void finish_flats(const Array2D<T> &dem, const FlatSolution<T> &solution, Array2
   std::vector<T>       elevations(cells);
   std::vector<uint8_t> is_nodata (cells);
   std::vector<uint8_t> flat      (cells, false); //Never true in the halo
-  std::vector<int32_t> towards   (cells, FLAT_UNREACHED);
-  std::vector<int32_t> away      (cells, FLAT_UNREACHED);
+  std::vector<int64_t> towards   (cells, FLAT_UNREACHED);
+  std::vector<int64_t> away      (cells, FLAT_UNREACHED);
 
   padded.for_perimeter([&](const int x, const int y){
     const auto i = index(x-1,y-1);
@@ -589,7 +601,7 @@ void finish_flats(const Array2D<T> &dem, const FlatSolution<T> &solution, Array2
       flowdirs(x,y) = D8_SOUTH;
     } else {
       flowdirs(x,y)    = gradient_direction(x,y);
-      flat[index(x,y)] = flowdirs(x,y)==NO_FLOW;
+      flat[index(x,y)] = flowdirs(x,y)==NO_FLOW && dem(x,y)==dem(x,y); //False for NaN
     }
   }
 
@@ -634,7 +646,7 @@ void finish_flats(const Array2D<T> &dem, const FlatSolution<T> &solution, Array2
     if(towards[i]==1){
       return std::numeric_limits<int64_t>::min();
     }
-    return 2*static_cast<int64_t>(towards[i])-(away[i]==FLAT_UNREACHED ? 0 : away[i]);
+    return 2*towards[i]-(away[i]==FLAT_UNREACHED ? 0 : away[i]);
   };
 
   for(int y=0;y<height;y++)

@@ -235,6 +235,14 @@ TEST_CASE_TEMPLATE("Resolving flats in tiles is the same as in the whole DEM", T
         dem(gen()%width, gen()%height) = no_data;
     }
 
+    //NaN can be present without being NoData. It isn't part of any flat.
+    if constexpr(std::is_floating_point_v<T>){
+      if(gen()%4==0){
+        for(int k=gen()%10;k>0;k--)
+          dem(gen()%width, gen()%height) = std::numeric_limits<T>::quiet_NaN();
+      }
+    }
+
     const int longest = 1+gen()%16;
     const auto xs = random_cuts(width,  longest, gen);
     const auto ys = random_cuts(height, longest, gen);
@@ -288,4 +296,54 @@ TEST_CASE("Flats in tiles which don't fit together are rejected"){
   const auto solutions = tiled::solve_flats(std::vector{summary(3,2)}, 1);
   Array2D<uint8_t> flowdirs;
   CHECK_THROWS_AS(tiled::finish_flats(Array2D<int>(4,4,1), solutions[0], flowdirs), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::finish_flats(Array2D<int>(2,3,1), solutions[0], flowdirs), std::invalid_argument); //Same perimeter
+}
+
+
+
+TEST_CASE("NaN which isn't NoData separates flats"){
+  Array2D<float> dem(7, 7, 9);
+  dem.set_no_data(-9999);
+  set_block<float>(dem, 0, 3, 6, 4, 5);
+  dem(3,3) = std::numeric_limits<float>::quiet_NaN();
+  for(int size=1;size<=7;size++){
+    CAPTURE(size);
+    CHECK(differences(dem, size, size)==0);
+  }
+}
+
+
+
+TEST_CASE("Distances across many tiles can be larger than those within a tile"){
+  //A corridor through a row of tiles which drains from its left end. To simulate one which
+  //winds around huge tiles, multiply the distances across each tile.
+  constexpr int     TILES = 5;
+  constexpr int     WIDTH = 10;
+  constexpr int32_t SCALE = 1<<27;
+  std::vector<tiled::FlatSummary<int>> summaries;
+  for(int t=0;t<TILES;t++){
+    Array2D<int> dem(WIDTH, 5, 9);
+    set_block(dem, 0, 2, t==TILES-1 ? WIDTH-1 : WIDTH, 3, 5);
+    summaries.push_back(tiled::summarize_flats(dem));
+    REQUIRE(summaries.back().regions.size()==1);
+    if(t>0){ //The first tile's distances were already used to find `towards1`
+      for(auto &e: summaries.back().regions[0].dist.entries)
+        e.val *= SCALE;
+    }
+  }
+  const auto solutions = tiled::solve_flats(summaries, TILES);
+
+  //In each tile, there are WIDTH-3 steps between the ends of ring 1 and one more to each
+  //end of ring 0. The next tile is another step away. The low edge's value is 1.
+  int64_t expected = 1;
+  for(int t=0;t<TILES-1;t++){
+    const tiled::TileSize size{WIDTH, 5};
+    CAPTURE(t);
+    CHECK(solutions[t].towards[size.index(0,2)]==expected);
+    expected += 2+static_cast<int64_t>(WIDTH-3)*(t>0 ? SCALE : 1);
+    CHECK(solutions[t].towards[size.index(WIDTH-1,2)]==expected);
+    expected += 1;
+  }
+  CHECK(solutions[TILES-1].towards[tiled::TileSize{WIDTH,5}.index(0,2)]==expected);
+  CHECK(expected>std::numeric_limits<int32_t>::max());
 }

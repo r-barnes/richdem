@@ -20,6 +20,11 @@ struct ResolveFlatsInTile {
     return tiled::summarize_flats(dem);
   }
 
+  //Making the summary is the slowest part of the algorithm, so don't do it twice
+  void reload(Array2D<T> input){
+    dem = std::move(input);
+  }
+
   static std::vector<Solution> solve(const std::vector<Summary> &tiles, const int grid_width){
     return tiled::solve_flats(tiles, grid_width);
   }
