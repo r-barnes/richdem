@@ -68,6 +68,9 @@ C++:
   `priority_flood_flowdirs_barnes2014()` and `priority_flood_watersheds_barnes2014()`.
   `topographic_wetness_index()` and `stream_power_index()` replace `ta_cti()` and `ta_spi()`.
   All four are available in Python and as command-line tools.
+* `upslope_cells()` and `upslope_cells_from_d8()` find the cells from which water reaches a
+  set of targets. They're available in Python and as `rd_upslope_cells`. Thanks to feefladder
+  for proposing this and for the original implementation (#53).
 * `Array2D` has lost its functions for printing and for copying rows and columns. Surface area
   and perimeter no longer print messages.
 * The command-line apps use the interface, except for `rd_depression_hierarchy.exe` and

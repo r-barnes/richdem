@@ -168,3 +168,44 @@ Python            `richdem.watersheds(dem)`
 C++               `richdem::watersheds()`
 Command line      `rd_watersheds`
 ================= ==================================================================
+
+
+
+Upslope Cells
+-------------------------
+
+The upslope cells of a set of targets are those from which water reaches any of them. The
+targets might be a gauge, the cells of a stream, or a lake, which can be *NoData*.
+
+Least-cost flow directions let water leave depressions:
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    #The target is a cell with a lot of flow in the interior of the terrain
+    targets = np.zeros(beau.shape, dtype=bool)
+    interior = np.where(accum<200000, accum, 0)
+    targets[np.unravel_index(np.argmax(interior), beau.shape)] = True
+
+    upslope = rd.upslope_cells_from_d8(flowdirs, targets, nodata=255)
+    shown = np.where(beau==-9999, -1, upslope)
+    rd.show(shown, nodata=-1, figsize=(8,5.5), axes=False, cmap='viridis')
+
+Alternatively, any of the :doc:`flow metrics <flow_metrics>` can be used. If it divides
+flow between neighbours, the upslope cells of different targets can overlap, unlike
+watersheds. Fill or breach depressions first, since water stops at the bottom of them::
+
+    props   = rd.flow_proportions_quinn(filled, nodata=-9999)
+    upslope = rd.upslope_cells(props, targets)
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.upslope_cells_from_d8(flowdirs, targets)`
+Python            `richdem.upslope_cells(props, targets)`
+C++               `richdem::upslope_cells_from_d8()`
+C++               `richdem::upslope_cells()`
+Command line      `rd_upslope_cells`
+================= ==================================================================

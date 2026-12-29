@@ -99,3 +99,16 @@ def follow(flowdirs, valid, combine, start):
         y, x = np.where(active, ny, y), np.where(active, nx, x)
         values = combine(values, y * w + x)
     raise AssertionError("The flow directions contain a loop")
+
+
+def upslope(flows, targets):
+    """`flows[y, x, n]` is whether a cell sends flow to its nth neighbour. Repeatedly add
+    the cells which send flow to one which has already been found."""
+    found = targets.copy()
+    while True:
+        new = found | np.any(
+            [flows[:, :, n] & shift(found, n, False) for n in NEIGHBOURS["D8"]], axis=0
+        )
+        if np.array_equal(new, found):
+            return found
+        found = new

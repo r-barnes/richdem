@@ -41,6 +41,7 @@ Tool                             Purpose
 `rd_flow_accumulation`           Calculate flow accumulation
 `rd_flow_directions_least_cost`  Determine flow directions without altering the terrain
 `rd_watersheds`                  Label watersheds
+`rd_upslope_cells`               Find the cells from which water reaches a target
 `rd_terrain_attribute`           Calculate slope, aspect, or curvature
 `rd_topographic_wetness_index`   Calculate where water tends to gather
 `rd_stream_power_index`          Calculate the erosive power of flowing water

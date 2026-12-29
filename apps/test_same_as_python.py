@@ -70,7 +70,7 @@ def dem(tmp_path, request):
 
 def test_tools_are_found():
     """Otherwise the other tests would silently check nothing"""
-    assert len(TOOLS) >= 9
+    assert len(TOOLS) >= 10
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -146,6 +146,19 @@ def test_indices(tmp_path, dem):
     for index in (["rd_topographic_wetness_index", "-m", 0.1], ["rd_stream_power_index"]):
         app, python = both(tmp_path, *index, accum[0], slope[1])
         check(app, python)
+
+
+@pytest.mark.parametrize("method", ([], ["-m", "Dinf"], ["-m", "Freeman", "-e", 1.1]))
+def test_upslope_cells(tmp_path, dem, method):
+    targets = tmp_path / "targets.tif"
+    cells = np.zeros((40, 50), np.uint8)
+    cells[8:12, 5:25] = 3
+    cells[30, 30] = 7  # NoData
+    with rasterio.open(
+        targets, "w", driver="GTiff", height=40, width=50, count=1, dtype="uint8", nodata=7
+    ) as dst:
+        dst.write(cells, 1)
+    check(*both(tmp_path, "rd_upslope_cells", *method, dem, targets))
 
 
 def test_compare(tmp_path, dem):

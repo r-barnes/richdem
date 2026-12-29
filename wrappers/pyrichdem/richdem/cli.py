@@ -224,32 +224,75 @@ def breach_depressions() -> None:
     write_raster(args.output, out, dem.nodata, like=dem)
 
 
+def _add_metric(parser: argparse.ArgumentParser, required: bool, description: str) -> None:
+    parser.add_argument("-m", "--method", required=required, choices=FLOW_METRICS, help=description)
+    parser.add_argument(
+        "-e",
+        "--exponent",
+        type=float,
+        help="Required by Holmgren (suggested: 4-6) and Freeman (suggested: 1.1)",
+    )
+    parser.add_argument(
+        "-s", "--seed", type=_count, help="Used by Rho8 and Rho4. Random if it isn't given"
+    )
+
+
+def _metric(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Optional[Callable]:
+    """The metric the user chose, which takes a DEM and its NoData value"""
+    metric, option = FLOW_METRICS[args.method] if args.method else (None, None)
+    options = {k: getattr(args, k) for k in ("exponent", "seed") if getattr(args, k) is not None}
+    for name in options:
+        if name != option:
+            parser.error(f"{args.method or 'The default method'} doesn't use --{name}")
+    if option == "exponent" and not options:
+        parser.error(f"{args.method} requires --exponent")
+    return metric and functools.partial(metric, **options)
+
+
 @_tool
 def flow_accumulation() -> None:
     parser = _parser("Calculate the number of cells whose flow passes through each cell")
     _add_files(parser)
-    parser.add_argument(
-        "-m", "--method", required=True, choices=FLOW_METRICS, help="How to apportion flow"
-    )
-    parser.add_argument(
-        "-e", "--exponent", type=float, help="Required by the Holmgren and Freeman methods"
-    )
-    parser.add_argument(
-        "-s", "--seed", type=int, help="Optional. Used by the Rho8 and Rho4 methods"
-    )
+    _add_metric(parser, required=True, description="How to apportion flow")
     args = parser.parse_args()
-
-    metric, option = FLOW_METRICS[args.method]
-    options = {k: getattr(args, k) for k in ("exponent", "seed") if getattr(args, k) is not None}
-    for name in options:
-        if name != option:
-            parser.error(f"{args.method} doesn't use --{name}")
-    if option == "exponent" and not options:
-        parser.error(f"{args.method} requires --exponent")
+    metric = _metric(parser, args)
 
     dem = read_raster(args.input)
-    out = rd.flow_accumulation(metric(dem.cells, nodata=dem.nodata, **options))
+    out = rd.flow_accumulation(metric(dem.cells, nodata=dem.nodata))
     write_raster(args.output, out, -1, like=dem)
+
+
+@_tool
+def upslope_cells() -> None:
+    parser = _parser(
+        "Find the cells from which water reaches any of a set of targets, such as a gauge, "
+        "stream, or lake"
+    )
+    parser.add_argument("input", help="Elevation model")
+    parser.add_argument("targets", help="Raster in which cells other than 0 and NoData are targets")
+    parser.add_argument(
+        "output", help="Raster in which 1 indicates the targets and the cells upslope of them"
+    )
+    _add_metric(
+        parser,
+        required=False,
+        description="How to apportion flow. Water stops in depressions. By default, water goes "
+        "to one neighbour and leaves depressions along the lowest path, so don't fill or breach "
+        "them.",
+    )
+    args = parser.parse_args()
+    metric = _metric(parser, args)
+
+    dem = read_raster(args.input)
+    targets = read_raster(args.targets)
+    mask = (targets.cells != 0) & ~targets.is_nodata
+    if metric is None:
+        flowdirs = rd.flow_directions_least_cost(dem.cells, nodata=dem.nodata)
+        upslope = rd.upslope_cells_from_d8(flowdirs, mask, nodata=255)
+    else:
+        upslope = rd.upslope_cells(metric(dem.cells, nodata=dem.nodata), mask)
+    out = np.where(dem.is_nodata, 255, upslope).astype(np.uint8)
+    write_raster(args.output, out, 255, like=dem)
 
 
 @_tool
@@ -397,7 +440,9 @@ def info() -> None:
 
 @_tool
 def compare() -> None:
-    parser = _parser("Compare two rasters. The exit status is 0 if they're the same and 1 if they differ.")
+    parser = _parser(
+        "Compare two rasters. The exit status is 0 if they're the same and 1 if they differ."
+    )
     parser.add_argument("raster1")
     parser.add_argument("raster2")
     args = parser.parse_args()

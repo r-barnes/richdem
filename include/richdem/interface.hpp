@@ -448,6 +448,41 @@ void stream_power_index(
 );
 
 /**
+  @brief Find the cells from which any flow reaches a set of targets
+
+  With a metric which divides flow between neighbours, the upslope cells of different
+  targets can overlap. Water stops at the bottom of depressions, so fill or breach them
+  first, or use upslope_cells_from_d8().
+
+  @param[in]  props    Array of `height*width*9` proportions, such as those of
+                       flow_proportions_quinn(). Cells on the edge of the grid don't
+                       direct flow anywhere, so they're only included if they're targets.
+  @param[in]  targets  Cells which aren't zero are targets. They can be NoData, such as
+                       those of a lake.
+  @param[out] upslope  1 for the targets and the cells upslope of them. Otherwise, 0.
+*/
+void upslope_cells(const float *props, GridView<const uint8_t> targets, GridView<uint8_t> upslope);
+
+/**
+  @brief Find the cells from which flow reaches a set of targets using D8 flow directions
+
+  Use flow_directions_least_cost() to include cells whose water has to leave a
+  depression first.
+
+  @param[in]  flowdirs Directions from 0 (no flow) to 8
+  @param[in]  targets  Cells which aren't zero are targets. They can be NoData.
+  @param[out] upslope  1 for the targets and the cells upslope of them. Otherwise, 0.
+  @param[in]  no_data  Value of NoData cells in `flowdirs`
+*/
+template<class T>
+void upslope_cells_from_d8(
+  GridView<const T> flowdirs,
+  GridView<const uint8_t> targets,
+  GridView<uint8_t> upslope,
+  NoData<T> no_data = std::nullopt
+);
+
+/**
   @brief Calculate the surface area of the terrain. Jenness (2004)
 
   @param[in]  dem      Elevations

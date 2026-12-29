@@ -490,6 +490,70 @@ def test_flow_indices(case, cell_size, width):
     assert wetness.dtype == power.dtype == np.float32
 
 
+@pytest.mark.parametrize("method", FLOW_METRICS)
+def test_upslope_cells_match_reference(method):
+    rng = np.random.default_rng(3)
+    for dem, valid in CASES:
+        props = FLOW_METRICS[method](with_nodata(dem, valid, -9999), nodata=-9999)
+        for chance in (0, 0.02, 0.2):
+            targets = rng.random(dem.shape) < chance  # Some are NoData
+            result = rd.upslope_cells(props, targets)
+            assert result.dtype == bool
+            np.testing.assert_array_equal(result, ref.upslope(props > 0, targets))
+
+
+def test_upslope_cells_from_d8(case):
+    dem, valid = case
+    dem = with_nodata(dem, valid, -9999)
+    flowdirs = rd.flow_directions_least_cost(dem, nodata=-9999)
+    flows = flowdirs[:, :, None] == np.arange(9)
+    targets = np.random.default_rng(4).random(dem.shape) < 0.05
+    result = rd.upslope_cells_from_d8(flowdirs, targets, nodata=255)
+    np.testing.assert_array_equal(result, ref.upslope(flows, targets))
+
+    # Accumulation is the number of cells upslope
+    accum = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+    for y, x in np.argwhere(valid)[::29]:
+        target = np.zeros(dem.shape, bool)
+        target[y, x] = True
+        assert rd.upslope_cells_from_d8(flowdirs, target, nodata=255).sum() == accum[y, x]
+
+
+def test_upslope_cells_of_divergent_flow():
+    # The example of pull request #53. Cells on the edge don't direct flow anywhere.
+    dem = np.tile(np.arange(1, 6), (5, 1))
+    targets = np.zeros((5, 5), int)
+    targets[2, 0] = 1
+    expected = [
+        [0, 0, 0, 0, 0],
+        [0, 1, 1, 1, 0],
+        [1, 1, 1, 1, 0],
+        [0, 1, 1, 1, 0],
+        [0, 0, 0, 0, 0],
+    ]
+    np.testing.assert_array_equal(
+        rd.upslope_cells(rd.flow_proportions_quinn(dem), targets), expected
+    )
+    # With D8, flow stays in its row
+    result = rd.upslope_cells(rd.flow_proportions_d8(dem), targets)
+    np.testing.assert_array_equal(np.argwhere(result), [[2, 0], [2, 1], [2, 2], [2, 3]])
+
+
+def test_upslope_cells_reject_bad_inputs():
+    props = rd.flow_proportions_d8(np.ones((3, 4)))
+    with pytest.raises(ValueError, match="dimensions"):
+        rd.upslope_cells(props, np.ones((4, 3)))
+    with pytest.raises(ValueError, match="dimensions"):
+        rd.upslope_cells_from_d8(np.ones((3, 4), int), np.ones((4, 3)))
+    for direction in (9, -1, 1.5):
+        with pytest.raises(ValueError, match="range"):
+            rd.upslope_cells_from_d8(np.full((3, 4), direction), np.zeros((3, 4)))
+    # A loop has no bottom, but its cells are upslope of each other
+    np.testing.assert_array_equal(
+        rd.upslope_cells_from_d8([[5, 1, 0]], [[1, 0, 0]]), [[True, True, False]]
+    )
+
+
 def test_flow_indices_reject_bad_inputs():
     one = np.ones((2, 2))
     for index in (rd.topographic_wetness_index, rd.stream_power_index):
