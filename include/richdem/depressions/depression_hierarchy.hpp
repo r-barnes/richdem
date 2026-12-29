@@ -758,69 +758,55 @@ get_depression_hierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label,
   return depressions;
 }
 
-// Accelerates marginal volume calculations by caching previous DH lookups
+// Finds the depression whose marginal volume a cell contributes to: the lowest
+// depression above the cell's leaf whose outlet is at least as high as the cell.
+//
+// Outlets don't get lower on the way up the hierarchy, so the search can skip.
+// Each depression has a second pointer to a depression farther up, placed so that
+// the number of steps grows with the logarithm of the depth of the hierarchy
+// (Myers, 1983. "An applicative random-access stack"). Walking up one parent at a
+// time takes a step for every depression above a cell, which on large DEMs made
+// the marginal volumes take longer than the rest of the hierarchy.
 template <class elev_t>
-struct CachingOutletChecker {
-  // The previous cell we looked at was part of this leaf depression
-  dh_label_t previous_leaf_label = NO_DEP;
-
-  // This is a record of the elevation of each outlet we passed and the
-  // metadepression associated with it during the previous cell's marginal
-  // volume calculation. If the cell we're currently looking at was part of the
-  // same leaf depression as the previous cell then the same set of outlets will
-  // apply. We cache them here to avoid having to revisit them in the DH.
-  //
-  // This is faster for two reasons:
-  //  1. This outlets vector is more cache friendly.
-  //  2. We can start our search for an appropriate outlet deeper in the DH; we
-  //     don't have to start back at the leaf depression.
-  std::vector<std::pair<elev_t, dh_label_t>> outlets;
-
-  void reset(const dh_label_t leaf_label){
-    previous_leaf_label = leaf_label;
-    // Clearing allows us to reuse memory, which is faster than rebuilding the
-    // object
-    outlets.clear();
+class ContainingDepressionFinder {
+ public:
+  explicit ContainingDepressionFinder(const DepressionHierarchy<elev_t>& deps)
+      : parent(deps.size(), OCEAN), out_elev(deps.size()), jump(deps.size(), OCEAN) {
+    std::vector<uint32_t> depth(deps.size(), 0);
+    // Parents have higher labels than their children, so going from the highest
+    // label to the lowest visits each depression after its parent
+    for (size_t d = deps.size(); d-- > 1;) {
+      out_elev[d] = deps[d].out_elev;
+      // A depression which spills towards the ocean ends the search: nothing
+      // above it contains the cell
+      if (!deps[d].ocean_parent && deps[d].parent != NO_PARENT) {
+        parent[d] = deps[d].parent;
+      }
+      const auto p = parent[d];
+      if (p != OCEAN && p <= d) {
+        throw std::runtime_error("A depression's parent must have a higher label than it does!");
+      }
+      depth[d]       = depth[p] + 1;
+      const auto far = jump[p];
+      jump[d]        = (depth[p] - depth[far] == depth[far] - depth[jump[far]]) ? jump[far] : p;
+    }
   }
 
-  /// Remember that this metadepression had an outlet at this elevation
-  void operator()(const dh_label_t this_label, const elev_t this_elev){
-    outlets.emplace_back(this_elev, this_label);
+  // Returns the depression containing a cell with the given elevation which is
+  // in the leaf depression `label`, or OCEAN if the cell is above every outlet
+  // on its way up.
+  dh_label_t operator()(dh_label_t label, const elev_t elev) const {
+    while (label != OCEAN && elev > out_elev[label]) {
+      const auto far = jump[label];
+      label          = (far != OCEAN && elev > out_elev[far]) ? far : parent[label];
+    }
+    return label;
   }
 
-  // But it contributed to the marginal volume of this depression
-  // dh_label_t previous_mv_label = NO_DEP;
-  // This is the outlet just below the MV depression. Maybe the next cell will
-  // be contained in it if it's lower than the previous cell.
-  // elev_t previous_lower_outlet = std::numeric_limits<elev_t>::max();
-  // This is the outlet of the MV depression. If the next cell is higher than
-  // the outlet we need to keep looking.
-  // elev_t previous_upper_outlet = std::numeric_limits<elev_t>::max();
-
-
-  /// Which metadepression is the best one to start looking for an outlet in
-  /// given that the cell we're currently looking at has this \p leaf_label and
-  /// \p this_elev ?
-  dh_label_t find_start(const dh_label_t leaf_label, const elev_t this_elev){
-    // Cells are part of different leaf depressions, so we have to search the
-    // whole DH to find where the marginal volume (MV) should go
-    if(previous_leaf_label != leaf_label){
-      reset(leaf_label);
-      return leaf_label;
-    }
-
-    // Search until we find a depression that contains this cell
-    while (!outlets.empty() && this_elev <= outlets.back().first) {
-      outlets.pop_back();
-    }
-
-    if(!outlets.empty()){
-      return outlets.back().second;
-    }
-
-    reset(leaf_label);
-    return leaf_label;
-  }
+ private:
+  std::vector<dh_label_t> parent;    // Next depression up, or OCEAN if there is none
+  std::vector<elev_t>     out_elev;  // Outlet elevation of each depression
+  std::vector<dh_label_t> jump;      // A depression farther up, or OCEAN
 };
 
 template <class elev_t>
@@ -834,51 +820,24 @@ void calculate_marginal_volumes(
 
   // Get the marginal depression cell counts and total elevations
   progress.start(dem.size());
-#pragma omp parallel default(none) shared(progress, deps, dem, label)
+  const ContainingDepressionFinder<elev_t> containing_depression(deps);
+
+#pragma omp parallel default(none) shared(progress, deps, dem, label, containing_depression)
   {
     std::vector<uint32_t> cell_counts(deps.size(), 0);
     std::vector<double> total_elevations(deps.size(), 0);
-    CachingOutletChecker<elev_t> coc;
 
 #pragma omp for
     for (unsigned int i = 0; i < dem.size(); i++) {
       ++progress;
-      const auto my_elev = dem(i);
-      auto clabel        = label(i);
 
-      // Choose a good place in the DH to start looking for our containing
-      // metadepression
-      clabel = coc.find_start(clabel, my_elev);
-
-      // This cell contributes volume to some depression or meta-depression.
-      // Let's find out which. To do so, we start with the leaf depression the
-      // cell is part of. If it's not contained by that depression, we look at
-      // the meta-depression and work our way up until we find a depression in
-      // the hierarchy whose outlet elevation is higher than the cell's
-      // elevation. If at any point we pass through an oceanlink, our search
-      // terminates: any water falling on the cell will ultimately end up in the
-      // ocean and the cell is not contained by any depression.
-      while (clabel != OCEAN) {
-        const auto this_out_elev = deps.at(clabel).out_elev;
-        coc(clabel, this_out_elev);
-
-        // Stop: we found a depression that contains us
-        if (my_elev <= this_out_elev){
-          break;
-        }
-
-        // There is no meta-depression: the next depression in the hierarchy is
-        // downhill of the one we started in. Therefore, our marginal volume is
-        // contributed to the ocean.
-        if (deps[clabel].ocean_parent){
-          clabel = OCEAN;
-          break;
-        }
-
-        // We weren't contained in this depression, try its parent (the
-        // meta-depression)
-        clabel = deps[clabel].parent;
-      }
+      // This cell contributes volume to some depression or meta-depression: the
+      // first one, going up the hierarchy from the leaf depression the cell is
+      // part of, whose outlet elevation is at least the cell's elevation. If the
+      // search passes through an oceanlink, it ends: any water falling on the
+      // cell will ultimately end up in the ocean and the cell is not contained
+      // by any depression.
+      const auto clabel = containing_depression(label(i), dem(i));
 
       // This cell was the above the outlet of all the metadepressions that
       // could contain it, so its flow goes to the ocean. Therefore, we ignore

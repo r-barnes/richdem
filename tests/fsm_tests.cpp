@@ -753,3 +753,39 @@ TEST_CASE("DH serialization"){
   CHECK(wtd == recovered_wtd);
 }
 #endif
+
+
+
+TEST_CASE("Containing depression is the one found by walking up the hierarchy"){
+  //ContainingDepressionFinder skips up the hierarchy. It must find the same
+  //depression as going up one parent at a time.
+  std::mt19937_64 rng(42);
+  int64_t cells_contained = 0;
+  int64_t max_steps       = 0;
+  for(int t=0;t<50;t++){
+    Array2D<double> dem = (t%2==0) ? random_terrain(rng, 30, 150) : random_integer_terrain(rng, 30, 150);
+    dem.set_edges(-1);
+
+    Array2D<dh_label_t> label   (dem.width(), dem.height(), NO_DEP);
+    Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
+    label.set_edges(OCEAN);
+
+    const auto deps = get_depression_hierarchy<double, Topology::D8>(dem, label, flowdirs);
+    const ContainingDepressionFinder<double> containing_depression(deps);
+
+    for(auto i=dem.i0();i<dem.size();i++){
+      auto    expected = label(i);
+      int64_t steps    = 0;
+      while(expected!=OCEAN && dem(i)>deps.at(expected).out_elev){
+        expected = deps.at(expected).ocean_parent ? OCEAN : deps.at(expected).parent;
+        steps++;
+      }
+      REQUIRE(containing_depression(label(i), dem(i))==expected);
+      cells_contained += (expected!=OCEAN);
+      max_steps        = std::max(max_steps, steps);
+    }
+  }
+  //The test means something only if cells are contained and the hierarchy is deep
+  CHECK(cells_contained>1000);
+  CHECK(max_steps>=5);
+}
