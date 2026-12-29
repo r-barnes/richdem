@@ -128,6 +128,10 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* `get_depression_hierarchy()` raises an error which can be caught if a label is neither
+  `NO_DEP` nor `OCEAN`. Previously, the program ended. It also raises one if a cell which isn't
+  labeled `OCEAN` has a NaN elevation. Previously, it returned a hierarchy which included
+  such cells.
 
 Python:
 
