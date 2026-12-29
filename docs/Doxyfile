@@ -1,5 +1,5 @@
 PROJECT_NAME           = RichDEM
-INPUT                  = ../include/richdem/
+INPUT                  = ../include/richdem/interface.hpp ../include/richdem/io/raster.hpp
 RECURSIVE              = YES
 
 GENERATE_HTML          = NO
@@ -21,3 +21,6 @@ WARNINGS               = YES
 WARN_IF_UNDOCUMENTED   = YES
 WARN_IF_DOC_ERROR      = YES
 #WARN_NO_PARAMDOC       = YES
+PREDEFINED             = USEGDAL
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+EXCLUDE_SYMBOLS        = richdem::detail

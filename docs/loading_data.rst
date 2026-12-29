@@ -1,73 +1,38 @@
-Loading Data
+Loading and Saving Data
 ========================================================
 
-Python
---------------------------------------------------------
-
-Data can be loaded in several ways.
-
-To load from disk, if GDAL is available on your system, almost any form of
-raster data can be easily loaded, like so:
-
-
-GDAL
-~~~~
+RichDEM operates on arrays and doesn't care where they come from. Many libraries
+can read rasters into arrays. One of these is `rasterio
+<https://rasterio.readthedocs.io>`_, which can be used like so:
 
 .. code-block:: python
 
-    import richdem as rd
-    beau = rd.LoadGDAL("beauford.tif")
-
-
-NumPy
-~~~~~
-
-Data can also be loaded from a NumPy array:
-
-.. code-block:: python
-
-    import numpy as np
+    import rasterio
     import richdem as rd
 
-    npa = np.random.random(size=(50,50))
-    rda = rd.rdarray(npa, no_data=-9999)
+    with rasterio.open("dem.tif") as src:
+        dem     = src.read(1)
+        nodata  = src.nodata
+        profile = src.profile
 
-**Note** that !`rd.rdarray()` creates a *view* of the data stored in !`npa`.
-Modifying `rda` will modify `npa`. This prevents unwanted memory from being
-used. If you instead want `rda` to be a new copy of the data, use:
+    filled = rd.fill_depressions(dem, nodata=nodata)
 
-.. code-block:: python
+    # The profile contains the georeferencing of the input
+    with rasterio.open("filled.tif", "w", **profile) as dst:
+        dst.write(filled, 1)
 
-    rda = rd.rdarray(a, no_data=-9999)
-
-
-Saved NumPy Arrays
-~~~~~~~~~~~~~~~~~~
-
-It is possible to save, and load, data to and from a NumPy array like so:
+If the result is a different kind of quantity then its data type and NoData value
+differ from those of the input:
 
 .. code-block:: python
 
-    import numpy as np
-    import richdem as rd
+    accum = rd.flow_accumulation(rd.flow_proportions_d8(filled, nodata=nodata))
 
-    npa = np.random.random(size=(50,50))
-    rda = rd.rdarray(npa, no_data=-9999)
-    np.save('out.npy', rda)
-    loaded = rd.rdarray(np.load('out.npy'), no_data=-9999)
+    profile.update(dtype=accum.dtype, nodata=-1)
+    with rasterio.open("accum.tif", "w", **profile) as dst:
+        dst.write(accum, 1)
 
-This can be done in a compressed format like so:
+The :ref:`command-line tools <command-line-tools>` do all of this for you.
 
-.. code-block:: python
-
-    np.savez('rda', rda=rda)
-    np.load('rda.npz')['rda']
-
-Note that there is not yet a way to save the metadata of an rdarray. (TODO)
-
-
-
-C++
---------------------------------------------------------
-
-TODO
+In C++, `richdem/io/raster.hpp` offers similar functionality using GDAL. See
+:doc:`cpp_api`.

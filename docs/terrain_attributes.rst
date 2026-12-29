@@ -3,7 +3,14 @@ Terrain Attributes
 
 RichDEM can calculate a number of terrain attributes.
 
-.. todo:: TA_SPI TA_CTI
+.. code-block:: python
+
+    slope = rd.slope(dem, cell_size=30, nodata=-9999)
+
+The `cell_size` must be in the same units as the elevations. If they differ,
+multiply slopes and curvatures by the number of horizontal units in a vertical unit.
+For instance, if elevations are in metres and cells are measured in feet, multiply
+by 3.28. The `--zscale` option of `rd_terrain_attribute` does this.
 
 Slope
 --------------------------------------
@@ -12,30 +19,36 @@ Slope
 
 Horn (1981) calculates the slope of a focal cell by using a central difference
 estimation of a surface fitted to the focal cell and its neighbours. The slope
-chosen is the maximum of this surface and can be returned in several formats.
+chosen is the maximum of this surface, given as rise over run. It can be converted
+to other units:
+
+================= ==================================================
+Unit              Conversion
+================= ==================================================
+Percent           `slope * 100`
+Radians           `np.arctan(slope)`
+Degrees           `np.degrees(np.arctan(slope))`
+================= ==================================================
 
 .. plot::
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: terrain_slope
 
     import richdem as rd
     import numpy as np
     
-    beau  = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
-    slope = rd.TerrainAttribute(beau, attrib='slope_riserun')
-    rd.rdShow(slope, axes=False, cmap='jet', figsize=(8,5.5))
+    beau  = np.load('imgs/beauford.npz')['beauford']
+    slope = rd.slope(beau, nodata=-9999)
+    rd.show(slope, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
+================= ==================================================
 Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_slope_riserun()`
-C++               `richdem::TA_slope_percentage()`
-C++               `richdem::TA_slope_degrees()`
-C++               `richdem::TA_slope_radians()`
-================= ==============================
+================= ==================================================
+Python            `richdem.slope(dem)`
+C++               `richdem::slope(...)`
+Command line      `rd_terrain_attribute --attrib slope_riserun`
+================= ==================================================
 
 
 
@@ -45,23 +58,24 @@ Aspect
     Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918
 
 Horn (1981) calculates aspect as the direction of the maximum slope of the focal
-cell. The value returned is in Degrees.
+cell. The value returned is in
+degrees clockwise from the top of the grid. Flat cells have an aspect of -1.
 
 .. plot::
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: terrain_aspect
 
-    aspect = rd.TerrainAttribute(beau, attrib='aspect')
-    rd.rdShow(aspect, axes=False, cmap='jet', figsize=(8,5.5))
+    aspect = rd.aspect(beau, nodata=-9999)
+    rd.show(aspect, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
+================= ==================================================
 Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_aspect()`
-================= ==============================
+================= ==================================================
+Python            `richdem.aspect(dem)`
+C++               `richdem::aspect(...)`
+Command line      `rd_terrain_attribute --attrib aspect`
+================= ==================================================
 
 
 
@@ -88,17 +102,17 @@ curvature of zero indicates a linear slope (C).
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: terrain_profile_curvature
 
-    profile_curvature = rd.TerrainAttribute(beau, attrib='profile_curvature')
-    rd.rdShow(profile_curvature, axes=False, cmap='jet', figsize=(8,5.5))
+    profile_curvature = rd.profile_curvature(beau, nodata=-9999)
+    rd.show(profile_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
+================= ==================================================
 Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_profile_curvature()`
-================= ==============================
+================= ==================================================
+Python            `richdem.profile_curvature(dem)`
+C++               `richdem::profile_curvature(...)`
+Command line      `rd_terrain_attribute --attrib profile_curvature`
+================= ==================================================
 
 
 
@@ -122,17 +136,17 @@ curvature of zero indicates a linear slope (C).
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: terrain_planform_curvature
 
-    planform_curvature = rd.TerrainAttribute(beau, attrib='planform_curvature')
-    rd.rdShow(planform_curvature, axes=False, cmap='jet', figsize=(8,5.5))
+    planform_curvature = rd.planform_curvature(beau, nodata=-9999)
+    rd.show(planform_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
+================= ==================================================
 Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_planform_curvature()`
-================= ==============================
+================= ==================================================
+Python            `richdem.planform_curvature(dem)`
+C++               `richdem::planform_curvature(...)`
+Command line      `rd_terrain_attribute --attrib planform_curvature`
+================= ==================================================
 
 
 
@@ -151,18 +165,75 @@ neighbours. It combines profile and planform curvature.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: terrain_curvature
 
-    curvature = rd.TerrainAttribute(beau, attrib='curvature')
-    rd.rdShow(curvature, axes=False, cmap='jet', figsize=(8,5.5))
+    curvature = rd.curvature(beau, nodata=-9999)
+    rd.show(curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
-================= ==============================
+================= ==================================================
 Language          Command
-================= ==============================
-Python            `richdem.TerrainAttribute()`
-C++               `richdem::TA_curvature()`
-================= ==============================
+================= ==================================================
+Python            `richdem.curvature(dem)`
+C++               `richdem::curvature(...)`
+Command line      `rd_terrain_attribute --attrib curvature`
+================= ==================================================
 
 
 
-.. todo:: In the following diagram, the columns show the planform curves and the rows show the profile curve. The planform columns are positive, negative, and 0—going from left to right. The profiles curves are negative, positive, and 0—going from top to bottom.
+Topographic Wetness Index
+--------------------------------------
+
+    Beven, K.J., Kirkby, M.J., 1979. A physically based, variable contributing area model of basin hydrology. Hydrological Sciences Bulletin 24, 43–69. doi:10.1080/02626667909491834
+
+The topographic wetness index, or compound topographic index, shows where water tends to
+gather: cells which receive a lot of flow and aren't steep enough to shed it quickly. It
+is :math:`\ln(a/\text{slope})`, where :math:`a` is the *specific catchment area*: the area
+upstream of a cell divided by the cell's width. Lesser slopes are raised to `min_slope`
+since the index of flat cells would otherwise be infinite.
+
+Use the slopes of the original terrain rather than those of filled depressions.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    slope    = rd.slope(beau, nodata=-9999)
+    flowdirs = rd.flow_directions_least_cost(beau, nodata=-9999)
+    accum    = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+    wetness  = rd.topographic_wetness_index(accum, slope)
+    rd.show(wetness, axes=False, cmap='jet', figsize=(8,5.5))
+
+================= ==================================================
+Language          Command
+================= ==================================================
+Python            `richdem.topographic_wetness_index(accum, slope)`
+C++               `richdem::topographic_wetness_index(...)`
+Command line      `rd_topographic_wetness_index`
+================= ==================================================
+
+
+
+Stream Power Index
+--------------------------------------
+
+    Moore, I.D., Grayson, R.B., Ladson, A.R., 1991. Digital terrain modelling: A review of hydrological, geomorphological, and biological applications. Hydrological Processes 5, 3–30. doi:10.1002/hyp.3360050103
+
+The stream power index shows where flowing water is able to erode the terrain. It is
+:math:`a\cdot\text{slope}`, where :math:`a` is the specific catchment area, as above. Some
+authors use its logarithm.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    power = rd.stream_power_index(accum, slope)
+    rd.show(np.log1p(power), axes=False, cmap='jet', figsize=(8,5.5))
+
+================= ==================================================
+Language          Command
+================= ==================================================
+Python            `richdem.stream_power_index(accum, slope)`
+C++               `richdem::stream_power_index(...)`
+Command line      `rd_stream_power_index`
+================= ==================================================

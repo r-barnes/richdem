@@ -1,189 +1,188 @@
 /**
   @file
-  @brief Abstract calls to MPI, allowing for transparent serialization and communication stats.
+  @brief Sends objects between MPI processes
 
   Richard Barnes (rbarnes@umn.edu), 2015
 */
-//TODO: Should include parameter definitions for all of these.
 #pragma once
 
 #include <mpi.h>
+
+#include <cereal/archives/binary.hpp>
 #include <cereal/types/string.hpp>
 #include <cereal/types/vector.hpp>
-#include <cereal/types/map.hpp>
-#include <cereal/archives/binary.hpp>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
-#include <iterator>
-#include <sstream>
-#include <cassert>
-#include <iostream>
 
-//For non-busy looping
-#include <thread>
-#include <chrono>
+namespace richdem {
 
-///Used to hide the fact that some variables are used only for assertions.
-#define _unused(x) ((void)x) //TODO: May want to use "throw" instead since failed communication is bad
+/**
+  @brief All of the MPI processes. Only make one, at the start of the program.
 
-typedef uint64_t comm_count_type;      ///< Data type used for storing Tx/Rx byte counts
-typedef std::vector<char> msg_type;    ///< Data type for incoming/outgoing messages
+  Work is divided into numbered items. Item `i` belongs to process `i%size()`. Process
+  0 also gathers everyone's items and scatters items to everyone.
 
-static comm_count_type bytes_sent = 0; ///< Number of bytes sent
-static comm_count_type bytes_recv = 0; ///< Number of bytes received
+  Every process knows which messages to expect, from whom, and in which order.
+  Therefore, there are no tags, no probing, and no messages from "any" process. MPI
+  aborts the program if it encounters an error.
+*/
+class Communicator {
+ public:
+  Communicator(int &argc, char **&argv){
+    MPI_Init(&argc, &argv);
+    MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &my_size);
 
-///@brief Initiate communication (wrapper for MPI_Init)
-void CommInit(int *argc, char ***argv){
-  MPI_Init(argc,argv);
-}
-
-///@brief Convert up to two objects into a combined serialized representation.
-template<class T, class U>
-msg_type CommPrepare(const T* a, const U* b){
-  std::vector<char> omsg;
-  std::stringstream ss(std::stringstream::in|std::stringstream::out|std::stringstream::binary);
-  ss.unsetf(std::ios_base::skipws);
-  cereal::BinaryOutputArchive archive(ss);
-  archive(*a);
-  if(b!=nullptr)
-    archive(*b);
-
-  std::copy(std::istream_iterator<char>(ss), std::istream_iterator<char>(), std::back_inserter(omsg));
-
-  return omsg;
-}
-
-///@brief Convert one object into a serialized representation.
-template<class T>
-msg_type CommPrepare(const T* a, std::nullptr_t){
-  return CommPrepare(a, (int*)nullptr);
-}
-
-///@brief Serialize and send up to two objects.
-template<class T, class U>
-void CommSend(const T* a, const U* b, int dest, int tag){
-  auto omsg = CommPrepare(a,b);
-
-  bytes_sent += omsg.size();
-
-  int ret = MPI_Send(omsg.data(), omsg.size(), MPI_BYTE, dest, tag, MPI_COMM_WORLD);
-  assert(ret==MPI_SUCCESS);
-  _unused(ret);
-}
-
-///@brief Serialize and send a single object
-template<class T>
-void CommSend(const T* a, std::nullptr_t, int dest, int tag){
-  CommSend(a, (int*)nullptr, dest, tag);
-}
-
-///@brief Send a pre-serialized object using non-blocking communication.
-///
-///The object must be pre-serialized because the buffer containing
-///the serialization must persist until the communication is complete. It makes
-///more sense to manage this buffer outside of this library.
-void CommISend(msg_type &msg, int dest, int tag){
-  MPI_Request request;
-  bytes_sent += msg.size();
-  MPI_Isend(msg.data(), msg.size(), MPI_BYTE, dest, tag, MPI_COMM_WORLD, &request);
-}
-
-///@brief Check tag of incoming message. Blocksing.
-int CommGetTag(int from){
-  MPI_Status status;
-  MPI_Probe(from, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
-  return status.MPI_TAG;
-}
-
-///@brief Get my unique process identifier (i.e. rank)
-int CommRank(){
-  int rank;
-  int ret = MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-  assert(ret==MPI_SUCCESS);
-  _unused(ret);
-  return rank;
-}
-
-///@brief How many processes are active?
-int CommSize(){
-  int size;
-  int ret = MPI_Comm_size (MPI_COMM_WORLD, &size);
-  assert(ret==MPI_SUCCESS);
-  _unused(ret);
-  return size;
-}
-
-///@brief Abort; If any process calls this it will kill all the processes.
-void CommAbort(int errorcode){
-  MPI_Abort(MPI_COMM_WORLD, errorcode);
-}
-
-///@brief Receive up to two objects and deserialize them.
-template<class T, class U>
-void CommRecv(T* a, U* b, int from){
-  MPI_Status status;
-
-  if(from==-1)
-    from = MPI_ANY_SOURCE;
-
-  MPI_Probe(from, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
-
-  int msg_size;
-  MPI_Get_count(&status, MPI_BYTE, &msg_size);
-
-  std::stringstream ss(std::stringstream::in|std::stringstream::out|std::stringstream::binary);
-  ss.unsetf(std::ios_base::skipws);
-
-  // Allocate a buffer to hold the incoming data
-  char* buf = (char*)malloc(msg_size);
-  assert(buf!=NULL);
-
-  MPI_Recv(buf, msg_size, MPI_BYTE, from, MPI_ANY_TAG, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-
-  bytes_recv += msg_size;
-
-  ss.write(buf,msg_size);
-  free(buf);
-
-  {
-    cereal::BinaryInputArchive archive(ss);
-    archive(*a);
-    if(b!=nullptr)
-      archive(*b);
+    //The processes already keep all of the cores busy. If each also started a thread
+    //per core, they'd slow each other down. An explicit OMP_NUM_THREADS is respected.
+    #ifdef _OPENMP
+    if(std::getenv("OMP_NUM_THREADS")==nullptr){
+      omp_set_num_threads(1);
+    }
+    #endif
   }
-}
 
-///@brief Receive one object and deserialize it.
-template<class T>
-void CommRecv(T* a, std::nullptr_t, int from){
-  CommRecv(a, (int*)nullptr, from);
-}
+  ~Communicator(){ MPI_Finalize(); }
 
-///@brief Broadcast a message to all of the processes. (TODO: An integer message?)
-template<class T>
-void CommBroadcast(T *datum, int root){
-  MPI_Bcast(datum, 1, MPI_INT, root, MPI_COMM_WORLD);
-}
+  Communicator(const Communicator &) = delete;
+  Communicator &operator=(const Communicator &) = delete;
 
-///@brief Wrap things up politely; call this when all communication is done.
-void CommFinalize(){
-  MPI_Finalize();
-}
+  ///Identifies this process
+  int rank() const { return my_rank; }
 
-///@brief Get the number of bytes sent by this process
-///@return Number of bytes sent by this process
-comm_count_type CommBytesSent(){
-  return bytes_sent;
-}
+  ///Number of processes
+  int size() const { return my_size; }
 
-///@brief Get the number of bytes received by this process
-///@return Number of bytes received by this process
-comm_count_type CommBytesRecv(){
-  return bytes_recv;
-}
+  ///Number of bytes this process has sent
+  uint64_t bytes_sent() const { return total_bytes_sent; }
 
-///@brief Reset message size statistics to zero.
-void CommBytesReset(){
-  bytes_recv = 0;
-  bytes_sent = 0;
+  ///End all of the processes. Otherwise, they'd wait forever for one which failed.
+  [[noreturn]] void abort() const {
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    std::abort(); //MPI_Abort() doesn't return, but isn't marked as such
+  }
+
+  ///Which of `count` items belong to this process
+  std::vector<size_t> my_items(const size_t count) const {
+    std::vector<size_t> ret;
+    for(size_t i=my_rank;i<count;i+=my_size)
+      ret.push_back(i);
+    return ret;
+  }
+
+  /**
+    @brief Bring everyone's items to process 0. All processes must call this.
+
+    @param[in] mine   This process's items, in the order of my_items()
+    @param[in] count  Number of items belonging to all of the processes
+
+    @return On process 0, all of the items. On other processes, nothing.
+  */
+  template<class T>
+  std::vector<T> gather(std::vector<T> mine, const size_t count){
+    if(mine.size()!=my_items(count).size()){
+      throw std::invalid_argument("Tried to gather the wrong number of items!");
+    }
+
+    std::vector<T> all;
+    if(my_rank==0){
+      all.reserve(count);
+      for(size_t i=0;i<count;i++)
+        all.push_back(owner(i)==0 ? std::move(mine[i/my_size]) : receive<T>(owner(i)));
+    } else {
+      for(const auto &item: mine)
+        send(item, 0);
+    }
+    return all;
+  }
+
+  /**
+    @brief Give everyone their items. All processes must call this.
+
+    @param[in] all    On process 0, all of the items. Ignored on other processes.
+    @param[in] count  Number of items belonging to all of the processes
+
+    @return This process's items, in the order of my_items()
+  */
+  template<class T>
+  std::vector<T> scatter(std::vector<T> all, const size_t count){
+    if(my_rank==0 && all.size()!=count){
+      throw std::invalid_argument("Tried to scatter the wrong number of items!");
+    }
+
+    std::vector<T> mine;
+    if(my_rank==0){
+      for(size_t i=0;i<count;i++){
+        if(owner(i)==0){
+          mine.push_back(std::move(all[i]));
+        } else {
+          send(all[i], owner(i));
+        }
+      }
+    } else {
+      for(size_t i=0;i<my_items(count).size();i++)
+        mine.push_back(receive<T>(0));
+    }
+    return mine;
+  }
+
+  ///Combine a value from each process using, e.g., MPI_SUM. The result is only
+  ///meaningful on process 0.
+  double reduce(const double value, const MPI_Op op) const {
+    double ret = value;
+    MPI_Reduce(&value, &ret, 1, MPI_DOUBLE, op, 0, MPI_COMM_WORLD);
+    return ret;
+  }
+
+ private:
+  int my_rank = 0;
+  int my_size = 1;
+  uint64_t total_bytes_sent = 0;
+
+  //MPI counts bytes with an int. Larger messages are sent in pieces of this size.
+  static constexpr uint64_t PIECE = 1<<30;
+
+  int owner(const size_t item) const { return item%my_size; }
+
+  ///Send an object, preceded by its size. Waits until it's safe to continue.
+  template<class T>
+  void send(const T &object, const int to){
+    std::ostringstream ss(std::ios::binary);
+    cereal::BinaryOutputArchive archive(ss);
+    archive(object);
+    const std::string bytes = ss.str();
+    const uint64_t size     = bytes.size();
+    MPI_Send(&size, 1, MPI_UINT64_T, to, 0, MPI_COMM_WORLD);
+    for(uint64_t i=0;i<size;i+=PIECE)
+      MPI_Send(bytes.data()+i, std::min(PIECE, size-i), MPI_BYTE, to, 0, MPI_COMM_WORLD);
+    total_bytes_sent += sizeof(size)+size;
+  }
+
+  ///Wait for an object from a particular process
+  template<class T>
+  T receive(const int from) const {
+    uint64_t size = 0;
+    MPI_Recv(&size, 1, MPI_UINT64_T, from, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    std::string bytes(size, '\0');
+    for(uint64_t i=0;i<size;i+=PIECE)
+      MPI_Recv(&bytes[i], std::min(PIECE, size-i), MPI_BYTE, from, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    std::istringstream ss(bytes, std::ios::binary);
+    T object;
+    cereal::BinaryInputArchive archive(ss);
+    archive(object);
+    return object;
+  }
+};
+
 }

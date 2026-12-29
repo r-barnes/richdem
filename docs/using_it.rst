@@ -1,14 +1,14 @@
 Ways To Use It
 ==============
 
-Python package from PyPI
-------------------------
+Python package
+--------------
 
-Get the package with:
+Enter the `wrappers/pyrichdem` directory and run:
 
 .. code-block:: bash
 
-    pip3 install richdem
+    pip install .
 
 And use:
 
@@ -16,121 +16,95 @@ And use:
 
     import richdem
 
-The command:
-
-    help(richdem)
-
-provides all the relevant documentation.
-
-Python package from source
---------------------------
-
-Enter the `wrappers/pyrichdem` directory and run:
-
-.. code-block:: bash
-
-    python3 setup.py install --user
+The command `help(richdem)` provides all the relevant documentation. This is also
+available at :doc:`python_api`.
 
 
+
+.. _command-line-tools:
 
 As A Command-line Tool
 ----------------------
 
-To get the command-line tools, install the Python package with:
+To get the command-line tools, include the `cli` extra when installing the Python
+package:
 
 .. code-block:: bash
 
-    pip3 install richdem
+    pip install ".[cli]"
 
-The command-line tools are all named `rd_*`, so typing `rd_` on your command-
-line and hitting tab a few times should give you the full list of what's
-available.
+================================ ========================================================
+Tool                             Purpose
+================================ ========================================================
+`rd_fill_depressions`            Fill depressions
+`rd_breach_depressions`          Breach depressions
+`rd_flow_accumulation`           Calculate flow accumulation
+`rd_flow_directions_least_cost`  Determine flow directions without altering the terrain
+`rd_watersheds`                  Label watersheds
+`rd_terrain_attribute`           Calculate slope, aspect, or curvature
+`rd_topographic_wetness_index`   Calculate where water tends to gather
+`rd_stream_power_index`          Calculate the erosive power of flowing water
+`rd_compare`                     Compare two rasters
+`rd_info`                        Display a raster's metadata and processing history
+================================ ========================================================
+
+Run a tool with `--help` to see its arguments. Outputs have the projection,
+geotransform, and other metadata of the input.
+
+Compiling RichDEM's C++ code produces versions of these tools whose names end with
+`.exe`, except for `rd_info`, along with many others. Tools with the same name accept the
+same arguments and give the same results.
 
 
 
 As A Library
 ------------
 
-As an overview, upon compilation, point your library search path to the
-`richdem/include` directory. Include various files using, e.g.
+Link to the `richdem` CMake target and include:
 
 .. code-block:: c++
 
-    #include "richdem/common/Array2D.hpp"
+    #include <richdem/interface.hpp>
 
-All files include extensive documentation. At this stage the location of certain
-functions may be subject to change. This will be noted in the `NEWS` file. (TODO)
+The functions therein operate on your own arrays. For instance:
 
-More concretely, there are a number of compilation options to consider. With the
-GCC compiler the flag `FLAG` is activated by passing the `-DFLAG` command-line
-argument.
+.. code-block:: c++
 
- * `NOPROGRESS` turns off progress bars
+    std::vector<float> dem(width*height), filled(width*height);
 
- * `RICHDEM_DEBUG` turns on line numbers and filenames in RichDEM's output
+    richdem::fill_depressions<float>(
+      {dem.data(),    width, height},
+      {filled.data(), width, height},
+      -9999
+    );
 
- * `RICHDEM_LOGGING` turns on outputs such as notices about memory allocation,
-   intermediate products, various progress indicators, and so on. Enabling this
-   requires inclusion of the `richdem.cpp` file.
+See :doc:`cpp_api` for the details. C++17 or higher is necessary to compile.
 
- * `RICHDEM_GIT_HASH`. this should be set to the git hash of the code you checked
-   out. A value of `RICHDEM_GIT_HASH=$(git rev-parse HEAD)` is usually good.
+There are a number of compilation options to consider. With the GCC compiler the
+flag `FLAG` is activated by passing the `-DFLAG` command-line argument.
 
- * `RICHDEM_COMPILE_TIME`. Date and time the code was compiled. A value of
-   `RICHDEM_COMPILE_TIME=$(date -u +'%Y-%m-%d %H:%M:%S UTC')` is usually good.
+* `RICHDEM_NO_PROGRESS` turns off progress bars
 
- * `USEGDAL`. Indicates that GDAL functionality should be included in the
-   library. This allows reading/writing rasters from various file types. It also
-   complicates compilation slightly, as discussed below.
+* `RICHDEM_DEBUG` turns on line numbers and filenames in RichDEM's output
 
- * `NDEBUG` turns off a bunch of range-checking stuff included in the standard
-   library. Increases speed slightly, butm akes debugging crashes and such more
-   difficult.
+* `RICHDEM_LOGGING` turns on outputs such as notices about memory allocation,
+  intermediate products, various progress indicators, and so on.
 
-Setting up compilation works like this:
+* `USEGDAL` indicates that GDAL functionality should be included in the
+  library. This allows reading/writing rasters from various file types. CMake sets
+  this unless `-DUSE_GDAL=OFF` is used.
 
-.. code-block:: bash
-
-    CXXFLAGS="--std=c++17 -g -O3 -Wall -Wno-unknown-pragmas -Irichdem/include"
-    CXXFLAGS="$CXXFLAGS -DRICHDEM_LOGGING"
-
-C++17 or higher is necessary to compile. Include other RichDEM flags as desired.
-Note that the `-g` flag doesn't slow things down, though it does increase the
-size of your executable somewhat. It's inclusion is always recommended for
-anything other than distributed production code because it makes debugging much
-easier. The `-O3` flag should be replaced by an optimization level or set of
-your choice. `-Wno-unknown-pragmas` hides warning messages from OpenMP if you
-choose not to compile with it. `-Wall` produces many helpful warning messages;
-compiling without `-Wall` is foolish. `-Irichdem/include` connects your code
-with RichDEM.
-
-If you plan to use GDAL, include the following:
-
-.. code-block:: bash
-
-    GDAL_LIBS="`gdal-config --libs`"
-    GDAL_CFLAGS="`gdal-config --cflags` -DUSEGDAL"
-    LIBS="$GDAL_LIBS"
-    CXXFLAGS="$CXXFLAGS $GDAL_CFLAGS"
-
-If you plan to use RichDEM's parallel features include the following:
-
-    LIBS="$LIBS -fopenmp"
-
-Finally, put it all together:
-
-.. code-block:: bash
-
-    g++ $CXXFLAGS -o my_program.exe my_program.cpp $LIBS
+* `NDEBUG` turns off a bunch of range-checking. Increases speed slightly, but makes
+  debugging crashes and such more difficult.
 
 
 
 As A Handy Collection of Tools
 ------------------------------
 
-Running `make` in the `apps` directory will produce a large number of useful
-scripts which are essentially wrappers around standard uses of the RichDEM
-libraries. The [apps/README.md](apps/README.md) file and the apps themselves
+Compiling RichDEM with CMake produces a large number of useful programs in the
+`apps` directory which are essentially wrappers around standard uses of the RichDEM
+libraries. The `apps/README.md` file and the apps themselves
 contain documentation explaining what they all do.
 
 
@@ -140,5 +114,5 @@ For Processing Large Datasets
 
 The `programs` directory contains several programs which have not been converted
 to libraries. This is usually because their functionality is specific and they
-are unlikely to be useful as a library. Each directory contains a makefile and a
+are unlikely to be useful as a library. Each directory contains a
 readme explaining the purpose of the program.

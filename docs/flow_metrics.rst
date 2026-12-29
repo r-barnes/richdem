@@ -11,12 +11,11 @@ leaves it to the user to decide which is appropriate.
 
 Below, the various flow metrics included in RichDEM are discussed.
 
-Wherever possible, algorithms are named according to the named according to
-their creators as well as by the name the authors gave the algorithm. For
-instance, `FM_Rho8` and `FM_FairfieldLeymarieD8` refer to the same function.
-
-All flow metric functions are prefixed with !`FM_`.
-
+Each metric has its own function, such as `richdem.flow_proportions_d8()` in Python
+or `richdem::flow_proportions_d8()` in C++. These determine how each cell's flow is
+divided among its neighbours. Pass the result to `flow_accumulation()` to find how
+much flow passes through each cell. On the command line, choose a metric with the
+`--method` option of `rd_flow_accumulation`.
 
 Note that, in some cases, it is difficult or impossible to include a flow metric
 because the authors have included insufficient detail in their manuscript and
@@ -36,8 +35,8 @@ as follows::
     876
 
 
-Neighbouring cells are accessed by looping through the indices 1 through 8
-(inclusive) of the `dx[]` and `dy[]` arrays.
+This applies to every metric, including those which only use the four neighbours
+1, 3, 5, and 7.
 
 
 
@@ -75,10 +74,16 @@ D8 (O'Callaghan and Mark, 1984)
     O'Callaghan, J.F., Mark, D.M., 1984. The Extraction of Drainage Networks from Digital Elevation Data. Computer vision, graphics, and image processing 28, 323--344.
 
 The D8 method assigns flow from a focal cell to one and only one of its 8
-neighbouring cells. The chosen neighbour is the one accessed via the steepest
-slope. When such a neighbour does not exist, no flow direction is assigned. When
-two or more neighbours have the same slope, the chosen neighbour is the first
-one considered by the algorithm.
+neighbouring cells. The chosen neighbour is the one with the steepest downward
+slope. When no neighbour is lower than the focal cell, no flow direction is
+assigned. When two or more slopes are equally steep, the chosen neighbour is the
+first one considered by the algorithm.
+
+The steepest neighbour isn't always the lowest one because the centres of
+diagonal neighbours are :math:`\sqrt{2}` times farther away. For instance, if a
+cell is 1.0 above its eastern neighbour and 1.2 above its southeastern
+neighbour, then the southeastern neighbour is lower, but its slope is only
+:math:`1.2/\sqrt{2} \approx 0.85`, so the flow goes east.
 
 This is a convergent, deterministic flow method.
 
@@ -86,22 +91,22 @@ This is a convergent, deterministic flow method.
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: flow_metric_d8
 
     import richdem as rd
     import numpy as np
 
-    dem = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
+    dem = np.load('imgs/beauford.npz')['beauford']
 
-    rd.FillDepressions(dem, epsilon=True, in_place=True)
-    accum_d8 = rd.FlowAccumulation(dem, method='D8')
-    d8_fig = rd.rdShow(accum_d8, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    dem = rd.fill_depressions_epsilon(dem, nodata=-9999)
+    accum_d8 = rd.flow_accumulation(rd.flow_proportions_d8(dem, nodata=-9999))
+    d8_fig = rd.show(accum_d8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_OCallaghanD8()` or `richdem::FM_D8()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_d8(dem)`
+C++               `richdem::flow_proportions_d8()`
+================= ==================================================================
 
 
 
@@ -111,10 +116,10 @@ D4 (O'Callaghan and Mark, 1984)
     O'Callaghan, J.F., Mark, D.M., 1984. The Extraction of Drainage Networks from Digital Elevation Data. Computer vision, graphics, and image processing 28, 323--344.
 
 The D4 method assigns flow from a focal cell to one and only one of its 4 north,
-south, east, or west neighbouring cells. The chosen neighbour is the one
-accessed via the steepest slope. When such a neighbour does not exist, no flow
-direction is assigned. When two or more neighbours have the same slope, the
-chosen neighbour is the first one considered by the algorithm.
+south, east, or west neighbouring cells. The chosen neighbour is the lowest one.
+When no neighbour is lower than the focal cell, no flow direction is assigned.
+When two or more neighbours are equally low, the chosen neighbour is the first
+one considered by the algorithm.
 
 This is a convergent, deterministic flow method.
 
@@ -122,22 +127,16 @@ This is a convergent, deterministic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_d4
 
-    import richdem as rd
-    import numpy as np
+    accum_d4 = rd.flow_accumulation(rd.flow_proportions_d4(dem, nodata=-9999))
+    d8_fig = rd.show(accum_d4, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
-    dem = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
-
-    rd.FillDepressions(dem, epsilon=True, in_place=True)
-    accum_d4 = rd.FlowAccumulation(dem, method='D4')
-    d8_fig = rd.rdShow(accum_d4, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
-
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_OCallaghanD4()` or `richdem::FM_D4()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_d4(dem)`
+C++               `richdem::flow_proportions_d4()`
+================= ==================================================================
 
 
 
@@ -147,9 +146,12 @@ Rho8 (Fairfield and Leymarie, 1991)
     Fairfield, J., Leymarie, P., 1991. Drainage networks from grid digital elevation models. Water resources research 27, 709–717.
 
 The Rho8 method apportions flow from a focal cell to one and only one of its 8
-neighbouring cells. To do so, the slope to each neighbouring cell is calculated
-and a neighbouring cell is selected randomly with a probability weighted by the
-slope.
+neighbouring cells. To do so, the slope to each diagonal neighbour is multiplied by a
+random factor and the neighbour with the steepest slope is chosen. The factor's
+distribution is such that, on a plane, flow paths go directly downhill on average.
+
+The `seed` argument determines the random numbers. The same seed always produces
+the same result.
 
 This is a convergent, stochastic flow method.
 
@@ -160,16 +162,16 @@ This is a convergent, stochastic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_rho8
 
-    accum_rho8 = rd.FlowAccumulation(dem, method='Rho8')
-    rd.rdShow(accum_rho8, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    accum_rho8 = rd.flow_accumulation(rd.flow_proportions_rho8(dem, nodata=-9999))
+    rd.show(accum_rho8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_Rho8()` or `richdem::FM_FairfieldLeymarieD8()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_rho8(dem)`
+C++               `richdem::flow_proportions_rho8()`
+================= ==================================================================
 
 
 
@@ -178,10 +180,13 @@ Rho4 (Fairfield and Leymarie, 1991)
 
     Fairfield, J., Leymarie, P., 1991. Drainage networks from grid digital elevation models. Water resources research 27, 709–717.
 
-The Rho4 method apportions flow from a focal cell to one and only one of its 8
-neighbouring cells. To do so, the slope to each neighbouring cell is calculated
-and a neighbouring cell is selected randomly with a probability weighted by the
-slope.
+The Rho4 method apportions flow from a focal cell to one and only one of its 4
+neighbouring cells. To do so, the slope to each vertical neighbour is multiplied by a
+random factor and the neighbour with the steepest slope is chosen. The factor's
+distribution is such that, on a plane, flow paths go directly downhill on average.
+
+The `seed` argument determines the random numbers. The same seed always produces
+the same result.
 
 This is a convergent, stochastic flow method.
 
@@ -192,16 +197,16 @@ This is a convergent, stochastic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_rho4
 
-    accum_rho4 = rd.FlowAccumulation(dem, method='Rho4')
-    rd.rdShow(accum_rho4, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    accum_rho4 = rd.flow_accumulation(rd.flow_proportions_rho4(dem, nodata=-9999))
+    rd.show(accum_rho4, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_Rho4()` or `richdem::FM_FairfieldLeymarieD4()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_rho4(dem)`
+C++               `richdem::flow_proportions_rho4()`
+================= ==================================================================
 
 
 
@@ -212,9 +217,10 @@ Quinn (1991)
 
 The Quinn (1991) method apportions flow from a focal cell to one or more, and
 possibly all, of its 8 neighbouring cells. To do so, the amount of flow
-apportioned to each neighbour is a function :math:`\tan(\beta)^1` of the slope
-:math:`\beta` to that neighbour. This is a special case of the Holmgren (1994)
-method.
+apportioned to each neighbour is proportional to :math:`L \tan(\beta)` where :math:`\beta` is
+the slope to that neighbour and :math:`L` is the length of the contour between it
+and the focal cell: 0.5 for cardinal
+neighbours and :math:`\sqrt{2}/4 \approx 0.354` for diagonal ones.
 
 This is a divergent, deterministic flow method.
 
@@ -222,16 +228,16 @@ This is a divergent, deterministic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_quinn1991
 
-    accum_quinn = rd.FlowAccumulation(dem, method='Quinn')
-    rd.rdShow(accum_quinn, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    accum_quinn = rd.flow_accumulation(rd.flow_proportions_quinn(dem, nodata=-9999))
+    rd.show(accum_quinn, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_Quinn()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_quinn(dem)`
+C++               `richdem::flow_proportions_quinn()`
+================= ==================================================================
 
 
 
@@ -258,16 +264,16 @@ This is a divergent, deterministic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_freeman1991
 
-    accum_freeman = rd.FlowAccumulation(dem, method='Freeman', exponent=1.1)
-    rd.rdShow(accum_freeman, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    accum_freeman = rd.flow_accumulation(rd.flow_proportions_freeman(dem, exponent=1.1, nodata=-9999))
+    rd.show(accum_freeman, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_Freeman()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_freeman(dem, exponent=1.1)`
+C++               `richdem::flow_proportions_freeman()`
+================= ==================================================================
 
 
 
@@ -286,9 +292,11 @@ flow apportioned to neighbour :math:`i` is
 
 .. math::
 
-    f_i = \frac{(\tan \beta_i)^x}{\sum_{j \in N} (tan \beta_j)^x} \forall \tan \beta > 0
+    f_i = \frac{(\tan \beta_i)^x}{\sum_{j \in N} (\tan \beta_j)^x} \quad \forall \tan \beta > 0
 
-This is a generalization of the Quinn (1991) method in which the exponent is 1.
+This has the same form as the Freeman (1991) method, though the recommended
+exponents differ. Unlike the Quinn (1991) method, there is no contour length.
+
 As :math:`x \rightarrow \infty`, this method approximates the D8 method.
 
 Holmgren recommends choosing :math:`x \in [4,6]`.
@@ -299,16 +307,16 @@ This is a divergent, deterministic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_holmgren1994
 
-    accum_holmgren = rd.FlowAccumulation(dem, method='Holmgren', exponent=5)
-    rd.rdShow(accum_holmgren, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    accum_holmgren = rd.flow_accumulation(rd.flow_proportions_holmgren(dem, exponent=5, nodata=-9999))
+    rd.show(accum_holmgren, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_Holmgren()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_holmgren(dem, exponent=5)`
+C++               `richdem::flow_proportions_holmgren()`
+================= ==================================================================
 
 
 
@@ -335,16 +343,16 @@ This is a divergent, deterministic flow method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_metric_tarboton1997
 
-    accum_dinf = rd.FlowAccumulation(dem, method='Dinf')
-    rd.rdShow(accum_dinf, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
+    accum_dinf = rd.flow_accumulation(rd.flow_proportions_dinf(dem, nodata=-9999))
+    rd.show(accum_dinf, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet', vmin=d8_fig['vmin'], vmax=d8_fig['vmax'])
 
-================= ==============================
+================= ==================================================================
 Language          Command
-================= ==============================
-C++               `richdem::FM_Tarboton()` or `richdem::FM_Dinfinity()`
-================= ==============================
+================= ==================================================================
+Python            `richdem.flow_proportions_dinf(dem)`
+C++               `richdem::flow_proportions_dinf()`
+================= ==================================================================
 
 
 
@@ -353,9 +361,7 @@ Side-by-Side Comparisons of Flow Metrics
 
 .. plot::
     :width:   800pt
-    :height:  600pt
     :context: close-figs
-    :outname: flow_metric_comparison
 
     metrics = (
       ('D8',       accum_d8      ),
@@ -375,7 +381,7 @@ Side-by-Side Comparisons of Flow Metrics
     #Flatten list
     axs = [item for sublist in axs for item in sublist]
 
-    vmin, vmax = np.nanpercentile(subr(accum_d4), [2, 98])
+    vmin, vmax = np.percentile(subr(accum_d4), [2, 98])
 
     for i, met in enumerate(metrics):
       axs[i].imshow(subr(met[1]), vmin=vmin, vmax=vmax, cmap='jet')
@@ -389,24 +395,21 @@ nonetheless, they are different:
 
 .. plot::
     :width:   800pt
-    :height:  600pt
     :context: close-figs
-    :outname: flow_metric_quinn_freeman_compare
 
     quinn_freeman_diff = accum_quinn - accum_freeman
-    rd.rdShow(quinn_freeman_diff, figsize=(8,5.5), axes=False, cmap='jet', ignore_colours=[0])
+    rd.show(quinn_freeman_diff, figsize=(8,5.5), axes=False, cmap='jet', ignore=[0])
 
 
 
 Accessing Flow Proportions Directly
 ===================================
 
-In higher-level languages the foregoing flow proportions can be access via the
-flow proportions command, such as follows:
+The foregoing flow proportions can be accessed as follows:
 
 .. code-block:: python
 
-    bprops = rd.FlowProportions(dem=beau, method='D8')
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
 
 This command returns a matrix with the same width and height as the input, but
 an extra dimension which assigns each `(x,y)` cell 9 single-precision floating-
@@ -415,7 +418,8 @@ point values.
 The zeroth of these values is used for storing status information about the cell
 as a whole. If the 0th value of the area is `0` then the cell produces flow; if
 it is `-1`, then the cell produces no flow; if it is `-2`, then the cell is a
-NoData cell. The following eight values indicate the proportion of the cells
+NoData cell. Cells on the edge of the grid don't produce flow. The following eight
+values indicate the proportion of the cells
 flow directed to the neighbour corresponding to the index of that value where
 the neighbours are defined as in `Flow Coordinate System`_.
 
@@ -423,6 +427,6 @@ For instance, the values::
 
     0 0.25 0.25 0.25 0.25 0 0 0 0
 
-direct 25% of a cell's flow to the northwest, north, northeast, and east.
+direct 25% of a cell's flow to the west, northwest, north, and northeast.
 
 These values can be manipulated and used to generate custom flow accumulations.

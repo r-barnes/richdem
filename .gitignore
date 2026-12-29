@@ -11,3 +11,6 @@ build/
 .vscode/
 *.log
 *.so
+docs/.build/
+*.egg-info/
+docs/.build-log.txt

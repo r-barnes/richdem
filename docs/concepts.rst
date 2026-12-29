@@ -5,197 +5,121 @@ Gridded Data
 -----------------------------------
 
 RichDEM assumes that data is provided in the form of a rectangular grid of cells
-with some *width* and *height*. Furthermore, the data comprising this grid must
-be laid out in a flat array such that the value of any cell `(x,y)` can be
-accessed via the equation `y*width+x`. This is known as **row-major** ordering.
+with some *width* and *height*.
 
-Data can be passed to RichDEM in one of three ways.
+In C++, a grid is any contiguous block of memory in which the value of cell
+`(x,y)` is at the index `y*width+x`. This is known as **row-major** ordering. A
+`richdem::GridView` describes such a grid. It doesn't own the memory, so RichDEM
+can be used with whichever arrays your code already has.
 
-  1. Data can be loaded via GDAL. GDAL handles the heavy lifting of ensuring
-     that data is loaded in a form which complies with the above assumptions.
+In Python, a grid is a two-dimensional NumPy array indexed as `[y,x]`. RichDEM
+makes a contiguous copy if the array isn't row-major.
 
-  2. Data can be manually added to a `richdem::Array2D<T>` object (C++) or a 
-     `richdem.rdarray` object (Python).
-
-  3. A `richdem::Array2D<T>` (C++) or `richdem.rdarray` (Python) object can be
-     used to wrap existing row-major memory. This capability allows RichDEM to
-     easily integrate with existing code.
+Functions don't modify their inputs. In C++, results are written to a grid you
+provide. If this is the same as the input, the operation happens in place.
 
 
 
 Metadata
 -----------------------------------
 
-A RichDEM array is accompanied by several kinds of metadata. These can be loaded
-by GDAL or specified manually.
+RichDEM's algorithms operate on numbers. Projections, geotransforms, and other
+information about where the numbers came from don't affect the results, so
+functions neither accept nor return them. If the size of a cell matters, as it does
+for slopes, the function has an argument for it.
 
- - A **NoData value**, as discussed below.
- - A **projection**. This is, typically, a PROJ4 or WKT string that identifies 
-   the projection the data maps to. The choice of projection does not affect
-   RichDEM's operations.
- - A **geotransform**. This is a six element array which determines where in a
-   projection a RichDEM array's data is located, as well as the cell sizes.
-   Further details are below. This setting does affect how RichDEM processes
-   data.
- - A **metadata** entry which contains arbitrary metadata strings such as 
-   `PROCESSING_HISTORY` (see below).
-
-
-
-Geotransform
------------------------------------
-
-A **geotransform** is a six element array which determines where in a
-projection a RichDEM array's data is located, as well as the cell sizes. In
-python, the geotransform must be a 6 element tuple.
-
-Typically, the geotransform is an affine transform consisting of six
-coefficients which map pixel/line coordinates into a georeferenced space using
-the following relationship:
-
-    Xgeo = GT(0) + Xpixel*GT(1) + Yline*GT(2)
-    Ygeo = GT(3) + Xpixel*GT(4) + Yline*GT(5)
-
-In case of north up images, the `GT(2)` and `GT(4)` coefficients are zero, and
-the `GT(1)` is pixel width, and `GT(5)` is pixel height. The `(GT(0),GT(3))`
-position is the top left corner of the top left pixel of the raster.
-
-Note that the pixel/line coordinates in the above are from `(0.0,0.0)` at the
-top left corner of the top left pixel to (width_in_pixels,height_in_pixels) at
-the bottom right corner of the bottom right pixel. The pixel/line location of
-the center of the top left pixel would therefore be `(0.5,0.5)`
-
-(Text drawn from GDAL documentation.)
+The command-line tools copy the projection, geotransform, and other metadata of
+their input to their output.
 
 
 
 NoData values
 -----------------------------------
 
-RichDEM recognizes cells with a *NoData* value and treats them in special ways.
-The *NoData* value is a number, such as `-9999` which represents a cell that
-isn't part of a data set.
+DEMs often contain cells for which there is no data. These are marked with a special
+*NoData* value, such as `-9999`.
 
-In depression-filling and the determination of flow directions, *NoData* cells
-are treated as having a lower elevation than any other cell, which enforces
-drainage to the edge of the DEM.
+This value must be passed to each function using the `nodata` argument (Python) or
+`no_data` argument (C++). It can be any value the grid can hold, including NaN. If
+it isn't specified, every cell contains data. In this case, it's an error for the
+grid to contain NaN or infinite values.
 
-Because *NoData* values fundamental affect operations, RichDEM requires that you
-specify what *NoData* value it should use.
+The value itself doesn't affect the results. In particular, it doesn't need to be
+lower than the elevations.
+
+Water can drain into *NoData* cells. This enforces drainage to the edge of the data,
+even when this isn't the edge of the grid. Whatever the flow metric, a cell beside a
+*NoData* cell sends all of its flow there.
 
 It is important that you choose a value that doesn't correspond to any of your
-actual data values. In 1-byte/8-bit DEMs this may not be possible since there
-are only 256 distinct values available. In this case, you should cast your data
-to a 2-byte/16-bit form and choose a *NoData* value that is not in the range
-`0-255`.
+actual data values. In 8-bit DEMs this may not be possible since there are only 256
+distinct values available. In this case, convert your data to a larger type first.
 
-Other terrain analysis programs may use a binary masking array to indicate which
-cells are *NoData*. RichDEM does not do this because usually a minority of cells
-are *NoData* and a separate array increases the amount of memory used and
-reduces cache utilization, both of which may reduce performance.
+Outputs mark *NoData* cells too. The mark depends on the function, but not on the type
+of the input:
 
-================= =================== ========================
-Language          Set                 Get
-================= =================== ========================
-Python            `rda.no_data=-1`    `rda.no_data`
-C++               `rda.setNoData(-1)` `rda.noData( )`
-================= =================== ========================
+============================ ==================================================
+Output                       Value of *NoData* cells
+============================ ==================================================
+Elevations                   Unchanged
+Flow accumulation            -1. Unlike NaN, integers can hold this
+Flow proportions             The first of the cell's nine values is -2
+D8 flow directions           255
+Watershed labels             -1. Other labels are positive
+Slope, aspect, and curvature NaN, since other numbers could be genuine results
+============================ ==================================================
+
+It's an error to specify a value which the grid can't hold, such as -9999 for 8-bit
+unsigned integers. The command-line tools ignore such values since files often contain
+them.
+
+NumPy's masked arrays aren't accepted. Use their `filled()` method to convert them.
 
 
 
 Processing History
 -----------------------------------
 
-RichDEM automagically keeps track of what operations are performed on your data.
-This means that your outputs will contain an exact record of what operations
-were used to produce them. This helps ensure reproducibility. And, remember,
-good science is reproducible science.
+The command-line tools keep track of what operations are performed on your data.
+This means that your outputs will contain an exact record of what operations were
+used to produce them. This helps ensure reproducibility. And, remember, good
+science is reproducible science.
 
-In the following, a series of operations is performed and the Processing History
-is then examined.
-
-.. code-block:: python
-
-    import richdem as rd
-    dem   = rd.LoadGDAL("../data/beauford.tif")
-    rd.FillDepressions(dem, epsilon=False, in_place=True)
-    accum = rd.FlowAccumulation(dem, method='D8')
-    rd.SaveGDAL('/z/out.tif', accum)
-    print(accum.metadata['PROCESSING_HISTORY'])
-
-The processing history of a saved dataset can be viewed using a few different
-commands:
+For instance, after running
 
 .. code-block:: bash
 
-    gdalinfo /z/out.tif
-    rd_info  /z/out.tif
+    rd_fill_depressions beauford.tif filled.tif --gradient
+    rd_flow_accumulation  filled.tif   accum.tif  --method D8
 
-The processing history appears as follows.
+the processing history can be viewed using either of these commands:
 
-.. code-block:: text
+.. code-block:: bash
 
-    2017-12-20 17:55:19.892388 UTC | RichDEM (Python 0.0.4) (hash=e02d5e2, hashdate=2017-12-19 23:52:52 -0600) | LoadGDAL(filename=../data/beauford.tif, no_data=-9999.0)
-    2017-12-20 17:55:19.900234 UTC | RichDEM (Python 0.0.4) (hash=e02d5e2, hashdate=2017-12-19 23:52:52 -0600) | FillDepressions(dem, epsilon=False)
-    2017-12-20 17:55:20.514098 UTC | RichDEM (Python 0.0.4) (hash=e02d5e2, hashdate=2017-12-19 23:52:52 -0600) | FlowAccumulation(dem, method=D8)
+    gdalinfo accum.tif
+    rd_info  accum.tif
 
-Note that the **first column** is the time at which the operation was performed,
-the **second column** is the program which performed the operation, and the
-**third column** is the command which was run.
+It contains a line for each operation. This consists of the time at which the
+operation was performed, the version of RichDEM which performed it, and the command
+which was run.
 
-================= ==============================
-Language          Command
-================= ==============================
-Python            `rda.metadata`
-C++               `rda.metadata`
-================= ==============================
-
-
-In-Place Operations
------------------------------------
-
-To save memory RichDEM performs some operations, such as depression-filling, in
-place. This means that the data is modified and the original data will be lost
-unless it has been copied.
-
-For instance, in Python `FillDepressions` has two distinct forms:
-
-.. code-block:: python
-
-    #In-place filling, no return value
-    rd.FillDepressions(dem, in_place=True)
-    #Fill a copy
-    dem_filled = rd.FillDepressions(dem, in_place=False)
-
-whereas in C++, a copy must be made:
-
-.. code-block:: python
-
-    #In-place filling, no return value
-    richdem::FillDepressions(dem)
-
-    #Fill a copy
-    auto demcopy = dem; //TODO: Make sure this syntax is right
-    richdem::FillDepressions(demcopy)
 
 
 Topology
 -----------------------------------
 
 RichDEM offers two topologies, though not all functions differentiate between
-them. Thse are:
+them. These are:
 
- - **D8**: The cells are arranged in a regular, rectilinear grid. Each cell
-           connects with each of its neighbouring cells.
+- **D8**: Each cell connects with each of its eight neighbouring cells.
 
- - **D4**: The cells are arranged in a regular, rectilnear grid. Each cell
-           connects with the cells to its north, south, east, and west (the
-           cells up, down, left, and right of it).
+- **D4**: Each cell connects with the cells to its north, south, east, and west
+  (the cells up, down, left, and right of it).
 
-In C++, the foregoing topologies are accessed via the :code:`Topology`
-enumeration, similar to the following:
+.. code-block:: python
+
+    richdem.fill_depressions(dem, topology="D4")
 
 .. code-block:: c++
 
-    FillDepressions<Topology::D8>(dem);
-    FillDepressions<Topology::D4>(dem);
+    richdem::fill_depressions<float>(dem, out, no_data, richdem::Topology::D4);

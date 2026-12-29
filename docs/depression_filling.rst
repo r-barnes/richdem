@@ -13,7 +13,7 @@ Depressions, Pits, and Sinks
 Depressions have been called by a variety of names. To clarify this mess,
 Lindsay (2016) provides a typology. This typology is followed here.
 
-.. image:: imgs/Lindsay2016_depression_typology.png
+.. image:: imgs/lindsay2016_depression_typology.png
 
 
 Original DEM
@@ -25,13 +25,12 @@ For reference, the original DEM appears as follows:
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: depression_original
 
     import richdem as rd
     import numpy as np
     
-    beau    = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
-    beaufig = rd.rdShow(beau, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    beau    = np.load('imgs/beauford.npz')['beauford']
+    beaufig = rd.show(beau, nodata=-9999, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 
 Complete Filling
@@ -46,10 +45,9 @@ The result looks as follows:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: depression_complete
 
-    beau_filled    = rd.FillDepressions(beau, in_place=False)
-    beaufig_filled = rd.rdShow(beau_filled, ignore_colours=[0], axes=False, cmap='jet', vmin=beaufig['vmin'], vmax=beaufig['vmax'], figsize=(8,5.5))
+    beau_filled    = rd.fill_depressions(beau, nodata=-9999)
+    beaufig_filled = rd.show(beau_filled, nodata=-9999, ignore=[0], axes=False, cmap='jet', vmin=beaufig['vmin'], vmax=beaufig['vmax'], figsize=(8,5.5))
 
 We can visualize the difference between the two like so:
 
@@ -57,18 +55,18 @@ We can visualize the difference between the two like so:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: depression_complete_original_diff
 
     beau_diff    = beau_filled - beau
-    beaufig_diff = rd.rdShow(beau_diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    beaufig_diff = rd.show(beau_diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 Complete Filling is available via the following commands:
 
 ================= ==============================
 Language          Command
 ================= ==============================
-Python            `richdem.FillDepressions()`
-C++               `richdem::FillDepression<Topology>()`
+Python            `richdem.fill_depressions(dem)`
+C++               `richdem::fill_depressions(...)`
+Command line      `rd_fill_depressions`
 ================= ==============================
 
 +----------------+--------------------------------------+
@@ -90,7 +88,7 @@ every cell in the region is raised some small amount, ε, above cells which are
 closer to a depression's spill point.
 
 This must be done carefully. In floating-point DEMs, the value ε is non-constant
-and must be chosen using the !`std::nextafter` function. If a depression is too
+and must be chosen using the `std::nextafter` function. If a depression is too
 large, the imposed gradient may result in the interior of the depression being
 raised above the surrounding landscape. Using `double` instead of `float`
 reduces the potential for problems at a cost of twice the space used. If a
@@ -103,11 +101,10 @@ DEM like so:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: depression_eps_diff
 
-    beau_epsilon         = rd.FillDepressions(beau, epsilon=True, in_place=False)
+    beau_epsilon         = rd.fill_depressions_epsilon(beau, nodata=-9999)
     beau_eps_diff        = beau_epsilon - beau
-    beaufig_eps_diff     = rd.rdShow(beau_eps_diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    beaufig_eps_diff     = rd.show(beau_eps_diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 We can visualize the difference between the epsilon-filled DEM and the
 completely-filled DEM as follows. Note that elevation increases with distance
@@ -117,16 +114,16 @@ from the depression's outlet: this is the effect of the epsilon.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: depression_filled_eps_diff
 
     beau_diffeps_diff    = beau_epsilon - beau_filled
-    beaufig_diffeps_diff = rd.rdShow(beau_diffeps_diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    beaufig_diffeps_diff = rd.show(beau_diffeps_diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 ================= ============================================
 Language          Command
 ================= ============================================
-Python            `richdem.FillDepressions()`
-C++               `richdem::FillDepressionsEpsilon<Topology>()`
+Python            `richdem.fill_depressions_epsilon(dem)`
+C++               `richdem::fill_depressions_epsilon(...)`
+Command line      `rd_fill_depressions --gradient`
 ================= ============================================
 
 +-------------------+--------------------------------------------+
@@ -137,3 +134,19 @@ C++               `richdem::FillDepressionsEpsilon<Topology>()`
 |                   | - May create elevated regions              |
 |                   | - Success may depend on data type          |
 +-------------------+--------------------------------------------+
+
+
+
+Filling Small Depressions
+----------------------------
+
+Small depressions are often errors, whereas large ones are often real. Only filling
+depressions which have at most a given number of cells leaves the large ones alone.
+
+================= ===============================================
+Language          Command
+================= ===============================================
+Python            `richdem.fill_small_depressions(dem, max_size)`
+C++               `richdem::fill_small_depressions(...)`
+Command line      `rd_fill_depressions --max-size`
+================= ===============================================

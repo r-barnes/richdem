@@ -6,11 +6,10 @@ Beauford Watershed, Minnesota, USA is frqeuently used as an example dataset.
 .. plot::
     :width: 800pt
     :include-source:
-    :outname: beauford_example
 
     import richdem as rd
     import numpy as np
 
-    beau = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
+    beau = np.load('imgs/beauford.npz')['beauford']
     
-    rd.rdShow(beau, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    rd.show(beau, nodata=-9999, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))

@@ -4,7 +4,7 @@ Design Philosophy
 The design of RichDEM is guided by these principles:
 
 - **Algorithms will be well-tested.** Every algorithm is verified by a rigorous
-  testing procedure. See below.
+  testing procedure. See :doc:`testcorrect`.
 
 - **Algorithms will be fast, without compromising safety and accuracy.** The
   algorithms used in RichDEM are state of the art, permitting analyses that
@@ -38,5 +38,5 @@ The design of RichDEM is guided by these principles:
 - **Analyses will be reproducible.** Every time you run a RichDEM command that
   command is logged and timestamped in the output data, along with the version
   of the program you created the output with. Additionally, a history of all
-  previous manipulations to the data is kept. Use `rd_view_processing_history`
-  to see this.**
+  previous manipulations to the data is kept. Use `rd_info`
+  to see this.

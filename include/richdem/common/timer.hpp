@@ -33,8 +33,9 @@ class Timer{
 
     ///Start the timers. Throws an exception if timer was already running.
     void start(){
-      if(running)
+      if(running){
         throw std::runtime_error("Timer was already started!");
+      }
       running=true;
       start_time = clock::now();
     }
@@ -44,8 +45,9 @@ class Timer{
     ///
     ///@return The accumulated time in seconds.
     double stop(){
-      if(!running)
+      if(!running){
         throw std::runtime_error("Timer was already stopped!");
+      }
       running=false;
 
       const auto end_time = clock::now();
@@ -60,8 +62,9 @@ class Timer{
     ///
     ///@return The timer's accumulated time, in seconds.
     double accumulated(){
-      if(running)
+      if(running){
         throw std::runtime_error("Timer is still running!");
+      }
       return accumulated_time;
     }
 
@@ -70,8 +73,9 @@ class Timer{
     ///
     ///@return Time since the timer was started and current moment, in seconds.
     double lap(){
-      if(!running)
+      if(!running){
         throw std::runtime_error("Timer was not started!");
+      }
       const auto lap_time = clock::now();
       return timediff(start_time,lap_time);
     }

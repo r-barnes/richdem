@@ -1,100 +1,118 @@
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/logger.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/progress_bar.hpp>
 
+#include <cassert>
+#include <cstdint>
 #include <queue>
+#include <stdexcept>
 
 namespace richdem {
 
-
 /**
-  @brief  Calculate flow accumulation from a flow metric array
+  @brief  Calculate flow accumulation from flow proportions
   @author Richard Barnes (rbarnes@umn.edu)
 
-  Given a flow metric function \p func, this calculations the flow accumulation.
+  @param[in]     props   Array of `9*accum.size()` proportions, as described in
+                         flowmet/apportion.hpp. Proportions which aren't positive,
+                         including NaN, indicate no flow. Cells on the edge of the
+                         grid must not direct flow off of it; this isn't checked.
+  @param[in,out] accum   Initially, the amount of flow each cell generates. This must
+                         not be negative or NaN, except in NoData cells. A good
+                         default is 1, in which case the result is the number of
+                         cells whose flow passes through each cell. Afterwards, the
+                         flow passing through each cell, including the flow
+                         generated within the cell itself.
 
-  @param[in]     func         The flow metric to use
-  @param[in]     &elevations  An elevation field
-  @param[in,out] &accum       Accumulation matrix: must be already initialized
-  @param[in]     args         Arguments passed to the flow metric (e.g. exponent)
-
-  @pre
-    1. The accumulation matrix must already be initialized to the amount of flow
-       each cell will generate. A good default value is 1, in which case the
-       accumulation matrix will be modified to show how many cells' flow
-       ultimately passes through each cell.
-
-  @post
-    1. \p accum is modified so that each cell indicates how much upstrema flow
-       passes through it (in addition to flow generated within the cell itself).
+  Throws `std::invalid_argument` if flow goes in a loop or a cell generates negative flow.
 */
 template<class A>
-void FlowAccumulation(const Array3D<float> &props, Array2D<A> &accum){
+void flow_accumulation_in_place(const float *const props, Array2D<A> &accum){
+  using i_t = int64_t;
+
   Timer overall;
   overall.start();
 
   RDLOG_ALG_NAME<<"Generic Flow Accumulation Algorithm";
 
-  accum.setNoData(ACCUM_NO_DATA);
+  accum.set_no_data(ACCUM_NO_DATA);
 
-  if(accum.width()!=props.width() || accum.height()!=props.height())
-    throw std::runtime_error("Accumulation array must have same dimensions as proportions array!");
+  const i_t  size       = accum.size();
+  const auto is_no_data = [&](const i_t i){ return props[9*i]==NO_DATA_GEN; };
+
+  //Calls func(neighbour, proportion) for each cell which receives flow from ci
+  const auto for_receivers = [&](const i_t ci, const auto func){
+    for(int n=1;n<=8;n++){
+      const float p = props[9*ci+n];
+      if(!(p>0)){ //False for NaN, so NaN doesn't direct flow
+        continue;
+      }
+      const i_t ni = ci+accum.nshift(n);
+      if(!is_no_data(ni)){
+        func(ni, p);
+      }
+    }
+  };
+
+  //A negative accumulation could be mistaken for NoData
+  for(i_t i=0;i<size;i++)
+    if(!(accum(i)>=0) && !is_no_data(i)){ //True for NaN
+      throw std::invalid_argument("The weights must not be negative or NaN!");
+    }
 
   //Create dependencies array
   RDLOG_PROGRESS<<"Creating dependencies array..."<<std::endl;
-  Array2D<int8_t> deps(props, 0);
-  for(int y=1;y<props.height()-1;y++)
-  for(int x=1;x<props.width()-1;x++){
-    const int ci = accum.xyToI(x,y);
-    if(props.isNoData(ci))
-      continue;
-    for(int n=1;n<=8;n++)
-      if(props(x,y,n)>0){
-        const int ni = ci + accum.nshift(n);
-        deps(ni)++;
-      }
-  }
+  Array2D<int8_t> deps(accum.width(), accum.height(), 0);
+  for(i_t i=0;i<size;i++)
+    if(!is_no_data(i)){
+      for_receivers(i, [&](const i_t ni, float){ deps(ni)++; });
+    }
 
   //Find sources
   std::queue<int> q;
-  for(auto i=deps.i0();i<deps.size();i++)
-    if(deps(i)==0 && !props.isNoData(i))
+  i_t processed = 0;
+  for(i_t i=0;i<size;i++)
+    if(is_no_data(i)){
+      processed++;
+    } else if(deps(i)==0){
       q.emplace(i);
+    }
 
   RDLOG_DEBUG<<"Source cells found = "<<q.size(); //TODO: Switch log target
 
   RDLOG_PROGRESS<<"Calculating flow accumulation...";
   ProgressBar progress;
-  progress.start(props.size());
+  progress.start(size);
   while(!q.empty()){
     ++progress;
 
     const auto ci = q.front();
     q.pop();
-
-    assert(!props.isNoData(ci));
+    processed++;
 
     const auto c_accum = accum(ci);
-
-    for(int n=1;n<=8;n++){
-      if(props.getIN(ci,n)<=0) //No Flow in this direction or other flags
-        continue;
-      const int ni = ci+accum.nshift(n);
-      if(props.isNoData(ni))
-        continue;
-      accum(ni) += props.getIN(ci,n)*c_accum;
-      if(--deps(ni)==0)
+    for_receivers(ci, [&](const i_t ni, const float p){
+      //Converting large integers to `float` would alter them
+      accum(ni) += static_cast<double>(p)*c_accum;
+      if(--deps(ni)==0){
         q.emplace(ni);
+      }
       assert(deps(ni)>=0);
-    }
+    });
   }
   progress.stop();
 
-  for(auto i=props.i0();i<props.size();i++)
-    if(props.isNoData(i))
-      accum(i) = accum.noData();
+  //Cells in a loop wait for each other forever
+  if(processed!=size){
+    throw std::invalid_argument("The flow proportions contain a loop!");
+  }
+
+  for(i_t i=0;i<size;i++)
+    if(is_no_data(i)){
+      accum(i) = accum.no_data();
+    }
 
   RDLOG_TIME_USE<<"Wall-time       = "<<overall.stop()<<" s"     ;
 }

@@ -41,7 +41,7 @@ std::string_view log_flag_chars_end(LogFlag flag){
   }
 }
 
-void RDLOGfunc(const LogFlag flag, const char* file, const char* func, unsigned line, const std::string &msg) {
+void rdlog_func(const LogFlag flag, const char* file, const char* func, unsigned line, const std::string &msg) {
   (void)file; // Suppress unused variable warning
   (void)func; // Suppress unused variable warning
   (void)line; // Suppress unused variable warning

@@ -28,8 +28,10 @@ The Barnes (2014) flat resolution algorithm routes flow both towards the edges
 of flats and away from the high areas surrounding them. The result is an
 aesthetically pleasing drainge pattern.
 
-It can do so either by adjust the elevations of the DEM's cells or by adjusting
-flow metrics derived from the DEM.
+It does so by adjusting the elevations of the DEM's cells.
+
+It can also assign flow directions without adjusting elevations. In C++, this is
+available as `richdem::resolve_flats_flowdirs()`. The `rd_d8_flowdirs.exe` app uses it.
 
 
 
@@ -41,7 +43,7 @@ region is raised some small amount, ε, above cells which are closer to a
 depression's spill point and farther from its surrounding high areas.
 
 This must be done carefully. In floating-point DEMs, the value ε is non-constant
-and must be chosen using the !`std::nextafter` function. If a depression is too
+and must be chosen using the `std::nextafter` function. If a depression is too
 large, the imposed gradient may result in the interior of the depression being
 raised above the surrounding landscape. Using `double` instead of `float`
 reduces the potential for problems at a cost of twice the space used. If a
@@ -55,22 +57,21 @@ that looks like this:
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: flat_resolution_dep_fill_epsilon
 
     import richdem as rd
     import numpy as np
 
     #Load dataset
-    beau        = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
+    beau        = np.load('imgs/beauford.npz')['beauford']
 
     #Fill the depression entirely
-    beau_filled = rd.FillDepressions(beau, epsilon=False, in_place=False)
+    beau_filled = rd.fill_depressions(beau, nodata=-9999)
 
     #Construct the epsilon drainage surface via filling
-    beau_eps    = rd.FillDepressions(beau, epsilon=True, in_place=False)
+    beau_eps    = rd.fill_depressions_epsilon(beau, nodata=-9999)
 
     diff    = beau_eps - beau_filled
-    rd.rdShow(diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    rd.show(diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 In contrast, the Barnes (2014) convergent elevation adjustment looks like this:
 
@@ -78,13 +79,12 @@ In contrast, the Barnes (2014) convergent elevation adjustment looks like this:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flat_resolution_barnes2014_epsilon
 
     #Resolve flats by imposing a convergent epsilon gradient
-    beau_flat_eps = rd.ResolveFlats(beau_filled, in_place=False)
+    beau_flat_eps = rd.resolve_flats(beau_filled, nodata=-9999)
 
     diff    = beau_flat_eps - beau_filled
-    rd.rdShow(diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    rd.show(diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 The difference versus the depression-filling epsilon adjustment appears as
 follows. Note the deep V-shaped notches in the flats indicating the increased
@@ -94,17 +94,16 @@ convergence of the Barnes (2014) method.
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flat_resolution_diff_df_b2014
 
     diff    = beau_flat_eps - beau_eps
-    rd.rdShow(diff, ignore_colours=[0], axes=False, cmap='jet', figsize=(8,5.5))
+    rd.show(diff, ignore=[0], axes=False, cmap='jet', figsize=(8,5.5))
 
 
 ================= ============================================
 Language          Command
 ================= ============================================
-Python            `richdem.rdResolveFlats()`
-C++               `richdem::ResolveFlatsEpsilon()`
+Python            `richdem.resolve_flats(dem)`
+C++               `richdem::resolve_flats(...)`
 ================= ============================================
 
 +-------------------+--------------------------------------------+
@@ -115,12 +114,3 @@ C++               `richdem::ResolveFlatsEpsilon()`
 |                   | - May create elevated regions              |
 |                   | - Success may depend on data type          |
 +-------------------+--------------------------------------------+
-
-
-
-Flow Metric Adjustment
-----------------------
-
-.. todo:: TODO: Flow metric adjustment
-
-TODO

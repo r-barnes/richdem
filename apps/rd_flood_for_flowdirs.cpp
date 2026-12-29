@@ -1,58 +1,47 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/Barnes2014.hpp>
-#include <richdem/flats/flat_resolution.hpp>
-#include <richdem/methods/d8_methods.hpp>
+#include <richdem/interface.hpp>
+#include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
+
+#include "views.hpp"
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputname, std::string analysis, Array2D<T> elevations) {
-  bool flipH       = false;  // TODO
-  bool flipV       = false;
-  std::string flip = "noflip";
+int perform_algorithm(std::string outputname, std::string analysis, Raster<T> raster) {
+  auto& elevations = raster.grid;
 
-  if (flip == "fliph")
-    flipH = true;
-  else if (flip == "flipv")
-    flipV = true;
-  else if (flip == "fliphv")
-    flipH = flipV = true;
-  else if (flip != "noflip") {
-    std::cerr << "Unrecognised flip directive." << std::endl;
-    return -1;
+  // Orientate the raster so that x increases to the east and y to the south
+  const auto gt    = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  const bool flipH = gt[1] < 0;
+  const bool flipV = gt[5] > 0;
+
+  if (flipH) {
+    elevations.flip_horz();
+  }
+  if (flipV) {
+    elevations.flip_vert();
   }
 
-  elevations.loadData();
+  fill_depressions<T>(view(elevations), view(elevations), no_data(elevations));
 
-  // Flip tiles if the geotransform demands it
-  if ((elevations.geotransform[1] < 0) ^ flipH)
-    elevations.flipHorz();
-  if ((elevations.geotransform[5] > 0) ^ flipV)
-    elevations.flipVert();
+  Array2D<uint8_t> flowdirs(elevations.width(), elevations.height());
+  flowdirs.set_no_data(FLOWDIR_NO_DATA);
+  flow_directions_d8<T>(view(elevations), view(flowdirs), no_data(elevations));
 
-  PriorityFlood_Barnes2014<Topology::D8>(elevations);
+  // Restore the original orientation
+  if (flipH) {
+    flowdirs.flip_horz();
+  }
+  if (flipV) {
+    flowdirs.flip_vert();
+  }
 
-  elevations.printStamp(5);
-
-  Array2D<uint8_t> flowdirs;
-
-  barnes_flat_resolution_d8(elevations, flowdirs, false);
-
-  flowdirs.printStamp(5);
-
-  // Flip tiles if the geotransform demands it
-  if ((flowdirs.geotransform[1] < 0) ^ flipH)
-    flowdirs.flipHorz();
-  if ((flowdirs.geotransform[5] > 0) ^ flipV)
-    flowdirs.flipVert();
-
-  flowdirs.printStamp(5);
-
-  flowdirs.saveGDAL(outputname, analysis);
+  write_raster(outputname, flowdirs, raster.meta, analysis);
 
   return 0;
 }
@@ -60,14 +49,15 @@ int PerformAlgorithm(std::string outputname, std::string analysis, Array2D<T> el
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Fill depressions and then determine D8 flow directions, orienting the raster so that north is up");
 
-  if (argc != 3) {
-    std::cerr << argv[0] << " <Input filename> <Output filename>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Elevation model")->required();
+  app.add_option("output", output, "Flow directions")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  PerformAlgorithm(argv[1], argv[2], analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
 
-  return 0;
+  return perform_algorithm(input, output, analysis);
 }

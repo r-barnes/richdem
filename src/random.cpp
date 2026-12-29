@@ -20,6 +20,15 @@ static int rd_get_thread_num(){
   #endif
 }
 
+//There are only so many engines, so don't seed more than that
+static int rd_seed_threads(){
+  #ifdef _OPENMP
+    return std::min(omp_get_max_threads(), PRNG_THREAD_MAX);
+  #else
+    return 1;
+  #endif
+}
+
 our_random_engine& rand_engine(){
   static std::array<our_random_engine, PRNG_THREAD_MAX> e;
   return e[rd_get_thread_num()];
@@ -29,7 +38,7 @@ our_random_engine& rand_engine(){
 //Be sure to read: http://www.pcg-random.org/posts/cpp-seeding-surprises.html
 //and http://www.pcg-random.org/posts/cpps-random_device.html
 void seed_rand(uint64_t seed){
-  #pragma omp parallel default(none) shared(seed) //All threads must come here
+  #pragma omp parallel num_threads(rd_seed_threads()) default(none) shared(seed) //All threads must come here
   {
     #pragma omp critical    //But only one at a time
     if(seed==0){
@@ -65,13 +74,13 @@ double normal_rand(double mean, double stddev){
   return d[rd_get_thread_num()]( rand_engine(), parm_t{mean, stddev} );
 }
 
-RandomEngineState SaveRandomState(){
+RandomEngineState save_random_state(){
   std::ostringstream oss;
   oss<<rand_engine();
   return oss.str();
 }
 
-void SetRandomState(const RandomEngineState &res){
+void set_random_state(const RandomEngineState &res){
   std::istringstream iss(res);
   iss>>rand_engine();
 }

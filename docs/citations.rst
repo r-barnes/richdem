@@ -12,6 +12,8 @@ General usage of the library can be cited as:
 
 An example BibTeX entry is:
 
+.. code-block:: bibtex
+
     @manual{RichDEM,
       title        = {RichDEM: Terrain Analysis Software},
       author       = {Richard Barnes},
@@ -31,4 +33,4 @@ character `C` and look like:
 
 A typical academic citation might read as follows:
 
- > We performed hydrological corrections on our DEM using the Zhou (2016) algorithm implemented in RichDEM (Barnes 2016).
+    We performed hydrological corrections on our DEM using the Zhou (2016) algorithm implemented in RichDEM (Barnes 2016).

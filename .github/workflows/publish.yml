@@ -1,0 +1,94 @@
+# Builds and tests the Python package. If a GitHub release was published, uploads it to
+# PyPI. docs/releasing.rst explains how to make a release.
+name: Publish
+
+on:
+  release:
+    types: [published]
+  # Find problems before a release rather than during it
+  push:
+    branches: [master]
+  # Check that the package can be built when something which affects this changes
+  pull_request:
+    paths:
+      - .github/workflows/publish.yml
+      - include/richdem/common/version.hpp
+      - wrappers/pyrichdem/MANIFEST.in
+      - wrappers/pyrichdem/pyproject.toml
+      - wrappers/pyrichdem/setup.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+jobs:
+  source:
+    name: Source package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          pipx run build --sdist --outdir dist wrappers/pyrichdem
+          pipx run twine check --strict dist/*
+
+      - name: Check that the release's tag matches the version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test -f "dist/richdem-${TAG#v}.tar.gz" || { echo "::error::The tag is $TAG, but this was built:" dist/*; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-source
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # Wheels are built from the source package, which shows that it's complete
+  wheels:
+    name: Wheels on ${{ matrix.os }}
+    needs: source
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-source
+          path: source
+
+      - name: Build and test
+        shell: bash
+        run: pipx run cibuildwheel==4.4.0 --output-dir dist source/*.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    name: Upload to PyPI
+    if: github.event_name == 'release'
+    needs: [source, wheels]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/richdem/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

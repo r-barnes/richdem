@@ -1,26 +1,28 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/Barnes2014.hpp>
-#include <richdem/flats/flat_resolution.hpp>
-#include <richdem/methods/d8_methods.hpp>
+#include <richdem/interface.hpp>
+#include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
+#include "views.hpp"
+
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output_prefix, std::string analysis, Array2D<T> elevations) {
-  elevations.loadData();
+int perform_algorithm(std::string output_prefix, std::string analysis, Raster<T> raster) {
+  auto& dem = raster.grid;
 
-  PriorityFlood_Barnes2014<Topology::D8>(elevations);
+  fill_depressions<T>(view(dem), view(dem), no_data(dem));
 
-  Array2D<uint8_t> flowdirs;
+  Array2D<uint8_t> flowdirs(dem.width(), dem.height());
+  flowdirs.set_no_data(FLOWDIR_NO_DATA);
+  flow_directions_d8<T>(view(dem), view(flowdirs), no_data(dem));
 
-  barnes_flat_resolution_d8(elevations, flowdirs, false);
-
-  flowdirs.saveGDAL(output_prefix + "-flowdirs.tif", analysis);
+  write_raster(output_prefix + "-flowdirs.tif", flowdirs, raster.meta, analysis);
 
   return 0;
 }
@@ -28,14 +30,15 @@ int PerformAlgorithm(std::string output_prefix, std::string analysis, Array2D<T>
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Fill depressions and then determine D8 flow directions, including those of flats");
 
-  if (argc != 3) {
-    std::cerr << argv[0] << " <INPUT> <OUTPUT_PREFIX>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Elevation model")->required();
+  app.add_option("output", output, "Prefix of the output file, to which -flowdirs.tif is added")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  PerformAlgorithm(argv[1], argv[2], analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
 
-  return 0;
+  return perform_algorithm(input, output, analysis);
 }

@@ -10,28 +10,26 @@ find_package(MPI REQUIRED)
 find_package(Boost COMPONENTS iostreams)
 
 add_executable(parallel_pf.exe main.cpp)
-target_include_directories(parallel_pf.exe PRIVATE .)
+target_include_directories(parallel_pf.exe PRIVATE ..)
 target_link_libraries(parallel_pf.exe PRIVATE MPI::MPI_CXX richdem)
 target_compile_features(parallel_pf.exe
   PUBLIC
     cxx_auto_type
-    cxx_std_11
+    cxx_std_17
 )
 
-if(Boost_FOUND)
+if(TARGET Boost::iostreams)
   add_executable(parallel_pf_with_compression.exe main.cpp)
-  target_include_directories(parallel_pf_with_compression.exe PRIVATE .)
-  target_link_libraries(parallel_pf_with_compression.exe PRIVATE MPI::MPI_CXX richdem)
-  target_compile_definitions(parallel_pf_with_compression.exe PRIVATE DWITH_COMPRESSION)
+  target_include_directories(parallel_pf_with_compression.exe PRIVATE ..)
+  target_link_libraries(parallel_pf_with_compression.exe PRIVATE MPI::MPI_CXX richdem Boost::iostreams)
+  target_compile_definitions(parallel_pf_with_compression.exe PRIVATE WITH_COMPRESSION)
   target_compile_features(parallel_pf_with_compression.exe
     PUBLIC
       cxx_auto_type
-      cxx_std_11
+      cxx_std_17
   )
 endif()
 
-add_executable(ppf_auth_gen.exe auth_gen.cpp)
-target_link_libraries(ppf_auth_gen.exe PRIVATE richdem)
 
 #TODO
 #timing:

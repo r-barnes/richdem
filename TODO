@@ -1,4 +1,52 @@
-*Switch Zhou 2016 to use nshift instead of nToI
+Tiled algorithms
+================
+
+Design: each algorithm is three functions which don't read files or communicate:
+summarize a tile, solve for all of the tiles using the summaries, and finish a tile.
+Each is tested by comparing it with the whole-grid algorithm on random grids and
+tilings. Programs only move data around. See `richdem/tiled/fill_depressions.hpp`.
+
+*Done: depression filling and D8 flow accumulation
+*Do the same for flat resolution. The old program, which didn't compile, was removed
+*Offer the driver (`programs/tiled_program.hpp`) without MPI, using threads, so that
+ large DEMs can be processed from Python
+
+
+
+PyTorch interface
+=================
+
+Eventually. Not needed for 3.0, but keep it in mind when making design decisions.
+
+*Make it an optional, thin module (`richdem.torch`). The core shouldn't depend on Torch.
+
+Design decisions which keep this possible:
+
+*The core operates on flat arrays it doesn't own and doesn't modify its inputs
+*One function per algorithm, taking only its own arguments. Each can then have its
+ own backward pass.
+*Element 0 of the flow proportions is a status and the others can be negative. This was
+ kept deliberately; a PyTorch interface will have to convert it.
+*Randomness comes from an explicit seed
+
+What it would need:
+
+*Backward passes
+  *Flow accumulation: linear in the weights. Run the flow network in reverse. Being
+   able to reuse the topological sort (see below) would help.
+  *Slope, curvature, Quinn, Holmgren, Freeman, Dinf: piecewise differentiable
+  *Depression filling: must report which cell set each filled elevation
+  *D8, D4, Rho8, Rho4: discrete, so no gradient with respect to elevation
+*Batches: (N, H, W). The wrapper can loop.
+*GPU: copy to the CPU and back at first. Local operations (slope, curvature, flow
+ metrics) would be easy to run natively; filling and accumulation need different
+ algorithms.
+
+Open question: are gradients needed, or only preparing inputs for models?
+
+
+
+*Switch Zhou 2016 to use nshift instead of n_to_i
 *Update internal citations in Parallel D8 and Parallel PF
 
 *Build for Conda:
@@ -32,8 +80,6 @@ accum = rd.FlowAccumGeneric(ts, flow_proportions)
 #option 2
 accum = rd.FlowAccumulation(dem, method='D8')
 
-Topographic Wetness Index
-Catchment Delineation
 
 
 
@@ -65,7 +111,5 @@ Profile curvature
 Slope (percent rise)
 Aspect
 Flow accumulation
-SPI
-CTI
 
 Do with D8 & Dinf, Pit-filled & ~Pit-filled

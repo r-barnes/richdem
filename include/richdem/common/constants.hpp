@@ -33,6 +33,13 @@ namespace richdem {
 constexpr double SQRT2 = 1.414213562373095048801688724209698078569671875376948;
 
 
+///Dimensions of a grid cell, in the same units as the elevations
+struct CellSize {
+  double x = 1; ///< Length of a cell along the grid's horizontal axis
+  double y = 1; ///< Length of a cell along the grid's vertical axis
+  double area() const { return x*y; }
+};
+
 //Constant used to hold D8 flow directions
 typedef uint8_t d8_flowdir_t;
 typedef int8_t  flowdir_t;
@@ -52,6 +59,8 @@ constexpr int D8_SOUTH   = 7;
 constexpr std::array<int, 5> d4x = {0, -1,  0, 1, 0}; ///< x offsets of D4 neighbours, from a central cell
 constexpr std::array<int, 5> d4y = {0,  0, -1, 0, 1}; ///< y offsets of D4 neighbours, from a central cell
 constexpr std::array<double, 5> d4r = {0, 1, 1, 1, 1};
+///D8 number of each D4 neighbour. Flow proportions always use D8 numbering.
+constexpr std::array<int, 5> d4_to_d8 = {0, 1, 3, 5, 7};
 constexpr std::array<bool, 5> n4_diag = {false, false, false, false, false};
 constexpr int D4_WEST  = 1;
 constexpr int D4_NORTH = 2;
@@ -83,8 +92,12 @@ constexpr float NO_FLOW_GEN  = -1;
 constexpr float HAS_FLOW_GEN =  0;
 constexpr float NO_DATA_GEN  = -2;
 
-///Value used to indicate that a flow accumulation cell is NoData
+///Value used to indicate that a flow accumulation cell is NoData. Accumulations aren't
+///negative unless weights are and, unlike NaN, integers can represent this.
 constexpr int32_t ACCUM_NO_DATA = -1;
+
+///Marks NoData cells in grids of watershed labels, which are otherwise positive
+constexpr int32_t WATERSHED_NO_DATA = -1;
 
 //These are used predominantly by the parallel algorithms/programs for working
 //on tiled datasets.
@@ -153,7 +166,7 @@ constexpr auto get_n_diag_for_topology() {
   }
 }
 
-inline std::string TopologyName(Topology topo){
+inline std::string topology_name(Topology topo){
   switch(topo){
     case Topology::D8: return "D8";
     case Topology::D4: return "D4";

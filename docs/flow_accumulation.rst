@@ -15,19 +15,19 @@ D8 metric:
     :width: 800pt
     :include-source:
     :context: reset
-    :outname: flow_accum_one
 
     import richdem as rd
     import numpy as np
 
-    dem = rd.rdarray(np.load('imgs/beauford.npz')['beauford'], no_data=-9999)
+    dem = np.load('imgs/beauford.npz')['beauford']
 
     #Fill depressions with epsilon gradient to ensure drainage
-    rd.FillDepressions(dem, epsilon=True, in_place=True)
+    dem = rd.fill_depressions_epsilon(dem, nodata=-9999)
 
     #Get flow accumulation with no explicit weighting. The default will be 1.
-    accum_d8 = rd.FlowAccumulation(dem, method='D8')
-    d8_fig = rd.rdShow(accum_d8, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
+    accum_d8 = rd.flow_accumulation(props)
+    d8_fig = rd.show(accum_d8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 But the amount of flow produced per cell can also be varied. For example, the
 amount of flow generated could be uniform random:
@@ -36,16 +36,13 @@ amount of flow generated could be uniform random:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_random_weights
 
     #Generate a random flow field
-    accum  = np.random.random(size=dem.shape)
+    weights = np.random.random(size=dem.shape)
 
-    #Modify the flow field into a flow accumulation field in place. A view of
-    #the modified data is returned as a metadata-enriched rdarray.
-    accum  = rd.FlowAccumulation(dem, method='D8', weights=accum, in_place=True)
+    accum = rd.flow_accumulation(props, weights=weights)
 
-    d8_fig = rd.rdShow(accum, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to an area, as if there were a
 localized rain event:
@@ -54,7 +51,6 @@ localized rain event:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_circle_weights
 
     #Make a circular region of flow generation
 
@@ -65,11 +61,9 @@ localized rain event:
     #Take only those cells within a radius
     circle = (circle < 200**2).astype('float64')
 
-    #Don't modify the original accumulation data. Return a new matrix with flow 
-    #accumulation values.
-    accum  = rd.FlowAccumulation(dem, method='D8', weights=circle, in_place=False)
+    accum = rd.flow_accumulation(props, weights=circle)
 
-    d8_fig = rd.rdShow(accum, ignore_colours=[0], figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to part of a region, as though a
 mountain range were affecting weather:
@@ -78,40 +72,99 @@ mountain range were affecting weather:
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_location_weights
 
     #Create coordinate grids
     yy, xx = np.mgrid[:dem.shape[0], :dem.shape[1]]
 
     #Create nominal weights
-    accum = rd.rdarray(np.ones(shape=dem.shape).astype('float64'), no_data=-1)
+    weights = np.ones(dem.shape)
 
     #Increase weights on right-hand side of field
-    accum[xx>dem.shape[1]/2] *= 50
+    weights[xx>dem.shape[1]/2] *= 50
 
-    #Don't modify the original accumulation data. Return a new matrix with flow 
-    #accumulation values.
-    rd.FlowAccumulation(dem, method='D8', weights=accum, in_place=True)
+    accum = rd.flow_accumulation(props, weights=weights)
 
-    d8_fig = rd.rdShow(accum, zxmin=450, zxmax=550, zymin=550, zymax=450, figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 
 
-From Flow Proportions
----------------------
+Altering Flow Proportions
+-------------------------
 
-Flow accumulation can also be generated from raw flow proportions:
+Flow proportions can be altered before they're accumulated:
 
 .. plot::
     :width: 800pt
     :include-source:
     :context: close-figs
-    :outname: flow_accum_from_props
 
-    props = rd.FlowProportions(dem, method='Freeman', exponent=1.1)
+    props = rd.flow_proportions_freeman(dem, exponent=1.1, nodata=-9999)
 
     #30% of the flow moving along any route is absorbed
     props[props>0] *= 0.7
-    accum = rd.FlowAccumFromProps(props=props)
+    accum = rd.flow_accumulation(props)
 
-    rd.rdShow(accum, ignore_colours=[0], figsize=(8,5.5), axes=False, cmap='jet', zxmin=450, zxmax=550, zymin=550, zymax=450)
+    rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))
+
+
+
+Accumulating Flow Without Altering the Terrain
+----------------------------------------------
+
+    Metz, M., Mitasova, H., Harmon, R.S., 2011. Efficient extraction of drainage networks from massive, radar-based elevation models with least cost path search. Hydrology and Earth System Sciences 15, 667–678. doi:10.5194/hess-15-667-2011
+
+Flow metrics only send water downhill, so it stops at the bottom of each depression
+unless depressions are filled or breached first. Alternatively, water can leave each
+depression along the lowest path out of it. This drains every cell, including those of
+flats, without altering any elevations.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    beau     = np.load('imgs/beauford.npz')['beauford']
+    flowdirs = rd.flow_directions_least_cost(beau, nodata=-9999)
+    accum    = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+    rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.flow_directions_least_cost(dem)`
+C++               `richdem::flow_directions_least_cost()`
+Command line      `rd_flow_directions_least_cost`
+================= ==================================================================
+
+
+
+Watersheds
+-------------------------
+
+    Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024
+
+A watershed is the set of cells whose water leaves the terrain at the same place, which
+is a cell on the edge of the grid or next to *NoData*. Water moves as in the previous
+section, so there's no need to fill or breach depressions. Many watersheds are tiny since
+every such cell has one.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    labels = rd.watersheds(beau, nodata=-9999)
+
+    #Only show watersheds of at least 5000 cells
+    sizes = np.bincount(labels[labels>0])
+    large = np.flatnonzero(sizes>=5000)
+    shown = np.where(np.isin(labels, large), np.searchsorted(large, labels), -1)
+    rd.show(shown, nodata=-1, figsize=(8,5.5), axes=False, cmap='tab20')
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.watersheds(dem)`
+C++               `richdem::watersheds()`
+Command line      `rd_watersheds`
+================= ==================================================================

@@ -1,7 +1,12 @@
 cmake_minimum_required (VERSION 3.9)
 
+# The version is defined in only one place. Drop any suffix, such as `.dev0`, since
+# CMake doesn't understand it.
+file(STRINGS include/richdem/common/version.hpp RICHDEM_VERSION_LINE REGEX "^#define RICHDEM_VERSION ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" RICHDEM_VERSION "${RICHDEM_VERSION_LINE}")
+
 project(richdem
-  VERSION 2.2.11
+  VERSION ${RICHDEM_VERSION}
   DESCRIPTION "High-performance terrain analysis"
   LANGUAGES CXX
 )
@@ -26,8 +31,6 @@ if(MPI_CXX_FOUND)
 else()
   message(WARNING "MPI not found; will not compile parallel programs for large-scale datasets.")
 endif()
-add_subdirectory(tests)
-
 option(USE_GDAL "Whether or not to compile with GDAL." ON)
 option(RICHDEM_NO_PROGRESS "Whether or not to show progress bars." OFF)
 option(RICHDEM_LOGGING "Whether or not to compile with logging enabled." OFF)
@@ -43,9 +46,11 @@ add_library(richdem
   src/richdem.cpp
   src/random.cpp
   src/gdal.cpp
+  src/raster.cpp
+  src/interface.cpp
 
   src/terrain_generation/terrain_generation.cpp
-  src/terrain_generation/PerlinNoise.cpp
+  src/terrain_generation/perlin_noise.cpp
 )
 
 # set_target_properties(richdem PROPERTIES VERSION ${PROJECT_VERSION})
@@ -99,13 +104,8 @@ else()
 endif()
 
 if(WITH_TESTS)
-  add_executable(richdem_unittests
-    tests/tests.cpp
-    tests/test_main.cpp
-    tests/fsm_tests.cpp
-  )
-  target_link_libraries(richdem_unittests PRIVATE richdem)
-  target_compile_features(richdem_unittests PRIVATE cxx_std_17)
+  enable_testing()
+  add_subdirectory(tests)
 endif()
 
 install(
@@ -125,7 +125,6 @@ file(GLOB_RECURSE FILES_TO_FORMAT
 )
 
 list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_BINARY_DIR}/.*")
-list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/include/catch/.*")
 list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/include/cereal/.*")
 add_custom_target(
     format

@@ -1,44 +1,35 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <iomanip>
 #include <iostream>
+#include <string>
+#include <type_traits>
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string flip, Array2D<T> raster) {
-  bool flipH = false;  // TODO
-  bool flipV = false;
-
-  if (flip == "fliph")
-    flipH = true;
-  else if (flip == "flipv")
-    flipV = true;
-  else if (flip == "fliphv")
-    flipH = flipV = true;
-  else if (flip != "noflip") {
-    std::cerr << "Unrecognised flip directive." << std::endl;
-    return -1;
-  }
-
-  raster.loadData();
+int perform_algorithm(bool flipH, bool flipV, Raster<T> raster) {
+  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
   std::cerr << "Geotransform: ";
-  for (auto const x : raster.geotransform)
+  for (auto const x : gt)
     std::cerr << std::setw(6) << std::setprecision(2) << x << " ";
   std::cerr << std::endl;
 
   // Flip tiles if the geotransform demands it
-  if ((raster.geotransform[1] < 0) ^ flipH)
-    raster.flipHorz();
-  if ((raster.geotransform[5] > 0) ^ flipV)
-    raster.flipVert();
+  if ((gt[1] < 0) ^ flipH) {
+    raster.grid.flip_horz();
+  }
+  if ((gt[5] > 0) ^ flipV) {
+    raster.grid.flip_vert();
+  }
 
-  raster.printStamp(5);
-
-  for (int y = 0; y < raster.height(); y++) {
-    for (int x = 0; x < raster.width(); x++)
-      std::cout << std::setw(6) << std::setprecision(2) << (int)raster(x, y) << " ";
+  for (int y = 0; y < raster.grid.height(); y++) {
+    for (int x = 0; x < raster.grid.width(); x++)
+      // Unary plus causes 8-bit integers to be printed as numbers, rather than characters
+      std::cout << std::setw(std::is_integral_v<T> ? 6 : 10) << +raster.grid(x, y) << " ";
     std::cout << "\n";
   }
 
@@ -48,15 +39,18 @@ int PerformAlgorithm(std::string flip, Array2D<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Print a raster to the terminal");
 
-  if (argc != 3) {
-    std::cerr << "Print a raster to the terminal." << std::endl;
-    std::cerr << argv[0] << " <Input file> <noflip/fliph/flipv/fliphv>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  app.add_option("input", input, "Raster")->required();
+  bool flipH = false;
+  bool flipV = false;
+  app.add_flag("-H,--flipH", flipH, "Flip the raster horizontally");
+  app.add_flag("-V,--flipV", flipV, "Flip the raster vertically");
 
-  PerformAlgorithm(argv[1], argv[2]);
+  CLI11_PARSE(app, argc, argv);
 
-  return 0;
+  print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, flipH, flipV);
 }

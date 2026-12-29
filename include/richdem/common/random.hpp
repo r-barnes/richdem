@@ -44,7 +44,7 @@ T uniform_bits(){
   return dist( rand_engine() );
 }
 
-RandomEngineState SaveRandomState();
-void SetRandomState(const RandomEngineState &res);
+RandomEngineState save_random_state();
+void set_random_state(const RandomEngineState &res);
 
 }

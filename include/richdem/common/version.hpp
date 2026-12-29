@@ -10,6 +10,9 @@
 #include <string>
 #include <iostream>
 
+///Version of RichDEM. CMake and the Python package's setup.py read it from here.
+#define RICHDEM_VERSION "3.0.0.dev0"
+
 namespace richdem {
 
 #ifndef RICHDEM_GIT_HASH
@@ -31,7 +34,7 @@ namespace richdem {
 #endif
 
 ///Richdem vX.X.X
-const std::string program_name = "RichDEM v2.2.9";
+const std::string program_name = "RichDEM v" RICHDEM_VERSION;
 
 ///Richard Barnes
 const std::string author_name  = "Richard Barnes";
@@ -42,25 +45,25 @@ const std::string copyright    = "Richard Barnes © 2018";
 ///Richdem vX.X.X (hash=GIT HASH, compiled=COMPILATION DATE TIME)
 const std::string program_identifier = program_name + " (hash=" + git_hash + ", compiled="+compilation_datetime + ")";
 
-inline std::string rdHash(){
+inline std::string rd_hash(){
   return git_hash;
 }
 
-inline std::string rdCompileTime() {
+inline std::string rd_compile_time() {
   return compilation_datetime;
 }
 
 ///Takes the program's command line arguments and prints to stdout a header with
 ///a variety of useful information for identifying the particulars of what was
 ///run.
-inline std::string PrintRichdemHeader(int argc, char **argv){
+inline std::string print_richdem_header(int argc, char **argv){
   std::string analysis;
   for(int i=0;i<argc;i++)
     analysis += std::string(argv[i])+" ";
 
   std::cout<<"c Program name       = " <<program_name        <<std::endl;
-  std::cout<<"c Script compiled at = " <<rdCompileTime()     <<std::endl;
-  std::cout<<"c Git hash           = " <<rdHash()            <<std::endl;
+  std::cout<<"c Script compiled at = " <<rd_compile_time()     <<std::endl;
+  std::cout<<"c Git hash           = " <<rd_hash()            <<std::endl;
   std::cout<<"c Copyright          = " <<copyright           <<std::endl;
   std::cout<<"a Analysis command   = " <<analysis            <<std::endl;
 

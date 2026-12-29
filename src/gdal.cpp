@@ -4,7 +4,7 @@
 
 namespace richdem {
 
-GDALDataType peekGDALType(const std::string &filename){
+GDALDataType peek_gdal_type(const std::string &filename){
   GDALAllRegister();
   auto *const fin = static_cast<GDALDataset*>(GDALOpen(filename.c_str(), GA_ReadOnly));
   if(fin==nullptr){
@@ -19,7 +19,7 @@ GDALDataType peekGDALType(const std::string &filename){
   return data_type;
 }
 
-void getGDALDimensions(
+void get_gdal_dimensions(
   const   std::string &filename,
   int32_t &height,
   int32_t &width,
