@@ -1,18 +1,23 @@
 Making a Release
 ==================================================
 
-1. In `include/richdem/common/version.hpp`, set the version, such as `3.0.0`. In
-   `CHANGELOG.md`, replace "Unreleased" with the date. Merge these to ``master``.
-2. Wait for the workflows of that commit to pass. They build and test the package just as
-   the release will.
-3. `Publish a GitHub release <https://github.com/r-barnes/richdem/releases/new>`_ whose tag
-   is the version preceded by a `v`, such as `v3.0.0`.
+1. In `include/richdem/common/version.hpp`, set the version, such as `3.0.0` or, for a
+   release candidate, `3.0.0rc1`. Make the first line of `CHANGELOG.md` the date and version,
+   such as `2026-12-29 (3.0.0)`. Merge these to ``master``.
+2. The ``Publish`` workflow builds and tests the package and then waits for approval. Check
+   that the ``Tests`` workflow has passed for the same commit and then approve it.
+3. Set the version to that of the next release followed by `.dev0`, such as `3.1.0.dev0`.
 
-The ``Publish`` workflow then uploads the package to PyPI. If any step fails, nothing is
-uploaded: delete the release and its tag, fix the problem, and start again.
+Once approved, the workflow uploads the package to PyPI and then makes a GitHub release, along
+with its tag. The notes are the top section of `CHANGELOG.md`. Don't make the tag or the
+release by hand: a version which has a tag is assumed to have been released.
 
-Nothing else needs to be done. The version is only defined in `version.hpp`, and the
-documentation is published whenever ``master`` changes.
+If the workflow fails before uploading to PyPI, fix the problem and merge the fix. If only
+the GitHub release fails, run the failed job again. PyPI never accepts a different file with
+the same name, so if a bad package was uploaded, increase the version.
+
+The version is only defined in `version.hpp`, and the documentation is published whenever
+``master`` changes.
 
 
 Setting Up
@@ -24,6 +29,9 @@ These only have to be done once:
   <https://pypi.org/manage/project/richdem/settings/publishing/>`_, add a publisher with
   owner `r-barnes`, repository `richdem`, workflow `publish.yml`, and environment `pypi`.
   There's no password.
+* In `the repository's settings <https://github.com/r-barnes/richdem/settings/environments>`_,
+  the `pypi` environment must have a required reviewer. Without one, releases aren't held for
+  approval: merging a new version publishes it immediately.
 * In the repository's settings, GitHub Pages must use GitHub Actions as its source.
 
 
