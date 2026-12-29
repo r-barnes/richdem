@@ -124,7 +124,12 @@ amount with each cell instead, so that water flows along them without resolving 
 In C++, `gradient` is the last argument. On the command line, it's `--gradient`. Elevations
 must be floating-point and precise enough for the gradient, or there's an error. The
 gradient counts towards limits on depth. It only applies to channels: areas which were
-already flat, such as the bottoms of depressions, stay flat.
+already flat, such as the bottoms of depressions, stay flat. If a DEM has no flat areas,
+then after complete breaching water can move downwards from every cell.
+
+Without a gradient, a pit which is a single cell is raised to its lowest neighbour before
+breaching, which makes channels shallower. With one, this would leave water stuck, so
+channels begin at the bottom of the pit instead.
 
 Channels which slope or are constrained have new elevations. It's an error if one of these
 is the same as NoData, so choose a NoData value which is far from the terrain's elevations.
@@ -140,4 +145,4 @@ number of times. It also has a `--gradient` option. In C++, see
 `richdem/tiled/breach_depressions.hpp`.
 
 Its channels can differ from those of the functions above since it follows the steepest
-path out of a depression when several are equally low, and it doesn't raise pits.
+path out of a depression when several are equally low, and it never raises pits.
