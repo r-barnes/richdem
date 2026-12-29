@@ -3,8 +3,7 @@
 #include <richdem/common/constants.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/array2d.hpp>
-#include <richdem/common/array3d.hpp>
-#include <richdem/common/progress_bar.hpp>
+#include <richdem/flowmet/apportion.hpp>
 
 #include <cmath>
 
@@ -13,13 +12,10 @@ namespace richdem {
 template<class elev_t>
 void fm_dinfinity(
   const Array2D<elev_t> &elevations,
-  Array3D<float> &props
+  float *const props
 ){
   RDLOG_ALG_NAME<<"Tarboton (1997) Flow Accumulation (aka D-Infinity, D∞)";
   RDLOG_CITATION<<"Tarboton, D.G., 1997. A new method for the determination of flow directions and upslope areas in grid digital elevation models. Water resources research 33, 309–319.";
-
-  props.set_all(NO_FLOW_GEN);
-  props.set_no_data(NO_DATA_GEN);
 
   //TODO: Assumes that the width and height of grid cells are equal and scaled
   //to 1.
@@ -51,51 +47,19 @@ void fm_dinfinity(
   //const double ac[9]    = {0,  2.,  1.,   1.,  0.,  4., 3.,  3.,  2. };
   const double af[9]    = {0, -1.,  1.,  -1.,  1., -1., 1., -1.,  1. };
 
-  ProgressBar progress;
-  progress.start(elevations.size());
-
-  #pragma omp parallel for collapse(2)
-  for(int y=0;y<elevations.height();y++)
-  for(int x=0;x<elevations.width();x++){
-    ++progress;
-
-    if(elevations.is_no_data(x,y)){
-      props(x,y,0) = NO_DATA_GEN;
-      continue;
-    }
-
-    if(elevations.is_edge_cell(x,y)){
-      continue;
-    }
-
+  detail::apportion_cells<Topology::D8>(elevations, props, [&](const int x, const int y, float *const p){
     int8_t nmax = -1;
     double smax = 0;
     float  rmax = 0;
 
     for(int n=1;n<=8;n++){
-      if(!elevations.in_grid (x+dx_e1[n],y+dy_e1[n])){
-        continue;
-      }
-      if(elevations.is_no_data(x+dx_e1[n],y+dy_e1[n])){
-        continue;
-      }
-      if(!elevations.in_grid (x+dx_e2[n],y+dy_e2[n])){
-        continue;
-      }
-      if(elevations.is_no_data(x+dx_e2[n],y+dy_e2[n])){
-        continue;
-      }
+      //Choose elevations based on Table 1 of Tarboton (1997)
+      const elev_t e0 = elevations(x,y);
+      const elev_t e1 = elevations(x+dx_e1[n],y+dy_e1[n]);
+      const elev_t e2 = elevations(x+dx_e2[n],y+dy_e2[n]);
 
-      //Is is assumed that cells with a value of NoData have very negative
-      //elevations with the result that they draw flow off of the grid.
-
-      //Choose elevations based on Table 1 of Tarboton (1997), Barnes TODO
-      const double e0 = elevations(x,y);
-      const double e1 = elevations(x+dx_e1[n],y+dy_e1[n]);
-      const double e2 = elevations(x+dx_e2[n],y+dy_e2[n]);
-
-      const double s1 = (e0-e1)/d1;
-      const double s2 = (e1-e2)/d2;
+      const double s1 = elevation_difference(e0,e1)/d1;
+      const double s2 = elevation_difference(e1,e2)/d2;
 
       double r = std::atan2(s2,s1);
       double s;
@@ -105,7 +69,7 @@ void fm_dinfinity(
         s = s1;
       } else if(r>dang-1e-7){
         r = dang;
-        s = (e0-e2)/sqrt(d1*d1+d2*d2);
+        s = elevation_difference(e0,e2)/sqrt(d1*d1+d2*d2);
       } else {
         s = sqrt(s1*s1+s2*s2);
       }
@@ -118,10 +82,8 @@ void fm_dinfinity(
     }
 
     if(nmax==-1){
-      continue;
+      return false;
     }
-
-    props(x,y,0) = HAS_FLOW_GEN;
 
     //Each facet lies between a cardinal neighbour (e1) and a diagonal one (e2).
     //rmax is the angle of flow from the cardinal towards the diagonal. The closer
@@ -130,15 +92,15 @@ void fm_dinfinity(
     const int diagonal = (af[nmax]==-1) ? nwrap(nmax+1) : nmax;
 
     if(rmax==0){
-      props(x,y,cardinal) = 1;
+      p[cardinal] = 1;
     } else if(rmax==dang){
-      props(x,y,diagonal) = 1;
+      p[diagonal] = 1;
     } else {
-      props(x,y,cardinal) = 1-rmax/(M_PI/4.);
-      props(x,y,diagonal) = rmax/(M_PI/4.);
+      p[cardinal] = 1-rmax/(M_PI/4.);
+      p[diagonal] = rmax/(M_PI/4.);
     }
-  }
-  progress.stop();
+    return true;
+  });
 }
 
 }

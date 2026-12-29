@@ -11,7 +11,6 @@
 */
 #pragma once
 
-#include <richdem/common/array3d.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/managed_vector.hpp>
@@ -38,7 +37,6 @@
 
 namespace richdem {
 
-template<typename> class Array3D;
 
 /**
   @brief  Class to hold and manipulate 2D gridded data
@@ -70,7 +68,6 @@ class Array2D {
 
  protected:
   template<typename> friend class Array2D;
-  template<typename> friend class Array3D;
 
   std::array<int, 9> _nshift;       ///< Offset to neighbouring cells;
 
@@ -193,18 +190,6 @@ class Array2D {
     Array2D newarr;
     newarr.resize(other.width(), other.height(), val);
     return newarr;
-  }
-
-  /**
-    @brief Create a raster with the same dimensions as another
-           raster. No data is copied between the two.
-
-    @param[in] other   Raster whose dimensions should be copied
-    @param[in] val     Initial value of all the raster's cells.
-  */
-  template<class U>
-  Array2D(const Array3D<U> &other, const T& val=T()) : Array2D() {
-    resize(other.width(), other.height(), val);
   }
 
   ///Returns a pointer to the internal data array

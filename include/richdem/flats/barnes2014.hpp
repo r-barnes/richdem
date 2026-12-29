@@ -20,6 +20,7 @@
 #include <queue>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace richdem {
 
@@ -515,9 +516,10 @@ void resolve_flats_epsilon_barnes2014(
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014a. An efficient assignment of drainage direction over flat surfaces in raster digital elevation models. Computers & Geosciences 62, 128–135. doi:10.1016/j.cageo.2013.01.009";
   progress.start( flat_mask.size() );
 
-  int raise_warn = 0;
+  int  raise_warn = 0;
+  bool overflowed = false;
 
-  #pragma omp parallel for collapse(2) reduction(+:raise_warn)
+  #pragma omp parallel for collapse(2) reduction(+:raise_warn) reduction(||:overflowed)
   for(int y=1;y<flat_mask.height()-1;y++)
   for(int x=1;x<flat_mask.width()-1;x++){
     ++progress;
@@ -537,6 +539,7 @@ void resolve_flats_epsilon_barnes2014(
     //Raise the focal cell by the appropriate number of increments
     for(int i=0;i<flat_mask(x,y);++i)
       elevations(x,y) = std::nextafter(elevations(x,y),std::numeric_limits<U>::infinity());
+    overflowed = overflowed || std::isinf(elevations(x,y));
 
     //Check the surrounding cells to see if we are inappropriately higher than
     //any of them
@@ -558,6 +561,9 @@ void resolve_flats_epsilon_barnes2014(
         raise_warn++;
       }
     }
+  }
+  if(overflowed){
+    throw std::invalid_argument("Elevations are too high to add gradients to flats!");
   }
   RDLOG_WARN<<"Cells inappropriately raised above surrounding terrain = "<<raise_warn;
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";

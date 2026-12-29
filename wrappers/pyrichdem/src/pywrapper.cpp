@@ -10,6 +10,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/stl_bind.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -23,16 +24,26 @@ PYBIND11_MAKE_OPAQUE(Depressions)
 
 namespace {
 
-//A contiguous, row-major array. NumPy makes a copy if it's given anything else.
+//A contiguous, row-major array whose elements are aligned in memory. NumPy makes a
+//copy if it's given anything else.
 template<class T>
-using CArray = py::array_t<T, py::array::c_style | py::array::forcecast>;
+using CArray = py::array_t<T, py::array::c_style | py::array::forcecast | py::detail::npy_api::NPY_ARRAY_ALIGNED_>;
+
+///Reading an unaligned number is undefined behaviour, so make sure that CArray works
+template<class T>
+const T* aligned_data(const CArray<T> &arr){
+  if(reinterpret_cast<std::uintptr_t>(arr.data())%alignof(T)!=0){
+    throw std::runtime_error("An array isn't aligned! This is a bug in RichDEM.");
+  }
+  return arr.data();
+}
 
 template<class T>
 GridView<const T> view(const CArray<T> &arr){
   if(arr.ndim()!=2){
     throw std::invalid_argument("Expected a two-dimensional array!");
   }
-  return {arr.data(), arr.shape(1), arr.shape(0)};
+  return {aligned_data(arr), arr.shape(1), arr.shape(0)};
 }
 
 template<class T>
@@ -105,6 +116,13 @@ py::object dispatch(const py::array &arr, const py::object &no_data, F func){
 //Gets the type of the cells from a CArray
 template<class A>
 using CellType = typename std::decay_t<A>::value_type;
+
+const float* proportions_view(const CArray<float> &props){
+  if(props.ndim()!=3 || props.shape(2)!=9){
+    throw std::invalid_argument("The flow proportions must have the shape (height, width, 9)!");
+  }
+  return aligned_data(props);
+}
 
 using MaybeWeights = std::optional<CArray<double>>;
 
@@ -232,14 +250,18 @@ PYBIND11_MODULE(_richdem, m) {
     return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_freeman(iv, pv, exponent, nd); });
   });
 
+  m.def("check_flow_proportions", [](const CArray<float> &props){
+    const float *const pv = proportions_view(props);
+    const auto width  = props.shape(1);
+    const auto height = props.shape(0);
+    { py::gil_scoped_release release; check_flow_proportions(pv, width, height); }
+  });
+
   m.def("flow_accumulation", [](const CArray<float> &props, const MaybeWeights &weights){
-    if(props.ndim()!=3 || props.shape(2)!=9){
-      throw std::invalid_argument("The flow proportions must have the shape (height, width, 9)!");
-    }
+    const float *const pv = proportions_view(props);
     py::array_t<double> accum({props.shape(0), props.shape(1)});
     const auto av = mutable_view(accum);
     const auto wv = weights_view(weights);
-    const float *const pv = props.data();
     { py::gil_scoped_release release; flow_accumulation(pv, av, wv); }
     return accum;
   });

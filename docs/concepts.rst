@@ -47,9 +47,9 @@ grid to contain NaN or infinite values.
 The value itself doesn't affect the results. In particular, it doesn't need to be
 lower than the elevations.
 
-In depression-filling and breaching, water can drain into *NoData* cells. This
-enforces drainage to the edge of the data, even when this isn't the edge of the
-grid.
+Water can drain into *NoData* cells. This enforces drainage to the edge of the data,
+even when this isn't the edge of the grid. Whatever the flow metric, a cell beside a
+*NoData* cell sends all of its flow there.
 
 It is important that you choose a value that doesn't correspond to any of your
 actual data values. In 8-bit DEMs this may not be possible since there are only 256

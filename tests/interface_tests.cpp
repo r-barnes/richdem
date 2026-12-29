@@ -10,6 +10,7 @@
 #include <richdem/depressions/zhou2016.hpp>
 #include <richdem/flats/flats.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
+#include <richdem/flowmet/ocallaghan1984.hpp>
 #include <richdem/interface.hpp>
 
 #include <cmath>
@@ -205,6 +206,123 @@ TEST_CASE("Interface: Flow accumulation from D8"){
     flow_accumulation_from_d8(cview(flowdirs, 7), view(accum, 7));
     CHECK(accum==expected);
   }
+}
+
+
+
+TEST_CASE("Interface: Accumulating into the memory which holds the D8 flow directions"){
+  std::vector<double> grid = {255, 0};
+  flow_accumulation_from_d8(cview(grid, 2), view(grid, 2), 255);
+  CHECK(std::isnan(grid[0]));
+  CHECK(grid[1]==1);
+}
+
+
+
+TEST_CASE("Interface: Unusual flow proportions"){
+  const auto nan = std::numeric_limits<float>::quiet_NaN();
+  const auto inf = std::numeric_limits<float>::infinity();
+  std::vector<float>  props(9*4*3, NO_FLOW_GEN);
+  std::vector<double> accum(4*3);
+  CHECK_NOTHROW(check_flow_proportions(props.data(), 4, 3));
+
+  SUBCASE("NaN on the edge doesn't direct flow off of the grid"){
+    std::fill(props.begin(), props.end(), nan);
+    flow_accumulation(props.data(), view(accum, 4));
+    CHECK(accum==std::vector<double>(4*3, 1));
+    CHECK_THROWS_AS(check_flow_proportions(props.data(), 4, 3), std::invalid_argument);
+  }
+
+  SUBCASE("Infinity"){
+    props[9*5+3] = inf;
+    CHECK_THROWS_AS(check_flow_proportions(props.data(), 4, 3), std::invalid_argument);
+  }
+
+  SUBCASE("Flow off of the grid"){
+    props[9*0+1] = 1;
+    CHECK_THROWS_AS(flow_accumulation(props.data(), view(accum, 4)), std::invalid_argument);
+  }
+
+  SUBCASE("A loop"){
+    props[9*5+5] = 1; //Two interior cells which flow into each other
+    props[9*6+1] = 1;
+    CHECK_THROWS_AS(flow_accumulation(props.data(), view(accum, 4)), std::invalid_argument);
+  }
+
+  SUBCASE("More flow leaves a cell than enters it"){
+    props[9*5+3] = 0.75;
+    props[9*5+7] = 0.75;
+    CHECK_THROWS_AS(check_flow_proportions(props.data(), 4, 3), std::invalid_argument);
+  }
+}
+
+
+
+TEST_CASE("Flow directions and flow proportions drain cells to the same neighbours"){
+  std::mt19937 gen(12);
+  for(int rep=0;rep<200;rep++){
+    const int width  = 3+gen()%20;
+    const int height = 3+gen()%20;
+    Array2D<double> dem(width, height, 0);
+    dem.set_no_data(-1);
+    for(int i=0;i<width*height;i++)
+      dem(i) = gen()%10==0 ? -1 : gen()%50;
+
+    Array2D<d8_flowdir_t> flowdirs;
+    d8_flow_directions(dem, flowdirs);
+    std::vector<float> props(9*width*height);
+    fm_d8(dem, props.data());
+
+    for(int y=1;y<height-1;y++)
+    for(int x=1;x<width-1;x++){
+      const float *const p = &props[9*(y*width+x)];
+      if(dem.is_no_data(x,y)){
+        CHECK(p[0]==NO_DATA_GEN);
+        continue;
+      }
+      for(int n=1;n<=8;n++)
+        CHECK((p[n]>0)==(flowdirs(x,y)==n));
+    }
+  }
+}
+
+
+
+TEST_CASE_TEMPLATE("Small differences between large integers", T, int64_t, uint64_t){
+  //double can't tell these apart
+  const T high = (T(1)<<53)+1;
+  const T low  = (T(1)<<53);
+  std::vector<T> dem(9, high);
+  dem[5] = low;
+  std::vector<float> props(9*9);
+
+  const auto flows_east = [&](){ return props[9*4]==HAS_FLOW_GEN && props[9*4+5]==1; };
+  flow_proportions_dinf(cview(dem, 3), props.data());
+  CHECK(flows_east());
+  flow_proportions_d8(cview(dem, 3), props.data());
+  CHECK(flows_east());
+  flow_proportions_rho8(cview(dem, 3), props.data());
+  CHECK(flows_east());
+
+  std::vector<float> out(9);
+  slope(cview(dem, 3), view(out, 3));
+  CHECK(out[4]==0.25f);
+  aspect(cview(dem, 3), view(out, 3));
+  CHECK(out[4]==90);
+}
+
+
+
+TEST_CASE("Epsilon gradients never produce infinity"){
+  const auto max = std::numeric_limits<double>::max();
+  const std::vector<double> dem(5*5, max);
+  std::vector<double> out(dem.size());
+  CHECK_THROWS_AS(fill_depressions_epsilon(cview(dem, 5), view(out, 5)), std::invalid_argument);
+
+  //The flat in the middle drains to the lower cell on the edge
+  auto flat = dem;
+  flat[2] = 0;
+  CHECK_THROWS_AS(resolve_flats(cview(flat, 5), view(out, 5)), std::invalid_argument);
 }
 
 

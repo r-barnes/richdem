@@ -2,7 +2,9 @@
 
 #include <cmath>
 #include <limits>
+#include <type_traits>
 
+#include <richdem/flowmet/elevation_drop.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
@@ -15,7 +17,7 @@ namespace richdem {
   @brief  Calculates the SPI terrain attribute
   @author Richard Barnes (rbarnes@umn.edu)
 
-  \f$(\textit{CellSize}\cdot\textit{flow_accumulation_in_place}+0.001)\cdot(\frac{1}{100}\textit{PercentSlope}+0.001)\f$
+  \f$(\textit{CellSize}\cdot\textit{FlowAccumulation}+0.001)\cdot(\frac{1}{100}\textit{PercentSlope}+0.001)\f$
 
   @param[in]   &flow_accumulation   A flow accumulation grid (dinf_upslope_area())
   @param[in]   &riserun_slope       A percent_slope grid (d8_slope())
@@ -72,7 +74,7 @@ void ta_spi(
   @brief  Calculates the CTI terrain attribute
   @author Richard Barnes (rbarnes@umn.edu)
 
-  \f$\log{\frac{\textit{CellSize}\cdot\textit{flow_accumulation_in_place}+0.001}{\frac{1}{100}\textit{PercentSlope}+0.001}}\f$
+  \f$\log{\frac{\textit{CellSize}\cdot\textit{FlowAccumulation}+0.001}{\frac{1}{100}\textit{PercentSlope}+0.001}}\f$
 
   @param[in]  &flow_accumulation    A flow accumulation grid (dinf_upslope_area())
   @param[in]  &riserun_slope        A percent_slope grid (d8_slope())
@@ -189,31 +191,43 @@ http://support.esri.com/en/knowledgebase/techarticles/detail/21942
 
 template<class T>
 static inline TA_Setup_Vars terrain_setup(const Array2D<T> &elevations, const int x, const int y, const float zscale){
+  const T centre = elevations(x,y);
+
+  //The attributes only depend on differences of elevation. double can't hold every
+  //64-bit integer, so subtract the central cell from these first.
+  const auto convert = [&](const T z) -> double {
+    if constexpr(std::is_integral_v<T> && sizeof(T)==8){
+      return elevation_difference(z,centre);
+    } else {
+      return z;
+    }
+  };
+
   TA_Setup_Vars tsv;
-  tsv.a=tsv.b=tsv.c=tsv.d=tsv.e=tsv.f=tsv.g=tsv.h=tsv.i=elevations(x,y);
+  tsv.a=tsv.b=tsv.c=tsv.d=tsv.e=tsv.f=tsv.g=tsv.h=tsv.i=convert(centre);
   if(elevations.in_grid(x-1,y-1) && !elevations.is_no_data(x-1,y-1)){
-    tsv.a = elevations(x-1,y-1);
+    tsv.a = convert(elevations(x-1,y-1));
   }
   if(elevations.in_grid(x-1,y  ) && !elevations.is_no_data(x-1,y  )){
-    tsv.d = elevations(x-1,y  );
+    tsv.d = convert(elevations(x-1,y  ));
   }
   if(elevations.in_grid(x-1,y+1) && !elevations.is_no_data(x-1,y+1)){
-    tsv.g = elevations(x-1,y+1);
+    tsv.g = convert(elevations(x-1,y+1));
   }
-  if(elevations.in_grid(x  ,y-1) && !elevations.is_no_data(x,  y-1)){
-    tsv.b = elevations(x,  y-1);
+  if(elevations.in_grid(x  ,y-1) && !elevations.is_no_data(x  ,y-1)){
+    tsv.b = convert(elevations(x  ,y-1));
   }
-  if(elevations.in_grid(x  ,y+1) && !elevations.is_no_data(x,  y+1)){
-    tsv.h = elevations(x,  y+1);
+  if(elevations.in_grid(x  ,y+1) && !elevations.is_no_data(x  ,y+1)){
+    tsv.h = convert(elevations(x  ,y+1));
   }
   if(elevations.in_grid(x+1,y-1) && !elevations.is_no_data(x+1,y-1)){
-    tsv.c = elevations(x+1,y-1);
+    tsv.c = convert(elevations(x+1,y-1));
   }
   if(elevations.in_grid(x+1,y  ) && !elevations.is_no_data(x+1,y  )){
-    tsv.f = elevations(x+1,y  );
+    tsv.f = convert(elevations(x+1,y  ));
   }
   if(elevations.in_grid(x+1,y+1) && !elevations.is_no_data(x+1,y+1)){
-    tsv.i = elevations(x+1,y+1);
+    tsv.i = convert(elevations(x+1,y+1));
   }
 
   tsv.a *= zscale;

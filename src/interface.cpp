@@ -1,7 +1,6 @@
 #include <richdem/interface.hpp>
 
 #include <richdem/common/array2d.hpp>
-#include <richdem/common/array3d.hpp>
 #include <richdem/depressions/depressions.hpp>
 #include <richdem/depressions/fill_spill_merge.hpp>
 #include <richdem/flats/flats.hpp>
@@ -143,12 +142,12 @@ void fill_weights(const GridView<double> &accum, const GridView<const double> &w
 }
 
 ///Accumulates flow and marks cells without data with NaN
-void accumulate(const Array3D<float> &props, const GridView<double> &accum){
+void accumulate(const float *const props, const GridView<double> &accum){
   auto wrapped = wrap(accum);
   flow_accumulation_in_place(props, wrapped);
   #pragma omp parallel for
   for(int64_t i=0;i<accum.size();i++)
-    if(props.is_no_data(i)){
+    if(props[9*i]==NO_DATA_GEN){
       accum.data[i] = NaN;
     }
 }
@@ -160,8 +159,7 @@ void apportion(const GridView<const T> &dem, float *const props, const std::opti
     throw std::invalid_argument("The proportions have no data!");
   }
   const auto work = to_work<T>(dem, no_data, "The DEM");
-  Array3D<float> out(props, dem.width, dem.height);
-  metric(work, out);
+  metric(work, props);
 }
 
 void check_exponent(const double exponent){
@@ -265,44 +263,44 @@ void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
 
 template<class T>
 void flow_proportions_d8(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_d8(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, float *const out){ fm_d8(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_d4(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_d4(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, float *const out){ fm_d4(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_rho8(GridView<const T> dem, float *props, NoData<T> no_data, uint64_t seed){
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_rho8(elevations, out, seed); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, float *const out){ fm_rho8(elevations, out, seed); });
 }
 
 template<class T>
 void flow_proportions_rho4(GridView<const T> dem, float *props, NoData<T> no_data, uint64_t seed){
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_rho4(elevations, out, seed); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, float *const out){ fm_rho4(elevations, out, seed); });
 }
 
 template<class T>
 void flow_proportions_dinf(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_dinfinity(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, float *const out){ fm_dinfinity(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_quinn(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_quinn(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, float *const out){ fm_quinn(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_holmgren(GridView<const T> dem, float *props, double exponent, NoData<T> no_data){
   check_exponent(exponent);
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_holmgren(elevations, out, exponent); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, float *const out){ fm_holmgren(elevations, out, exponent); });
 }
 
 template<class T>
 void flow_proportions_freeman(GridView<const T> dem, float *props, double exponent, NoData<T> no_data){
   check_exponent(exponent);
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_freeman(elevations, out, exponent); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, float *const out){ fm_freeman(elevations, out, exponent); });
 }
 
 
@@ -313,25 +311,52 @@ void flow_accumulation(const float *props, GridView<double> accum, GridView<cons
   }
   fill_weights(accum, weights);
 
-  Array3D<float> props_in(const_cast<float*>(props), accum.width, accum.height);
-  props_in.set_no_data(NO_DATA_GEN);
-
-  //The proportions may not have come from RichDEM, so make sure that
-  //they don't send flow off of the grid
+  //The proportions may not have come from RichDEM, so make sure that they don't
+  //send flow off of the grid. Only the edge has to be examined, so this is cheap.
   bool leaves_grid = false;
-  const auto check = [&](const int x, const int y){
-    if(!props_in.is_no_data(x,y)){
+  const auto check = [&](const int64_t x, const int64_t y){
+    const float *const p = props+9*(y*accum.width+x);
+    if(p[0]!=NO_DATA_GEN){
       for(int n=1;n<=8;n++)
-        leaves_grid = leaves_grid || props_in(x,y,n)>0;
+        leaves_grid = leaves_grid || p[n]>0;
     }
   };
-  for(int x=0;x<accum.width;x++){  check(x,0); check(x,accum.height-1); }
-  for(int y=0;y<accum.height;y++){ check(0,y); check(accum.width-1,y);  }
+  for(int64_t x=0;x<accum.width;x++){  check(x,0); check(x,accum.height-1); }
+  for(int64_t y=0;y<accum.height;y++){ check(0,y); check(accum.width-1,y);  }
   if(leaves_grid){
     throw std::invalid_argument("Cells on the edge of the grid must not direct flow anywhere!");
   }
 
-  accumulate(props_in, accum);
+  accumulate(props, accum);
+}
+
+
+
+void check_flow_proportions(const float *props, const int64_t width, const int64_t height){
+  check_grid(GridView<const float>(props, width, height), "The flow proportions");
+
+  bool not_finite = false;
+  bool too_much   = false;
+
+  #pragma omp parallel for reduction(||:not_finite) reduction(||:too_much)
+  for(int64_t i=0;i<width*height;i++){
+    const float *const p = props+9*i;
+    bool   finite = std::isfinite(p[0]);
+    double total  = 0;
+    for(int n=1;n<=8;n++){
+      finite = finite && std::isfinite(p[n]);
+      total += std::max(p[n], 0.f);
+    }
+    not_finite = not_finite || !finite;
+    too_much   = too_much   || (p[0]!=NO_DATA_GEN && total>1+1e-4);
+  }
+
+  if(not_finite){
+    throw std::invalid_argument("The flow proportions contain infinite or NaN values!");
+  }
+  if(too_much){
+    throw std::invalid_argument("The proportions of a cell's flow must not add up to more than 1!");
+  }
 }
 
 
@@ -345,8 +370,11 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
   const auto width  = flowdirs.width;
   const auto height = flowdirs.height;
 
-  //Direction of the cell which receives flow from each cell, or NO_FLOW if there isn't
-  //one, and the number of neighbours from which each cell awaits flow
+  //Direction of the cell which receives flow from each cell, NO_FLOW if there isn't
+  //one, or NO_DATA if the cell is NoData, and the number of
+  //neighbours from which each cell awaits flow. The accumulation may overwrite the
+  //flow directions, so these must hold everything which is needed from them.
+  constexpr uint8_t NO_DATA = 255;
   std::vector<uint8_t> directions(flowdirs.size(), NO_FLOW);
   std::vector<uint8_t> dependencies(flowdirs.size(), 0);
 
@@ -358,6 +386,7 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
   for(int64_t x=0;x<width;x++,i++){
     const T val = flowdirs.data[i];
     if(equals_no_data<T>(val, nd)){
+      directions[i] = NO_DATA;
       continue;
     }
     if(!(val>=T(0) && val<=T(8)) || static_cast<T>(static_cast<int>(val))!=val){
@@ -387,7 +416,7 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
     while(dependencies[c]==0){
       dependencies[c] = DONE;
       processed++;
-      if(directions[c]==NO_FLOW){
+      if(directions[c]==NO_FLOW || directions[c]==NO_DATA){
         break;
       }
       const auto ni = c+offsets[directions[c]];
@@ -402,7 +431,7 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
   }
 
   for(int64_t i=0;i<flowdirs.size();i++)
-    if(equals_no_data<T>(flowdirs.data[i], nd)){
+    if(directions[i]==NO_DATA){
       accum.data[i] = NaN;
     }
 }

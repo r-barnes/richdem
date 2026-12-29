@@ -9,7 +9,7 @@
 #include <richdem/common/logger.hpp>
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/progress_bar.hpp>
-#include <richdem/flowmet/elevation_drop.hpp>
+#include <richdem/flowmet/steepest_neighbour.hpp>
 
 namespace richdem {
 
@@ -31,9 +31,6 @@ namespace richdem {
 */
 template<class T>
 static int d8_flow_dir(const Array2D<T> &elevations, const int x, const int y){
-  const T e   = elevations(x,y);
-  int flowdir = NO_FLOW;
-
   if (elevations.is_edge_cell(x,y)){
     if(elevations.is_top_left(x,y)){
       return 2;
@@ -55,29 +52,9 @@ static int d8_flow_dir(const Array2D<T> &elevations, const int x, const int y){
   }
 
   //The edges of the DEM flow outwards, so all of an interior cell's neighbours are
-  //in the grid. Water drains into NoData, so prefer it to any other neighbour.
-  //Cardinal neighbours come first since they're closer.
-  for(const int n: {1,3,5,7,2,4,6,8})
-    if(elevations.is_no_data(x+d8x[n],y+d8y[n])){
-      return n;
-    }
-
-  double steepest_slope = 0;
-  for(int n=1;n<=8;n++){
-    const T ne = elevations(x+d8x[n],y+d8y[n]);
-    if(!(ne<e)){
-      continue;
-    }
-    //Diagonal neighbours are farther away, so the steepest neighbour isn't
-    //always the lowest
-    const double slope = elevation_drop(e,ne)/d8r[n];
-    if(flowdir==NO_FLOW || slope>steepest_slope){
-      steepest_slope = slope;
-      flowdir        = n;
-    }
-  }
-
-  return flowdir;
+  //in the grid
+  const int n = no_data_neighbour<Topology::D8>(elevations,x,y);
+  return n!=NO_FLOW ? n : steepest_neighbour<Topology::D8>(elevations,x,y);
 }
 
 

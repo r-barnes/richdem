@@ -7,11 +7,10 @@ Each is tested by comparing it with the whole-grid algorithm on random grids and
 tilings. Programs only move data around. See `richdem/tiled/fill_depressions.hpp`.
 
 *Done: depression filling and D8 flow accumulation
-*Do the same for flat resolution. `programs/tiled_flat_resolution` doesn't compile
+*Do the same for flat resolution. `programs/tiled_flat_resolution` doesn't compile. It
+ was written for `A2Array2D`, which is gone, so it needs to be rewritten
 *Offer the driver (`programs/tiled_program.hpp`) without MPI, using threads, so that
  large DEMs can be processed from Python
-*`TileRaster`, `A2Array2D`, and `lru.hpp` can go once `tiled_flat_resolution` and
- `rd_merge_rasters_by_layout` don't need them
 
 
 
@@ -80,7 +79,7 @@ ts.levels
 accum = rd.FlowAccumGeneric(ts, flow_proportions)
 
 #option 2
-accum = rd.flow_accumulation_in_place(dem, method='D8')
+accum = rd.FlowAccumulation(dem, method='D8')
 
 Topographic Wetness Index
 Catchment Delineation

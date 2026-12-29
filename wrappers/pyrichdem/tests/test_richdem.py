@@ -235,20 +235,28 @@ def test_proportions(case, method):
     np.testing.assert_array_equal(status == 0, total > 0)
     np.testing.assert_allclose(total[status == 0], 1, rtol=1e-5)
 
-    # Flow only goes to lower neighbours
+    step = 2 if method in ("Rho4", "D4") else 1
+    absent = np.stack([ref.shift(~valid, n, False) for n in range(1, 9)], axis=2)
     z = np.where(valid, dem, np.inf)
     lower = np.stack([ref.shift(z, n, np.inf) < z for n in range(1, 9)], axis=2)
+
+    # A cell beside NoData drains into it, no matter what its other neighbours are
+    beside_nodata = absent[:, :, ::step].any(axis=2) & valid & ~edge
+    np.testing.assert_array_equal(flow[beside_nodata].max(axis=1), 1)
+    assert np.all(absent[beside_nodata][flow[beside_nodata] > 0])
+
+    # Otherwise, flow only goes to lower neighbours
+    elsewhere = (status == 0) & ~beside_nodata
     if method == "Dinf":
         # Directions fall between two neighbours. At least one is lower.
-        assert np.all(((flow > 0) & lower).any(axis=2)[status == 0])
+        assert np.all(((flow > 0) & lower).any(axis=2)[elsewhere])
     else:
-        assert np.all(lower[flow > 0])
+        assert np.all(lower[elsewhere][flow[elsewhere] > 0])
 
     # Cells with somewhere to send flow do so
-    if method in ("Rho4", "D4"):
-        lower = lower[:, :, ::2]
     if method != "Dinf":
-        np.testing.assert_array_equal(status == 0, lower.any(axis=2) & valid & ~edge)
+        drains = beside_nodata | (lower[:, :, ::step].any(axis=2) & valid & ~edge)
+        np.testing.assert_array_equal(status == 0, drains)
 
 
 @pytest.mark.parametrize("topology", ("D8", "D4"))
@@ -367,6 +375,31 @@ def test_accumulation_from_d8_matches_proportions(case):
         rd.flow_accumulation_from_d8(d8, nodata=255, weights=weights),
         rd.flow_accumulation(props, weights=weights),
     )
+
+
+def test_flow_proportions_from_elsewhere():
+    props = np.full((3, 4, 9), -1, dtype=np.float32)
+    rd.check_flow_proportions(props)
+
+    # NaN doesn't direct flow, so it can't lead off of the grid
+    props[:] = np.nan
+    np.testing.assert_array_equal(rd.flow_accumulation(props), np.ones((3, 4)))
+    with pytest.raises(ValueError, match="NaN"):
+        rd.check_flow_proportions(props)
+
+    props[:] = -1
+    props[1, 1, 3] = props[1, 1, 7] = 0.75
+    with pytest.raises(ValueError, match="more than 1"):
+        rd.check_flow_proportions(props)
+
+    props[:] = -1
+    props[1, 1, 5] = props[1, 2, 1] = 1
+    with pytest.raises(ValueError, match="loop"):
+        rd.flow_accumulation(props)
+
+    for function in (rd.flow_accumulation, rd.check_flow_proportions):
+        with pytest.raises(ValueError, match="shape"):
+            function(props[:, :, :8])
 
 
 def test_accumulation_from_d8():

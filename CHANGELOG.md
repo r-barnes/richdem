@@ -21,6 +21,11 @@ Results which differ from those of previous versions:
 * D8 flow directions (`d8_flow_directions`) ignored the NoData value, so water didn't
   drain into NoData unless its value was lower than the terrain.
 * Fill-Spill-Merge mistook cells flowing into the first cell of the grid for pits.
+* Flow metrics drain cells into neighbouring NoData cells, as flow directions do.
+  Previously, flow metrics ignored such neighbours.
+* D∞ and terrain attributes no longer lose small differences between large integers.
+* Flow accumulation raises an error if flow goes in a loop, as do epsilon filling and
+  flat resolution if elevations are too high to be raised.
 * Terrain attributes use NaN for NoData. Flat cells have an aspect of -1.
 * Rho8 and Rho4 take a seed and don't depend on the number of threads.
 
@@ -31,7 +36,10 @@ C++:
 * Functions and methods have lower-case names with underscores, such as `read_raster()` and
   `is_no_data()`. Functions which modify an `Array2D` and share a name with one in
   `interface.hpp` end with `_in_place`, such as `fill_depressions_in_place()`.
-* `Array2D` and `Array3D` no longer hold filenames, projections, geotransforms, or other
+* `Array3D` is gone. Flow proportions are flat arrays of `float`.
+* `A2Array2D`, `TileRaster`, and `rd_merge_rasters_by_layout.exe` are gone. To merge tiles,
+  use GDAL's `gdal_merge.py` or `gdalbuildvrt`.
+* `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.
 * NoData is optional and can be NaN.

@@ -40,6 +40,14 @@ def FileInfo(filename: str):
 
   return nodata,dtype
 
+def Merge(tiles, outputfile: str, nodata):
+  """Merge georeferenced tiles into a single file"""
+  return doRaw('gdal_merge.py -init {nodata} -a_nodata {nodata} -o {outputfile} {tiles}'.format(
+    nodata     = nodata,
+    outputfile = outputfile,
+    tiles      = ' '.join(tiles)
+  ))
+
 def FillAndTest(
   authoritative,
   n,
@@ -84,10 +92,7 @@ def FillAndTest(
 
   nodata, dtype = FileInfo(outfiles[0])
 
-  output, err = doRaw("""../../apps/rd_merge_rasters_by_layout.exe {layoutfile} 30 {outputfile} noflip""".format(
-              layoutfile = 'temp/manycore-layout.layout',
-              outputfile = 'temp/manycore_merged.tif'
-      ))
+  output, err = Merge(outfiles, 'temp/manycore_merged.tif', nodata)
   if err!=0:
     print("\033[91mError in merge!\033[39m".format(strat=strat,manyone=many_or_one,width=width,height=height))
     return
@@ -170,9 +175,7 @@ def main():
       nodata, dtype = FileInfo(filetiles[0])
 
       #Merge all of the file tiles together using GDAL
-      output,err = doRaw("""./merge_rasters_by_layout.exe {layoutfile} 30 {outputfile} noflip""".format(
-                            layoutfile = args.inputfile,
-                            outputfile  = 'temp/merged.tif'))
+      output,err = Merge(filetiles, 'temp/merged.tif', nodata)
       if err!=0:
         print('Error merging!')
         sys.exit(-1)

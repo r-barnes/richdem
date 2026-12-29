@@ -11,8 +11,10 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
+#include <cmath>
 #include <queue>
 #include <limits>
+#include <stdexcept>
 #include <iostream>
 #include <cstdlib> //Used for exit
 
@@ -358,6 +360,9 @@ void priority_flood_epsilon_barnes2014(Array2D<elev_t> &elevations){
     }
     processed_cells++;
 
+    //Neighbours which aren't higher than this are raised to it
+    const elev_t raised = std::nextafter(c.z,std::numeric_limits<elev_t>::infinity());
+
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
@@ -371,12 +376,15 @@ void priority_flood_epsilon_barnes2014(Array2D<elev_t> &elevations){
       }
       closed(nx,ny)=true;
 
-      if(elevations(nx,ny)<=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())){
-        if(have_pit_top && PitTop<elevations(nx,ny) && std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())>=elevations(nx,ny)){
+      if(elevations(nx,ny)<=raised){
+        if(std::isinf(raised)){
+          throw std::invalid_argument("Elevations are too high to fill depressions with an epsilon gradient!");
+        }
+        if(have_pit_top && PitTop<elevations(nx,ny) && raised>=elevations(nx,ny)){
           ++false_pit_cells;
         }
         ++pitc;
-        elevations(nx,ny)=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity());
+        elevations(nx,ny)=raised;
         pit.emplace(nx,ny,elevations(nx,ny));
       } else {
         open.emplace(nx,ny,elevations(nx,ny));
