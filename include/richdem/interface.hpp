@@ -136,8 +136,8 @@ void fill_small_depressions(
 /**
   @brief Carve a channel from the bottom of each depression to a lower cell
 
-  Cells which are lower than all of their neighbours are first raised to the lowest
-  neighbour. Flat areas may remain in the output.
+  Unless there's a gradient, cells which are lower than all of their neighbours are
+  first raised to the lowest neighbour. Flat areas may remain in the output.
 
   @param[in]  dem        Elevations
   @param[out] out        Elevations without depressions
@@ -161,9 +161,9 @@ void breach_depressions(
 /**
   @brief Breach only those depressions which don't need a long or deep channel
 
-  Cells which are lower than all of their neighbours are first raised to the lowest
-  neighbour. Other depressions remain. To eliminate them, use fill_depressions() on
-  the result.
+  Unless there's a gradient, cells which are lower than all of their neighbours are
+  first raised to the lowest neighbour. Other depressions remain. To eliminate them,
+  use fill_depressions() on the result.
 
   @param[in]  dem        Elevations
   @param[out] out        Elevations with fewer depressions
@@ -194,7 +194,8 @@ void breach_depressions_selective(
 
   Each depression is drained to the lowest level for which its channel respects the
   limits. This leaves shallower depressions. To eliminate them, use fill_depressions()
-  on the result. As above, single-cell pits are raised first.
+  on the result. As above, single-cell pits are raised first unless there's a
+  gradient.
 
   @param[in]  dem        Elevations
   @param[out] out        Elevations with fewer and shallower depressions

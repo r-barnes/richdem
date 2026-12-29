@@ -452,15 +452,12 @@ TEST_CASE("Constrained breaching matches tiled breaching if there's only one way
   int lowered = 0;
   for(int rep=0;rep<3000;rep++){
     //Elevations are distinct so that there aren't several equally good ways out. They come
-    //in pairs because Lindsay's algorithm raises pits which are a single cell.
+    //in pairs if there's no gradient because Lindsay's algorithm then raises pits which are
+    //a single cell.
     std::vector<int> valley;
     for(int i=0;i<4+static_cast<int>(gen()%20);i++)
       valley.push_back(1+3*i);
     std::shuffle(valley.begin(), valley.end(), gen);
-    std::vector<int> wide;
-    for(const auto z: valley)
-      wide.insert(wide.end(), 2, z);
-
     auto options    = random_limits(gen);
     options.partial = true;
     CAPTURE(rep);
@@ -470,6 +467,9 @@ TEST_CASE("Constrained breaching matches tiled breaching if there's only one way
     options.gradient = std::vector<double>{0, 0.5, 1.25}[gen()%3];
     CAPTURE(options.gradient);
 
+    std::vector<int> wide;
+    for(const auto z: valley)
+      wide.insert(wide.end(), options.gradient>0 ? 1+gen()%2 : 2, z);
     const auto dem = make_valley<double>(wide);
     auto tiled     = dem;
     auto lindsay   = dem;

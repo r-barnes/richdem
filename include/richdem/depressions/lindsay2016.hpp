@@ -32,7 +32,7 @@ constexpr uint32_t NO_BACK_LINK = std::numeric_limits<uint32_t>::max();
 /**
   @brief Finds the least-cost path from each pit out of its depression
 
-  @param[in,out] &dem    Elevations. Pits are raised to their lowest neighbour.
+  @param[in,out] &dem    Elevations. Pits are raised to their lowest neighbour unless channels slope.
   @param[in]     gradient Of the channels which `breach` makes
   @param[in]     breach  `breach(backlinks, pit)` is called for each pit cell, in
                          Priority-Flood order. Following `backlinks` from the pit
@@ -105,13 +105,15 @@ void visit_pits_lindsay2016(Array2D<elev_t> &dem, const ChannelGradient<elev_t> 
       lowest_neighbour = std::min(dem(nx,ny),lowest_neighbour);
     }
 
-    //This is a pit cell if it is lower than any of its neighbours. In this
-    //case: raise the cell to be just lower than its lowest neighbour. This
-    //makes the breaching/tunneling procedures work better. Since depressions
-    //might have flat bottoms, we treat flats as pits. Mark flat/pits as such
-    //now.
+    //This is a pit cell if none of its neighbours are lower. In this case: raise
+    //the cell to its lowest neighbour. This makes the breaching/tunneling
+    //procedures work better. Since depressions might have flat bottoms, we
+    //treat flats as pits. Mark flat/pits as such now. If channels slope, raising
+    //the cell would make a flat area in which water gets stuck, so don't.
     if(dem(x,y)<=lowest_neighbour){
-      dem(x,y) = lowest_neighbour;
+      if(!gradient){
+        dem(x,y) = lowest_neighbour;
+      }
       pits(x,y) = true;
       total_pits++; //TODO: May not need this
     }
@@ -120,21 +122,6 @@ void visit_pits_lindsay2016(Array2D<elev_t> &dem, const ChannelGradient<elev_t> 
   }
   progress.stop();
 
-
-  //Whether water leaves a cell which has already been popped. If it's a pit, then it has
-  //been considered for breaching. Raising a pit can leave its neighbours without a lower
-  //one, even though they aren't pits.
-  const auto drains = [&](const int x, const int y){
-    if(pits(x,y) || visited(x,y)==LindsayCellType::EDGE){
-      return true;
-    }
-    for(int n=1;n<=nmax;n++){
-      if(dem(x+dx[n],y+dy[n])<dem(x,y)){
-        return true;
-      }
-    }
-    return false;
-  };
 
   //The Priority-Flood operation assures that we reach pit cells by passing into
   //depressions over the outlet of minimal elevation on their edge.
@@ -181,8 +168,9 @@ void visit_pits_lindsay2016(Array2D<elev_t> &dem, const ChannelGradient<elev_t> 
       backlinks(nx,ny) = dem.xy_to_i(c.x,c.y);
 
       //If channels slope, then each cell of a flat would be dug deeper than the one before.
-      //Instead, only the cell by which water leaves the flat might need a channel.
-      if(gradient && pits(nx,ny) && my_e==c.z && drains(c.x,c.y)){
+      //Instead, only the cell by which water leaves the flat might need a channel. Water
+      //can leave the cell this one leads to: either that isn't a pit or it had its turn.
+      if(gradient && pits(nx,ny) && my_e==c.z){
         pits(nx,ny) = DRAINS_LEVEL;
       }
     }
@@ -311,7 +299,7 @@ void selective_breaching_lindsay2016(Array2D<elev_t> &dem, const uint32_t max_le
   detail::visit_pits_lindsay2016<topo>(dem, channel_gradient, [&](const auto &backlinks, const uint32_t pit){
     uint32_t length    = 0;
     const bool allowed = detail::follow_channel_lindsay2016(dem, backlinks, pit, channel_gradient, [&](const uint32_t c, const auto level){
-      //Pits are raised beforehand, so their original elevations can be below the channel
+      //Pits can be raised beforehand, so their original elevations can be below the channel
       const bool too_deep = original(c)>level && elevation_drop<level_t<elev_t>>(original(c),level)>max_depth;
       return ++length<=max_length && !too_deep;
     });
@@ -365,7 +353,7 @@ void constrained_breaching_lindsay2016(Array2D<elev_t> &dem, const uint32_t max_
 
   constexpr auto LOWEST = std::numeric_limits<level_t<elev_t>>::lowest();
 
-  //Elevations before any channels were carved, but after pits were raised. Channels are
+  //Elevations before any channels were carved, but after any pits were raised. Channels are
   //chosen using these, so they don't depend on the order in which pits are visited.
   Array2D<elev_t> uncarved;
 
