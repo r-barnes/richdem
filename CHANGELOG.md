@@ -21,6 +21,8 @@ Results which differ from those of previous versions:
 * D8 flow directions (`d8_flow_directions`) ignored the NoData value, so water didn't
   drain into NoData unless its value was lower than the terrain.
 * Fill-Spill-Merge mistook cells flowing into the first cell of the grid for pits.
+* The depression hierarchy treats -0.0 as 0.0. Previously, cells at -0.0 beside cells at 0.0
+  were taken out of order, which changed the depressions found.
 * Flow metrics drain cells into neighbouring NoData cells, as flow directions do.
   Previously, flow metrics ignored such neighbours.
 * D∞ and terrain attributes no longer lose small differences between large integers.
