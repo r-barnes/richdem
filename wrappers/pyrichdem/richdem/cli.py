@@ -311,6 +311,9 @@ def compare() -> None:
         differs = differs or bool(diff.max() > 0)
         print(f"Absolute Max difference: {diff.max():10.6}")
         print(f"Absolute Min difference: {diff.min():10.6}")
-        print(f"Absolute Avg difference: {diff.mean():10.6}")
-        print(f"RMS difference:          {np.sqrt(np.mean(diff**2)):10.6}")
+        # Scale the differences so that squaring or summing them can't overflow or underflow
+        scale = diff.max() if 0 < diff.max() < np.inf else 1.0
+        scaled = diff / scale
+        print(f"Absolute Avg difference: {scale * scaled.mean():10.6}")
+        print(f"RMS difference:          {scale * np.sqrt(np.mean(scaled**2)):10.6}")
     sys.exit(int(differs))

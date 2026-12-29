@@ -307,6 +307,26 @@ def test_compare_types(monkeypatch, capsys, a, b, difference):
         assert line == f"Absolute Max difference: {float(difference):10.6}"
 
 
+@pytest.mark.parametrize("size", (0, 1e-320, 1e-200, 1, 1e200, 1.5e308, np.inf))
+def test_compare_statistics(monkeypatch, capsys, size):
+    """Squaring or summing differences could overflow or underflow"""
+    pytest.importorskip("rasterio")
+    from richdem import cli
+
+    rasters = {
+        "a": cli.Raster(np.zeros((1, 4)), None, None, None, {}),
+        "b": cli.Raster(np.full((1, 4), float(size)), None, None, None, {}),
+    }
+    monkeypatch.setattr(cli, "read_raster", rasters.get)
+    monkeypatch.setattr(sys, "argv", ["rd_compare", "a", "b"])
+    with pytest.raises(SystemExit) as error:
+        cli.compare()
+    assert error.value.code == int(size != 0)
+    statistics = [float(x.split()[-1]) for x in capsys.readouterr().out.splitlines()]
+    assert len(statistics) == 4
+    np.testing.assert_allclose(statistics, size, rtol=1e-3)
+
+
 def test_nodata_of_large_integers(tmp_path):
     """Comparing a cell with a NoData value of type float would round the cell"""
     rasterio = pytest.importorskip("rasterio")
