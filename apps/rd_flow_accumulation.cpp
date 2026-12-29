@@ -1,55 +1,60 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/random.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
-#include <richdem/methods/flow_accumulation.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <vector>
+
+#include "views.hpp"
 using namespace richdem;
 
+const std::vector<std::string> METHODS = {"D8", "D4", "Rho8", "Rho4", "Dinf", "Quinn", "Holmgren", "Freeman"};
+
 template <class T>
-int PerformAlgorithm(std::string output, int algorithm, float param, std::string analysis, Raster<T> raster) {
+int perform_algorithm(
+    std::string output,
+    std::string method,
+    double exponent,
+    uint64_t seed,
+    std::string analysis,
+    Raster<T> raster) {
   const auto& dem = raster.grid;
+  const auto nd   = no_data(dem);
 
-  Array2D<double> accum(dem, 1);
+  std::vector<float> props(9 * static_cast<size_t>(dem.size()));
 
-  switch (algorithm) {
-    case 1:  // D8     - O'Callaghan/Marks (1984)
-      FA_D8(dem, accum);
-      break;
-    case 2:  // Rho8   - Fairfield & Leymarie (1991)
-      FA_Rho8(dem, accum);
-      break;
-    case 3:  // MD8    - Quinn (1991)
-      FA_Quinn(dem, accum);
-      break;
-    case 4:  // MD8    - Holmgren (1994)
-      FA_Holmgren(dem, accum, param);
-      break;
-    case 5:  // MD8    - Freeman (1991)
-      FA_Freeman(dem, accum, param);
-      break;
-    case 6:  // D∞     - Tarboton (1997)
-      FA_Dinfinity(dem, accum);
-      break;
-    case 7:  // MD∞    - Seibert & McGlynn (2007)
-      std::cerr << "This FA is temporarily disabled.";
-      break;
-      // FA_SeibertMcGlynn(dem,accum,param);               break;
-    case 8:  // D8-LTD - Orlandini et al. (2003)
-      std::cerr << "This FA is temporarily disabled.";
-      break;
-      // FA_Orlandini(dem,accum,OrlandiniMode::LTD,param); break;
-    case 9:  // D8-LAD - Orlandini et al. (2003)
-      std::cerr << "This FA is temporarily disabled.";
-      break;
-      // FA_Orlandini(dem,accum,OrlandiniMode::LAD,param); break;
+  if (method == "D8") {
+    flow_proportions_d8<T>(view(dem), props.data(), nd);
+  } else if (method == "D4") {
+    flow_proportions_d4<T>(view(dem), props.data(), nd);
+  } else if (method == "Rho8") {
+    flow_proportions_rho8<T>(view(dem), props.data(), nd, seed);
+  } else if (method == "Rho4") {
+    flow_proportions_rho4<T>(view(dem), props.data(), nd, seed);
+  } else if (method == "Dinf") {
+    flow_proportions_dinf<T>(view(dem), props.data(), nd);
+  } else if (method == "Quinn") {
+    flow_proportions_quinn<T>(view(dem), props.data(), nd);
+  } else if (method == "Holmgren") {
+    flow_proportions_holmgren<T>(view(dem), props.data(), exponent, nd);
+  } else if (method == "Freeman") {
+    flow_proportions_freeman<T>(view(dem), props.data(), exponent, nd);
+  } else {
+    throw std::invalid_argument("Unrecognised method!");
   }
 
-  accum.scale(raster.meta.cellSize().area());
+  Array2D<double> accum(dem.width(), dem.height());
+  accum.set_no_data(ACCUM_NO_DATA);
+  flow_accumulation(props.data(), view(accum));
 
-  WriteRaster(output, accum, raster.meta, analysis);
+  write_raster(output, accum, raster.meta, analysis);
 
   return 0;
 }
@@ -57,42 +62,38 @@ int PerformAlgorithm(std::string output, int algorithm, float param, std::string
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Calculate the number of cells whose flow passes through each cell");
 
-  int algorithm = 0;
-  float param   = 0;
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "Elevation model")->required();
+  app.add_option("output", output, "Number of cells upstream of each cell, including itself")->required();
 
-  if (argc < 4 || argc > 5) {
-    std::cerr << "Calculate flow accumulation in terms of upstream area" << std::endl;
-    std::cerr << argv[0] << " <DEM file> <Output File> <Algorithm #> [Parameter]" << std::endl;
-    std::cerr << "Algorithms:" << std::endl;
-    std::cerr << " 1: D8     - O'Callaghan/Marks (1984)" << std::endl;
-    std::cerr << " 2: Rho8   - Fairfield & Leymarie (1991)" << std::endl;
-    std::cerr << " 3: MD8    - Quinn (1991)" << std::endl;
-    std::cerr << " 4: MD8    - Holmgren (1994). Requires the parameter x. Suggested value: 4.0-6.0" << std::endl;
-    std::cerr << " 5: MD8    - Freeman (1991). Requires the parameter p. Suggested value: 1.1" << std::endl;
-    std::cerr << " 6: D∞     - Tarboton (1997)" << std::endl;
-    std::cerr << " 7: MD∞    - Seibert & McGlynn (2007). Requires the parameter x. Suggested value: 1.0" << std::endl;
-    std::cerr << " 8: D8-LTD - Orlandini et al. (2003). Requires the parameter x. Suggested value: 1.0" << std::endl;
-    std::cerr << " 9: D8-LAD - Orlandini et al. (2003). Requires the parameter x. Suggested value: 1.0" << std::endl;
-    return -1;
-  }
+  std::string method;
+  app.add_option("-m,--method", method, "How to apportion flow")->required()->check(CLI::IsMember(METHODS));
+  std::optional<double> exponent;
+  app.add_option("-e,--exponent", exponent, "Required by Holmgren (suggested: 4-6) and Freeman (suggested: 1.1)");
+  std::optional<uint64_t> seed;
+  app.add_option("-s,--seed", seed, "Used by Rho8 and Rho4. Random if it isn't given");
 
-  algorithm = std::stoi(argv[3]);
+  app.callback([&]() {
+    const bool uses_exponent = method == "Holmgren" || method == "Freeman";
+    const bool uses_seed     = method == "Rho8" || method == "Rho4";
+    if (uses_exponent && !exponent) {
+      throw CLI::ValidationError("--exponent", method + " requires this");
+    }
+    if (exponent && !uses_exponent) {
+      throw CLI::ValidationError("--exponent", method + " doesn't use this");
+    }
+    if (seed && !uses_seed) {
+      throw CLI::ValidationError("--seed", method + " doesn't use this");
+    }
+  });
 
-  switch (algorithm) {
-    case 4:
-    case 5:
-    case 7:
-    case 8:
-    case 9:
-      if (argc != 5) {
-        std::cerr << "Parameter value is required!" << std::endl;
-        return -1;
-      } else {
-        param = std::stof(argv[4]);
-      }
-  }
+  CLI11_PARSE(app, argc, argv);
 
-  return PerformAlgorithm(std::string(argv[1]), std::string(argv[2]), algorithm, param, analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(
+      input, output, method, exponent.value_or(0), seed ? *seed : uniform_bits<uint64_t>(), analysis);
 }

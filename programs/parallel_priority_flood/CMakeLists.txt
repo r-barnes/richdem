@@ -30,8 +30,6 @@ if(TARGET Boost::iostreams)
   )
 endif()
 
-add_executable(ppf_auth_gen.exe auth_gen.cpp)
-target_link_libraries(ppf_auth_gen.exe PRIVATE richdem)
 
 #TODO
 #timing:

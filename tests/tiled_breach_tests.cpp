@@ -1,9 +1,9 @@
 #include "doctest.h"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/disjoint_dense_int_set.hpp>
 #include <richdem/depressions/depressions.hpp>
-#include <richdem/depressions/Lindsay2016.hpp>
+#include <richdem/depressions/lindsay2016.hpp>
 #include <richdem/flowmet/elevation_drop.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/tiled/breach_depressions.hpp>
@@ -41,12 +41,13 @@ std::vector<int> simple_drainage_tree(const Array2D<T> &dem){
     for(int n=1;n<=8;n+=step){
       const int x = c%width+d8x[n];
       const int y = c/width+d8y[n];
-      if(!dem.inGrid(x,y) || dem.isNoData(x,y))
+      if(!dem.in_grid(x,y) || dem.is_no_data(x,y)){
         continue;
+      }
       const int o       = y*width+x;
       const double a    = dem(c);
       const double b    = dem(o);
-      const double drop = std::abs(a-b)/((n%2==0) ? SQRT2 : 1);
+      const double drop = std::abs(a-b)/((n%2==0) ? std::sqrt(2.) : 1);
       //Directions of 5-8 are in a different order from the cells they lead to
       const int direction = o>c ? n : n+4;
       open.emplace(std::max(a,b), -drop, std::min(c,o), direction, o, c);
@@ -54,25 +55,29 @@ std::vector<int> simple_drainage_tree(const Array2D<T> &dem){
   };
 
   for(int c=0;c<static_cast<int>(dem.size());c++){
-    if(dem.isNoData(c))
+    if(dem.is_no_data(c)){
       continue;
+    }
     bool by_ocean = false;
     for(int n=1;n<=8;n+=step){
       const int x = c%width+d8x[n];
       const int y = c/width+d8y[n];
-      by_ocean    = by_ocean || !dem.inGrid(x,y) || dem.isNoData(x,y);
+      by_ocean    = by_ocean || !dem.in_grid(x,y) || dem.is_no_data(x,y);
     }
-    if(by_ocean)
+    if(by_ocean){
       next[c] = -1;
+    }
   }
   for(int c=0;c<static_cast<int>(dem.size());c++)
-    if(next[c]==-1)
+    if(next[c]==-1){
       visit(c, -1);
+    }
   while(!open.empty()){
     const auto e = *open.begin();
     open.erase(open.begin());
-    if(next[std::get<4>(e)]==-2)
+    if(next[std::get<4>(e)]==-2){
       visit(std::get<4>(e), std::get<5>(e));
+    }
   }
   return next;
 }
@@ -87,8 +92,9 @@ Array2D<T> simple_breach(const Array2D<T> &dem, const BreachOptions &options, co
   auto ret = dem;
   std::vector<bool> visited(dem.size(), false);
   for(int c0=0;c0<static_cast<int>(dem.size());c0++){
-    if(dem.isNoData(c0) || visited[c0])
+    if(dem.is_no_data(c0) || visited[c0]){
       continue;
+    }
 
     //Find out whether water can leave this flat area by moving downwards
     bool stuck = true;
@@ -100,7 +106,7 @@ Array2D<T> simple_breach(const Array2D<T> &dem, const BreachOptions &options, co
       for(int n=1;n<=8;n+=step){
         const int x = c%width+d8x[n];
         const int y = c/width+d8y[n];
-        if(!dem.inGrid(x,y) || dem.isNoData(x,y) || dem(x,y)<dem(c)){
+        if(!dem.in_grid(x,y) || dem.is_no_data(x,y) || dem(x,y)<dem(c)){
           stuck = false;
         } else if(dem(x,y)==dem(c) && !visited[y*width+x]){
           visited[y*width+x] = true;
@@ -108,8 +114,9 @@ Array2D<T> simple_breach(const Array2D<T> &dem, const BreachOptions &options, co
         }
       }
     }
-    if(!stuck)
+    if(!stuck){
       continue;
+    }
 
     //The channel starts from where water leaves the flat area
     int pit = c0;
@@ -130,12 +137,14 @@ Array2D<T> simple_breach(const Array2D<T> &dem, const BreachOptions &options, co
           break;
         }
         //Water has reached lower ground without a channel
-        if(channel.empty() && (next[c]==-1 || dem(next[c])<dem(c)))
+        if(channel.empty() && (next[c]==-1 || dem(next[c])<dem(c))){
           break;
+        }
       }
       if(too_deep || channel.size()>options.length){
-        if(!options.partial)
+        if(!options.partial){
           break;
+        }
         continue;
       }
       for(size_t i=0;i<channel.size();i++)
@@ -166,44 +175,50 @@ Array2D<T> breach_tiles(
 
   std::vector<tiled::TreeSummary<T>> tree(count);
   for(size_t t=0;t<count;t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
+    }
     const int x0 = xs[t%grid_width], x1 = xs[t%grid_width+1];
     const int y0 = ys[t/grid_width], y1 = ys[t/grid_width+1];
     tiles[t].resize(x1-x0, y1-y0);
-    if(dem.hasNoData())
-      tiles[t].setNoData(dem.noData());
+    if(dem.has_no_data()){
+      tiles[t].set_no_data(dem.no_data());
+    }
     for(int y=y0;y<y1;y++)
     for(int x=x0;x<x1;x++)
       tiles[t](x-x0,y-y0) = dem(x,y);
-    tree[t] = tiled::SummarizeTree<topo>(tiles[t], drains[t]);
+    tree[t] = tiled::summarize_tree<topo>(tiles[t], drains[t]);
     CHECK(tree[t].undecided.size()<=tree[t].size.perimeter());
   }
-  const auto tree_solution = tiled::SolveTree<topo>(tree, grid_width);
+  const auto tree_solution = tiled::solve_tree<topo>(tree, grid_width);
 
   std::vector<tiled::ChannelSummary<T>> channels(count);
   for(size_t t=0;t<count;t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
-    tiled::FinishTree<topo>(tiles[t], drains[t], tree_solution[t]);
-    channels[t] = tiled::SummarizeChannels(tiles[t], drains[t], tree_solution[t], options);
-    if(options.length==BreachOptions::UNLIMITED)
+    }
+    tiled::finish_tree<topo>(tiles[t], drains[t], tree_solution[t]);
+    channels[t] = tiled::summarize_channels(tiles[t], drains[t], tree_solution[t], options);
+    if(options.length==BreachOptions::UNLIMITED){
       for(const auto &p: channels[t].passages)
         CHECK(p.channels.size()+p.outflow.size()<=2);
+    }
   }
-  const auto channel_solution = tiled::SolveChannels(channels, grid_width, options);
+  const auto channel_solution = tiled::solve_channels(channels, grid_width, options);
 
   std::vector<tiled::CarveSummary<T>> carving(count);
   for(size_t t=0;t<count;t++)
-    if(!missing[t])
-      carving[t] = tiled::SummarizeCarving(tiles[t], drains[t], channel_solution[t], options);
-  const auto carving_solution = tiled::SolveCarving(carving, grid_width, options);
+    if(!missing[t]){
+      carving[t] = tiled::summarize_carving(tiles[t], drains[t], channel_solution[t], options);
+    }
+  const auto carving_solution = tiled::solve_carving(carving, grid_width, options);
 
   auto ret = dem;
   for(size_t t=0;t<count;t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
-    tiled::FinishCarving(tiles[t], drains[t], carving_solution[t], options);
+    }
+    tiled::finish_carving(tiles[t], drains[t], carving_solution[t], options);
     for(int y=0;y<tiles[t].height();y++)
     for(int x=0;x<tiles[t].width();x++)
       ret(xs[t%grid_width]+x, ys[t/grid_width]+y) = tiles[t](x,y);
@@ -221,10 +236,12 @@ Array2D<T> random_terrain(const int width, const int height, std::mt19937 &gen){
   for(int y=0;y<height;y++)
   for(int x=0;x<width;x++){
     int z = gen()%relief;
-    if(kind==1)
+    if(kind==1){
       z = 45+20*std::sin(fx*x+phase)*std::cos(fy*y)+20*std::sin(0.3*(x+y)+phase)+gen()%3;
-    if(kind==2) //Walls with gaps
+    }
+    if(kind==2){ //Walls with gaps
       z = 10+gen()%3+((y%3==0 && gen()%8!=0) ? 60 : 0)+((y%6<3) ? x : width-x)/2;
+    }
     dem(x,y) = 1+z;
   }
   return dem;
@@ -232,10 +249,12 @@ Array2D<T> random_terrain(const int width, const int height, std::mt19937 &gen){
 
 BreachOptions random_limits(std::mt19937 &gen){
   BreachOptions options;
-  if(gen()%4!=0)
+  if(gen()%4!=0){
     options.depth = (gen()%60)/2.;
-  if(gen()%3!=0)
+  }
+  if(gen()%3!=0){
     options.length = gen()%(gen()%2 ? 6 : 40);
+  }
   options.partial = gen()%3!=0;
   return options;
 }
@@ -244,7 +263,7 @@ template<class T>
 int count_differences(const Array2D<T> &a, const Array2D<T> &b){
   int differences = 0;
   for(auto i=a.i0();i<a.size();i++)
-    differences += a.isNoData(i) ? !b.isNoData(i) : a(i)!=b(i);
+    differences += a.is_no_data(i) ? !b.is_no_data(i) : a(i)!=b(i);
   return differences;
 }
 
@@ -272,26 +291,31 @@ void check_tiled_breach(){
     CAPTURE(options.partial);
 
     auto dem = random_terrain<T>(width, height, gen);
-    if(gen()%5!=0)
-      dem.setNoData(no_data);
-    else
-      dem.clearNoData();
+    if(gen()%5!=0){
+      dem.set_no_data(no_data);
+    } else {
+      dem.clear_no_data();
+    }
     const auto xs = random_cuts(width,  gen);
     const auto ys = random_cuts(height, gen);
     std::vector<bool> missing((xs.size()-1)*(ys.size()-1), false);
-    if(dem.hasNoData()){
-      if(hole_odds>0)
+    if(dem.has_no_data()){
+      if(hole_odds>0){
         for(auto i=dem.i0();i<dem.size();i++)
-          if(gen()%hole_odds==0)
+          if(gen()%hole_odds==0){
             dem(i) = no_data;
-      if(gen()%3==0)
+          }
+      }
+      if(gen()%3==0){
         for(size_t t=0;t<missing.size();t++){
           missing[t] = gen()%8==0;
-          if(missing[t])
+          if(missing[t]){
             for(int y=ys[t/(xs.size()-1)];y<ys[t/(xs.size()-1)+1];y++)
             for(int x=xs[t%(xs.size()-1)];x<xs[t%(xs.size()-1)+1];x++)
               dem(x,y) = no_data;
+          }
         }
+      }
     }
 
     //What gradients and levels are rounded to
@@ -303,20 +327,22 @@ void check_tiled_breach(){
       gradient          = std::vector<double>{0.5, 1, 1.5,  3}[choice];
       unit              = std::vector<double>{0.25, 0.5, 0.5, 1}[choice];
       for(auto i=dem.i0();i<dem.size();i++)
-        if(!dem.isNoData(i))
+        if(!dem.is_no_data(i)){
           dem(i) += (gen()%8)/T(8);
+        }
     }
     CAPTURE(options.gradient);
 
     const auto expected = simple_breach<topo>(dem, options, unit, gradient);
     auto whole          = dem;
-    tiled::BreachDepressionsWithLimits<topo>(whole, options);
+    tiled::breach_depressions_with_limits<topo>(whole, options);
     REQUIRE(count_differences(expected, whole)==0);
     REQUIRE(count_differences(expected, breach_tiles<topo>(dem, xs, ys, missing, options))==0);
 
     for(auto i=dem.i0();i<dem.size();i++){
-      if(dem.isNoData(i))
+      if(dem.is_no_data(i)){
         continue;
+      }
       CHECK(whole(i)<=dem(i));
       CHECK(static_cast<double>(dem(i))-static_cast<double>(whole(i))<=options.depth);
       lowered += whole(i)!=dem(i);
@@ -325,24 +351,25 @@ void check_tiled_breach(){
     if(gradient>0){
       const auto next = simple_drainage_tree<topo>(dem);
       for(auto i=dem.i0();i<dem.size();i++)
-        if(!dem.isNoData(i) && whole(i)!=dem(i) && next[i]!=-1){
+        if(!dem.is_no_data(i) && whole(i)!=dem(i) && next[i]!=-1){
           CHECK(whole(i)-whole(next[i])>=gradient);
           sloping++;
         }
     }
 
     auto complete = dem;
-    tiled::BreachDepressionsWithLimits<topo>(complete, {});
+    tiled::breach_depressions_with_limits<topo>(complete, {});
     limits_matter += count_differences(whole, complete)>0;
     CHECK(!has_depressions<T>(
-      {complete.data(), width, height}, dem.hasNoData() ? NoData<T>(no_data) : std::nullopt, topo
+      {complete.data(), width, height}, dem.has_no_data() ? NoData<T>(no_data) : std::nullopt, topo
     ));
   }
   //Make sure that the tests test something
   CHECK(lowered>10000);
   CHECK(limits_matter>300);
-  if(!std::is_integral_v<T>)
+  if(!std::is_integral_v<T>){
     CHECK(sloping>3000);
+  }
 }
 
 ///A row of cells through which water has to pass, surrounded by walls
@@ -355,7 +382,7 @@ Array2D<int> make_valley(const std::vector<int> &elevations){
 
 std::vector<int> breach_valley(const std::vector<int> &elevations, const BreachOptions &options){
   auto dem = make_valley(elevations);
-  tiled::BreachDepressionsWithLimits<Topology::D8>(dem, options);
+  tiled::breach_depressions_with_limits<Topology::D8>(dem, options);
   std::vector<int> ret;
   for(size_t x=0;x<elevations.size();x++)
     ret.push_back(dem(x,1));
@@ -392,23 +419,23 @@ TEST_CASE("Breaching with limits"){
   CHECK(breach_valley(valley, {25, 5, false}) ==std::vector<int>{1, 5, 5, 5, 5, 5, 5, 50});
 
   auto dem = make_valley(valley);
-  CHECK_THROWS_AS(tiled::BreachDepressionsWithLimits<Topology::D8>(dem, {-1}), std::invalid_argument);
-  CHECK_THROWS_AS(tiled::BreachDepressionsWithLimits<Topology::D8>(dem, {std::nan("")}), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::breach_depressions_with_limits<Topology::D8>(dem, {-1}), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::breach_depressions_with_limits<Topology::D8>(dem, {std::nan("")}), std::invalid_argument);
 }
 
 
 
 TEST_CASE_TEMPLATE("Cells are never lowered beyond the limit", T, int8_t, uint8_t, int64_t, uint64_t, float, double){
   using L = std::numeric_limits<T>;
-  CHECK(LowestAllowed<T>(L::max(), std::numeric_limits<double>::infinity())==L::lowest());
-  CHECK(LowestAllowed<T>(L::max(), 0)==L::max());
-  CHECK(LowestAllowed<T>(L::lowest(), 5)==L::lowest());
-  CHECK(LowestAllowed<T>(100, 40)==T(60));
+  CHECK(lowest_allowed<T>(L::max(), std::numeric_limits<double>::infinity())==L::lowest());
+  CHECK(lowest_allowed<T>(L::max(), 0)==L::max());
+  CHECK(lowest_allowed<T>(L::lowest(), 5)==L::lowest());
+  CHECK(lowest_allowed<T>(100, 40)==T(60));
   std::mt19937 gen(45);
   for(int i=0;i<1000;i++){
     const T z          = 100+gen()%20;
     const double depth = std::uniform_real_distribution<>(0, 50)(gen);
-    const T lowest     = LowestAllowed<T>(z, depth);
+    const T lowest     = lowest_allowed<T>(z, depth);
     CHECK(static_cast<double>(z)-static_cast<double>(lowest)<=depth);
     CHECK(static_cast<double>(z)-static_cast<double>(lowest)>=depth-1);
   }
@@ -439,8 +466,8 @@ TEST_CASE("Constrained breaching matches tiled breaching if there's only one way
     const auto dem = make_valley(wide);
     auto tiled     = dem;
     auto lindsay   = dem;
-    tiled::BreachDepressionsWithLimits<Topology::D8>(tiled, options);
-    ConstrainedBreaching_Lindsay2016<Topology::D8>(lindsay, options.length, options.depth);
+    tiled::breach_depressions_with_limits<Topology::D8>(tiled, options);
+    constrained_breaching_lindsay2016<Topology::D8>(lindsay, options.length, options.depth);
     CHECK(count_differences(tiled, lindsay)==0);
     lowered += count_differences(dem, lindsay)>0;
   }
@@ -455,7 +482,7 @@ TEST_CASE("Sloping channels"){
     Array2D<float> dem(valley.size(), 3, 1000+offset);
     for(size_t x=0;x<valley.size();x++)
       dem(x,1) = valley[x]+offset;
-    tiled::BreachDepressionsWithLimits<Topology::D8>(dem, options);
+    tiled::breach_depressions_with_limits<Topology::D8>(dem, options);
     std::vector<float> ret;
     for(size_t x=0;x<valley.size();x++)
       ret.push_back(dem(x,1)-offset);
@@ -487,7 +514,7 @@ TEST_CASE("Sloping channels"){
 
   options.gradient = 1;
   auto integers    = make_valley(valley);
-  CHECK_THROWS_AS(tiled::BreachDepressionsWithLimits<Topology::D8>(integers, options), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::breach_depressions_with_limits<Topology::D8>(integers, options), std::invalid_argument);
 }
 
 
@@ -503,21 +530,23 @@ TEST_CASE("DisjointDenseIntSet"){
   for(uint32_t label=50;label<98;label++){
     const auto a = expected[gen()%50];
     const auto b = expected[gen()%50];
-    if(a==b)
+    if(a==b){
       continue;
-    merged.mergeAintoB(a, label);
-    merged.mergeAintoB(b, label);
+    }
+    merged.merge_a_into_b(a, label);
+    merged.merge_a_into_b(b, label);
     for(auto &e: expected)
-      if(e==a || e==b)
+      if(e==a || e==b){
         e = label;
+      }
     for(uint32_t i=0;i<50;i++)
-      CHECK(merged.findSet(i)==expected[i]);
+      CHECK(merged.find_set(i)==expected[i]);
   }
 
   DisjointDenseIntSet unioned(8);
-  unioned.unionSet(0, 1);
-  unioned.unionSet(2, 3);
-  unioned.unionSet(1, 3);
-  CHECK(unioned.sameSet(0, 2));
-  CHECK(!unioned.sameSet(0, 4));
+  unioned.union_set(0, 1);
+  unioned.union_set(2, 3);
+  unioned.union_set(1, 3);
+  CHECK(unioned.same_set(0, 2));
+  CHECK(!unioned.same_set(0, 4));
 }

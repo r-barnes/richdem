@@ -25,8 +25,8 @@ rasters and to write results with the metadata of the raster they came from.
 .. doxygenstruct:: richdem::RasterFileInfo
    :members:
 
-.. doxygenfunction:: richdem::ReadRasterInfo
+.. doxygenfunction:: richdem::read_raster_info
 
-.. doxygenfunction:: richdem::ReadRaster
+.. doxygenfunction:: richdem::read_raster
 
-.. doxygenfunction:: richdem::WriteRaster
+.. doxygenfunction:: richdem::write_raster

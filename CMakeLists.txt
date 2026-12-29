@@ -51,7 +51,7 @@ add_library(richdem
   src/interface.cpp
 
   src/terrain_generation/terrain_generation.cpp
-  src/terrain_generation/PerlinNoise.cpp
+  src/terrain_generation/perlin_noise.cpp
 )
 
 # set_target_properties(richdem PROPERTIES VERSION ${PROJECT_VERSION})
@@ -126,7 +126,6 @@ file(GLOB_RECURSE FILES_TO_FORMAT
 )
 
 list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_BINARY_DIR}/.*")
-list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/include/catch/.*")
 list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/include/cereal/.*")
 add_custom_target(
     format

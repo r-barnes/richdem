@@ -51,21 +51,21 @@ struct BreachDepressionsInTile {
   Summary summarize(Array2D<T> input){
     Summary ret;
     dem      = std::move(input);
-    ret.tree = tiled::SummarizeTree<Topology::D8>(dem, drains);
+    ret.tree = tiled::summarize_tree<Topology::D8>(dem, drains);
     return ret;
   }
 
   Summary proceed(const int round, const Solution &solution){
     Summary ret;
     if(round==0){
-      tiled::FinishTree<Topology::D8>(dem, drains, solution.tree);
-      ret.channels = tiled::SummarizeChannels(dem, drains, solution.tree, options);
+      tiled::finish_tree<Topology::D8>(dem, drains, solution.tree);
+      ret.channels = tiled::summarize_channels(dem, drains, solution.tree, options);
     } else if(round==1){
-      ret.carving = tiled::SummarizeCarving(dem, drains, solution.channels, options);
+      ret.carving = tiled::summarize_carving(dem, drains, solution.channels, options);
     } else {
-      tiled::FinishCarving(dem, drains, solution.carving, options);
+      tiled::finish_carving(dem, drains, solution.carving, options);
       drains      = Array2D<uint8_t>();
-      ret.filling = tiled::SummarizeFill<Topology::D8>(dem, watersheds);
+      ret.filling = tiled::summarize_fill<Topology::D8>(dem, watersheds);
     }
     return ret;
   }
@@ -81,27 +81,29 @@ struct BreachDepressionsInTile {
       for(size_t t=0;t<tiles.size();t++)
         ret[t].*solution = std::move(solutions[t]);
     };
-    if(round==0)
-      solve_with(&Summary::tree, &Solution::tree, [&](const auto &s){ return tiled::SolveTree<Topology::D8>(s, grid_width); });
-    else if(round==1)
-      solve_with(&Summary::channels, &Solution::channels, [&](const auto &s){ return tiled::SolveChannels(s, grid_width, options); });
-    else if(round==2)
-      solve_with(&Summary::carving, &Solution::carving, [&](const auto &s){ return tiled::SolveCarving(s, grid_width, options); });
-    else
-      solve_with(&Summary::filling, &Solution::levels, [&](const auto &s){ return tiled::SolveFill<Topology::D8>(s, grid_width); });
+    if(round==0){
+      solve_with(&Summary::tree, &Solution::tree, [&](const auto &s){ return tiled::solve_tree<Topology::D8>(s, grid_width); });
+    } else if(round==1){
+      solve_with(&Summary::channels, &Solution::channels, [&](const auto &s){ return tiled::solve_channels(s, grid_width, options); });
+    } else if(round==2){
+      solve_with(&Summary::carving, &Solution::carving, [&](const auto &s){ return tiled::solve_carving(s, grid_width, options); });
+    } else {
+      solve_with(&Summary::filling, &Solution::levels, [&](const auto &s){ return tiled::solve_fill<Topology::D8>(s, grid_width); });
+    }
     return ret;
   }
 
   Array2D<T> finish(const Solution &solution){
-    if(fill)
-      tiled::FinishFill(dem, watersheds, solution.levels);
-    else
-      tiled::FinishCarving(dem, drains, solution.carving, options);
+    if(fill){
+      tiled::finish_fill(dem, watersheds, solution.levels);
+    } else {
+      tiled::finish_carving(dem, drains, solution.carving, options);
+    }
     return std::move(dem);
   }
 
   template<class F>
-  void forGrids(const F f){
+  void for_grids(const F f){
     f(dem);
     f(drains);
     f(watersheds);
@@ -109,39 +111,41 @@ struct BreachDepressionsInTile {
 };
 
 ///Read a non-negative number, all of which must be valid
-double ParseNumber(const std::string &value){
+double parse_number(const std::string &value){
   size_t used = 0;
   double ret  = -1;
   try {
     ret = std::stod(value, &used);
   } catch (const std::logic_error &){}
-  if(used!=value.size() || !(ret>=0))
+  if(used!=value.size() || !(ret>=0)){
     throw tiled_program::UsageError("Expected a non-negative number, not '"+value+"'.");
+  }
   return ret;
 }
 
 int main(int argc, char **argv){
   const std::vector<tiled_program::Flag> flags = {
     {"--max-depth", "D", "Don't lower any cell by more than this. Default: no limit.", [](const std::string &value){
-      options.depth = ParseNumber(value);
+      options.depth = parse_number(value);
     }},
     {"--max-length", "L", "Don't lower more than this many cells for each depression. Default: no limit.", [](const std::string &value){
-      const double length = ParseNumber(value);
-      if(length>=tiled::BreachOptions::UNLIMITED || length!=static_cast<uint32_t>(length))
+      const double length = parse_number(value);
+      if(length>=tiled::BreachOptions::UNLIMITED || length!=static_cast<uint32_t>(length)){
         throw tiled_program::UsageError("The length must be a whole number less than 2^32-1, not '"+value+"'.");
+      }
       options.length = static_cast<uint32_t>(length);
     }},
     {"--all-or-nothing", "", "Leave depressions alone if the limits prevent draining them completely.", [](const std::string &){
       options.partial = false;
     }},
     {"--gradient", "G", "How far channels fall with each cell. Requires floating-point elevations. Default: channels are flat.", [](const std::string &value){
-      options.gradient = ParseNumber(value);
+      options.gradient = parse_number(value);
     }},
     {"--fill", "", "Fill whatever remains of depressions afterwards.", [](const std::string &){
       fill = true;
     }}
   };
-  return TiledProgram<BreachDepressionsInTile>(
+  return run_tiled_program<BreachDepressionsInTile>(
     argc, argv,
     "Parallel depression breaching with limits",
     "Lindsay, J.B., 2016. Efficient hybrid breaching-filling sink removal methods for flow path enforcement in digital elevation models. Hydrological Processes 30, 846-857. doi:10.1002/hyp.10648\n"

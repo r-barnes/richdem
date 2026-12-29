@@ -10,6 +10,7 @@
 #include <pybind11/stl.h>
 #include <pybind11/stl_bind.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -23,15 +24,26 @@ PYBIND11_MAKE_OPAQUE(Depressions)
 
 namespace {
 
-//A contiguous, row-major array. NumPy makes a copy if it's given anything else.
+//A contiguous, row-major array whose elements are aligned in memory. NumPy makes a
+//copy if it's given anything else.
 template<class T>
-using CArray = py::array_t<T, py::array::c_style | py::array::forcecast>;
+using CArray = py::array_t<T, py::array::c_style | py::array::forcecast | py::detail::npy_api::NPY_ARRAY_ALIGNED_>;
+
+///Reading an unaligned number is undefined behaviour, so make sure that CArray works
+template<class T>
+const T* aligned_data(const CArray<T> &arr){
+  if(reinterpret_cast<std::uintptr_t>(arr.data())%alignof(T)!=0){
+    throw std::runtime_error("An array isn't aligned! This is a bug in RichDEM.");
+  }
+  return arr.data();
+}
 
 template<class T>
 GridView<const T> view(const CArray<T> &arr){
-  if(arr.ndim()!=2)
+  if(arr.ndim()!=2){
     throw std::invalid_argument("Expected a two-dimensional array!");
-  return {arr.data(), arr.shape(1), arr.shape(0)};
+  }
+  return {aligned_data(arr), arr.shape(1), arr.shape(0)};
 }
 
 template<class T>
@@ -41,15 +53,17 @@ GridView<T> mutable_view(py::array_t<T> &arr){
 
 template<class T>
 py::array_t<T> new_grid(const py::array &like){
-  if(like.ndim()!=2)
+  if(like.ndim()!=2){
     throw std::invalid_argument("Expected a two-dimensional array!");
+  }
   return py::array_t<T>({like.shape(0), like.shape(1)});
 }
 
 template<class T>
 std::optional<T> to_no_data(const py::object &no_data){
-  if(no_data.is_none())
+  if(no_data.is_none()){
     return std::nullopt;
+  }
   return no_data.cast<T>();
 }
 
@@ -63,18 +77,38 @@ py::object dispatch(const py::array &arr, const py::object &no_data, F func){
   const auto kind = arr.dtype().kind();
   const auto size = arr.dtype().itemsize();
   if(kind=='f'){
-    if(size==4) return go(float());
-    if(size==8) return go(double());
+    if(size==4){
+      return go(float());
+    }
+    if(size==8){
+      return go(double());
+    }
   } else if(kind=='i'){
-    if(size==1) return go(int8_t());
-    if(size==2) return go(int16_t());
-    if(size==4) return go(int32_t());
-    if(size==8) return go(int64_t());
+    if(size==1){
+      return go(int8_t());
+    }
+    if(size==2){
+      return go(int16_t());
+    }
+    if(size==4){
+      return go(int32_t());
+    }
+    if(size==8){
+      return go(int64_t());
+    }
   } else if(kind=='u'){
-    if(size==1) return go(uint8_t());
-    if(size==2) return go(uint16_t());
-    if(size==4) return go(uint32_t());
-    if(size==8) return go(uint64_t());
+    if(size==1){
+      return go(uint8_t());
+    }
+    if(size==2){
+      return go(uint16_t());
+    }
+    if(size==4){
+      return go(uint32_t());
+    }
+    if(size==8){
+      return go(uint64_t());
+    }
   }
   throw py::type_error("Unsupported data type '"+py::str(arr.dtype()).cast<std::string>()+"'!");
 }
@@ -82,6 +116,13 @@ py::object dispatch(const py::array &arr, const py::object &no_data, F func){
 //Gets the type of the cells from a CArray
 template<class A>
 using CellType = typename std::decay_t<A>::value_type;
+
+const float* proportions_view(const CArray<float> &props){
+  if(props.ndim()!=3 || props.shape(2)!=9){
+    throw std::invalid_argument("The flow proportions must have the shape (height, width, 9)!");
+  }
+  return aligned_data(props);
+}
 
 using MaybeWeights = std::optional<CArray<double>>;
 
@@ -137,8 +178,8 @@ PYBIND11_MODULE(_richdem, m) {
   m.doc() = "Internal library used by RichDEM for calculations";
 
   m.attr("version")      = RICHDEM_VERSION;
-  m.attr("git_hash")     = rdHash();
-  m.attr("compile_time") = rdCompileTime();
+  m.attr("git_hash")     = rd_hash();
+  m.attr("compile_time") = rd_compile_time();
 
   py::enum_<Topology>(m, "Topology")
     .value("D8", Topology::D8)
@@ -166,6 +207,28 @@ PYBIND11_MODULE(_richdem, m) {
       const auto iv = view(in);
       const auto ov = mutable_view(out);
       { py::gil_scoped_release release; breach_depressions<T>(iv, ov, nd, topology); }
+      return out;
+    });
+  });
+
+  m.def("fill_small_depressions", [](const py::array &dem, uint64_t max_size, const py::object &no_data, Topology topology){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      using T = CellType<decltype(in)>;
+      auto out = new_grid<T>(in);
+      const auto iv = view(in);
+      const auto ov = mutable_view(out);
+      { py::gil_scoped_release release; fill_small_depressions<T>(iv, ov, max_size, nd, topology); }
+      return out;
+    });
+  });
+
+  m.def("breach_depressions_selective", [](const py::array &dem, uint32_t max_length, double max_depth, const py::object &no_data, Topology topology){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      using T = CellType<decltype(in)>;
+      auto out = new_grid<T>(in);
+      const auto iv = view(in);
+      const auto ov = mutable_view(out);
+      { py::gil_scoped_release release; breach_depressions_selective<T>(iv, ov, max_length, max_depth, nd, topology); }
       return out;
     });
   });
@@ -209,13 +272,18 @@ PYBIND11_MODULE(_richdem, m) {
     return apportion(dem, no_data, [&](const auto &iv, float *pv, const auto &nd){ flow_proportions_freeman(iv, pv, exponent, nd); });
   });
 
+  m.def("check_flow_proportions", [](const CArray<float> &props){
+    const float *const pv = proportions_view(props);
+    const auto width  = props.shape(1);
+    const auto height = props.shape(0);
+    { py::gil_scoped_release release; check_flow_proportions(pv, width, height); }
+  });
+
   m.def("flow_accumulation", [](const CArray<float> &props, const MaybeWeights &weights){
-    if(props.ndim()!=3 || props.shape(2)!=9)
-      throw std::invalid_argument("The flow proportions must have the shape (height, width, 9)!");
+    const float *const pv = proportions_view(props);
     py::array_t<double> accum({props.shape(0), props.shape(1)});
     const auto av = mutable_view(accum);
     const auto wv = weights_view(weights);
-    const float *const pv = props.data();
     { py::gil_scoped_release release; flow_accumulation(pv, av, wv); }
     return accum;
   });
@@ -229,6 +297,72 @@ PYBIND11_MODULE(_richdem, m) {
       const auto wv = weights_view(weights);
       { py::gil_scoped_release release; flow_accumulation_from_d8<T>(iv, av, nd, wv); }
       return accum;
+    });
+  });
+
+  m.def("flow_directions_d8", [](const py::array &dem, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      auto flowdirs = new_grid<uint8_t>(in);
+      const auto iv = view(in);
+      const auto fv = mutable_view(flowdirs);
+      { py::gil_scoped_release release; flow_directions_d8(iv, fv, nd); }
+      return flowdirs;
+    });
+  });
+
+  m.def("flow_directions_least_cost", [](const py::array &dem, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      auto flowdirs = new_grid<uint8_t>(in);
+      const auto iv = view(in);
+      const auto fv = mutable_view(flowdirs);
+      { py::gil_scoped_release release; flow_directions_least_cost(iv, fv, nd); }
+      return flowdirs;
+    });
+  });
+
+  m.def("watersheds", [](const py::array &dem, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      auto labels = new_grid<int32_t>(in);
+      const auto iv = view(in);
+      const auto lv = mutable_view(labels);
+      { py::gil_scoped_release release; watersheds(iv, lv, nd); }
+      return labels;
+    });
+  });
+
+  m.def("topographic_wetness_index", [](const CArray<double> &accum, const CArray<float> &slope, double cell_x, double cell_y, double min_slope){
+    auto out = new_grid<float>(accum);
+    const auto av = view(accum);
+    const auto sv = view(slope);
+    const auto ov = mutable_view(out);
+    { py::gil_scoped_release release; topographic_wetness_index(av, sv, ov, CellSize{cell_x, cell_y}, min_slope); }
+    return out;
+  });
+
+  m.def("stream_power_index", [](const CArray<double> &accum, const CArray<float> &slope, double cell_x, double cell_y){
+    auto out = new_grid<float>(accum);
+    const auto av = view(accum);
+    const auto sv = view(slope);
+    const auto ov = mutable_view(out);
+    { py::gil_scoped_release release; stream_power_index(av, sv, ov, CellSize{cell_x, cell_y}); }
+    return out;
+  });
+
+  m.def("surface_area", [](const py::array &dem, double cell_x, double cell_y, double z_scale, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      const auto iv = view(in);
+      double ret;
+      { py::gil_scoped_release release; ret = surface_area(iv, CellSize{cell_x, cell_y}, z_scale, nd); }
+      return py::float_(ret);
+    });
+  });
+
+  m.def("perimeter", [](const py::array &dem, double cell_x, double cell_y, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      const auto iv = view(in);
+      double ret;
+      { py::gil_scoped_release release; ret = perimeter(iv, CellSize{cell_x, cell_y}, nd); }
+      return py::float_(ret);
     });
   });
 
@@ -281,10 +415,12 @@ PYBIND11_MODULE(_richdem, m) {
   py::class_<Depressions>(m, "Depressions", "An immutable sequence of depressions. A depression's label is its index.")
     .def("__len__", [](const Depressions &d){ return d.size(); })
     .def("__getitem__", [](const Depressions &d, py::ssize_t i) -> const Dep& {
-      if(i<0)
+      if(i<0){
         i += d.size();
-      if(i<0 || i>=static_cast<py::ssize_t>(d.size()))
+      }
+      if(i<0 || i>=static_cast<py::ssize_t>(d.size())){
         throw py::index_error("There is no such depression!");
+      }
       return d[i];
     }, py::return_value_policy::reference_internal);
 

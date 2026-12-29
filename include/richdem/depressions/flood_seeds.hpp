@@ -1,6 +1,6 @@
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 
 namespace richdem {
@@ -18,14 +18,15 @@ namespace richdem {
   @param[in]     add     Function which is called as `add(x, y)` once for each seed
 */
 template<Topology topo, class T, class C, class F>
-void SeedPriorityFlood(const Array2D<T> &dem, Array2D<C> &closed, F add, const C closed_value = 1){
+void seed_priority_flood(const Array2D<T> &dem, Array2D<C> &closed, F add, const C closed_value = 1){
   constexpr auto dx   = get_dx_for_topology<topo>();
   constexpr auto dy   = get_dy_for_topology<topo>();
   constexpr auto nmax = get_nmax_for_topology<topo>();
 
   const auto seed = [&](const int x, const int y){
-    if(closed(x,y) || dem.isNoData(x,y))
+    if(closed(x,y) || dem.is_no_data(x,y)){
       return;
+    }
     closed(x,y) = closed_value;
     add(x,y);
   };
@@ -39,17 +40,20 @@ void SeedPriorityFlood(const Array2D<T> &dem, Array2D<C> &closed, F add, const C
     seed(dem.width()-1,y);
   }
 
-  if(!dem.hasNoData())
+  if(!dem.has_no_data()){
     return;
+  }
 
   for(int y=0;y<dem.height();y++)
   for(int x=0;x<dem.width();x++){
-    if(!dem.isNoData(x,y))
+    if(!dem.is_no_data(x,y)){
       continue;
+    }
     closed(x,y) = closed_value;
     for(int n=1;n<=nmax;n++)
-      if(dem.inGrid(x+dx[n],y+dy[n]))
+      if(dem.in_grid(x+dx[n],y+dy[n])){
         seed(x+dx[n],y+dy[n]);
+      }
   }
 }
 

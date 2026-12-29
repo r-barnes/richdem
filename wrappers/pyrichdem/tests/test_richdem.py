@@ -131,6 +131,8 @@ def test_value_of_nodata_is_irrelevant(function, nodata):
         np.testing.assert_array_equal(result[~valid], nodata)
     elif name == "proportions":
         assert np.all(result[~valid][:, 0] == -2)
+    elif name == "accumulation":
+        assert np.all(result[~valid] == -1)
     else:
         assert np.isnan(result[~valid]).all()
 
@@ -203,13 +205,15 @@ def test_symmetry(function):
     # Continuous elevations, so that there are no ties to be broken arbitrarily
     dem = np.random.default_rng(1).random((21, 34))
     for transform in (np.fliplr, np.flipud, np.transpose):
-        np.testing.assert_allclose(func(transform(dem), None), transform(func(dem, None)), rtol=1e-6)
+        np.testing.assert_allclose(
+            func(transform(dem), None), transform(func(dem, None)), rtol=1e-6
+        )
 
 
 def test_all_nodata(function):
     name, func = function
     result = func(np.full((5, 6), -1.0), -1)
-    if name in KEEPS_ELEVATIONS:
+    if name in KEEPS_ELEVATIONS or name == "accumulation":
         assert np.all(result == -1)
     elif name != "proportions":
         assert np.isnan(result).all()
@@ -235,20 +239,28 @@ def test_proportions(case, method):
     np.testing.assert_array_equal(status == 0, total > 0)
     np.testing.assert_allclose(total[status == 0], 1, rtol=1e-5)
 
-    # Flow only goes to lower neighbours
+    step = 2 if method in ("Rho4", "D4") else 1
+    absent = np.stack([ref.shift(~valid, n, False) for n in range(1, 9)], axis=2)
     z = np.where(valid, dem, np.inf)
     lower = np.stack([ref.shift(z, n, np.inf) < z for n in range(1, 9)], axis=2)
+
+    # A cell beside NoData drains into it, no matter what its other neighbours are
+    beside_nodata = absent[:, :, ::step].any(axis=2) & valid & ~edge
+    np.testing.assert_array_equal(flow[beside_nodata].max(axis=1), 1)
+    assert np.all(absent[beside_nodata][flow[beside_nodata] > 0])
+
+    # Otherwise, flow only goes to lower neighbours
+    elsewhere = (status == 0) & ~beside_nodata
     if method == "Dinf":
         # Directions fall between two neighbours. At least one is lower.
-        assert np.all(((flow > 0) & lower).any(axis=2)[status == 0])
+        assert np.all(((flow > 0) & lower).any(axis=2)[elsewhere])
     else:
-        assert np.all(lower[flow > 0])
+        assert np.all(lower[elsewhere][flow[elsewhere] > 0])
 
     # Cells with somewhere to send flow do so
-    if method in ("Rho4", "D4"):
-        lower = lower[:, :, ::2]
     if method != "Dinf":
-        np.testing.assert_array_equal(status == 0, lower.any(axis=2) & valid & ~edge)
+        drains = beside_nodata | (lower[:, :, ::step].any(axis=2) & valid & ~edge)
+        np.testing.assert_array_equal(status == 0, drains)
 
 
 @pytest.mark.parametrize("topology", ("D8", "D4"))
@@ -369,6 +381,157 @@ def test_accumulation_from_d8_matches_proportions(case):
     )
 
 
+def test_least_cost_directions(case):
+    """Each cell's path climbs no higher than the level to which filling would raise it"""
+    dem, valid = case
+    z = with_nodata(dem, valid, -9999)
+    flowdirs = rd.flow_directions_least_cost(z, nodata=-9999)
+    assert flowdirs.dtype == np.uint8
+    assert ((flowdirs >= 1) & (flowdirs <= 8))[valid].all()
+    assert (flowdirs[~valid] == 255).all()
+
+    highest, outlets = ref.follow(
+        flowdirs, valid, lambda high, cells: np.maximum(high, z.flat[cells]), z
+    )
+    filled = ref.fill(z, valid)
+    np.testing.assert_array_equal(highest[valid], filled[valid])
+
+    # Watersheds consist of the cells which leave the terrain at the same place
+    labels = rd.watersheds(z, nodata=-9999)
+    assert labels.dtype == np.int32
+    assert (labels[~valid] == -1).all()
+    pairs = set(zip(labels[valid].tolist(), outlets[valid].tolist()))
+    assert len(pairs) == len({p[0] for p in pairs}) == len({p[1] for p in pairs})
+    assert {p[0] for p in pairs} == set(range(1, len(pairs) + 1))
+
+    # The flow through an outlet is the size of its watershed
+    accum = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+    for label, outlet in pairs:
+        assert accum.flat[outlet] == (labels == label).sum()
+
+
+def test_small_depressions():
+    dem = np.array([[9] * 6, [9, 1, 9, 2, 3, 9], [9] * 6])
+    np.testing.assert_array_equal(rd.fill_small_depressions(dem, 1)[1], [9, 9, 9, 2, 3, 9])
+    np.testing.assert_array_equal(rd.fill_small_depressions(dem, 0), dem)
+    np.testing.assert_array_equal(rd.fill_small_depressions(dem, 2), rd.fill_depressions(dem))
+    with pytest.raises(ValueError, match="negative"):
+        rd.fill_small_depressions(dem, -1)
+
+
+def test_selective_breaching():
+    dem = np.array([[9] * 5, [9, 2, 2, 5, 0], [9] * 5])
+    for limits, expected in (((2, 3), 2), ((2**40, np.inf), 2), ((1, 3), 5), ((2, 2), 5)):
+        assert rd.breach_depressions_selective(dem, *limits)[1, 3] == expected
+    for limits in ((-1, 3), (2, -1), (2, np.nan)):
+        with pytest.raises(ValueError):
+            rd.breach_depressions_selective(dem, *limits)
+
+
+def test_d8_directions(case):
+    dem, valid = case
+    dem = no_flats(dem, valid)
+    flowdirs = rd.flow_directions_d8(dem, nodata=-9999)
+    assert (flowdirs[~valid] == 255).all()
+    # Unlike flow proportions, directions can lead off of the grid
+    inside = valid & ~ref.edge_mask(dem.shape)
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
+    expected = np.where(props[:, :, 0] == 0, np.argmax(props[:, :, 1:], axis=2) + 1, 0)
+    np.testing.assert_array_equal(flowdirs[inside], expected[inside])
+
+
+def test_surface_area_and_perimeter():
+    # A plane which rises by 3 for every 4 units to the east
+    dem = np.tile(np.arange(6.0), (5, 1))
+    area = rd.surface_area(dem, cell_size=(4, 2), z_scale=3)
+    flat = rd.surface_area(np.zeros((5, 6)), cell_size=(4, 2))
+    assert flat == pytest.approx(5 * 6 * 8)
+    assert flat < area < flat * 1.25 + 1e-9
+    assert rd.perimeter(dem, cell_size=(4, 2)) == 2 * (6 * 4 + 5 * 2)
+    dem[2, 2] = np.nan
+    assert rd.perimeter(dem, cell_size=(4, 2), nodata=np.nan) == 2 * (6 * 4 + 5 * 2) + 2 * (4 + 2)
+    for function in (rd.surface_area, rd.perimeter):
+        with pytest.raises(ValueError):
+            function(dem, cell_size=0, nodata=np.nan)
+        assert function(np.full((3, 3), 7), nodata=7) == 0
+
+
+def test_least_cost_directions_leave_depressions():
+    dem = [
+        [9, 9, 9, 9, 9],
+        [9, 1, 9, 9, 9],
+        [9, 9, 3, 2, 0],
+        [9, 9, 9, 9, 9],
+    ]
+    flowdirs = rd.flow_directions_least_cost(np.array(dem, np.uint8))
+    assert flowdirs[1, 1] == 6  # Climbs out of the pit
+    assert flowdirs[2, 2] == flowdirs[2, 3] == flowdirs[2, 4] == 5
+    labels = rd.watersheds(np.array(dem, np.uint8))
+    assert labels[1, 1] == labels[2, 2] == labels[2, 3] == labels[2, 4] != labels[0, 0]
+
+
+@pytest.mark.parametrize("cell_size,width", ((1, 1), (30, 30), ((2, 8), 4)))
+def test_flow_indices(case, cell_size, width):
+    dem, valid = case
+    dem = with_nodata(dem, valid, -9999)
+    slope = rd.slope(dem, cell_size, nodata=-9999)
+    flowdirs = rd.flow_directions_least_cost(dem, nodata=-9999)
+    accum = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+
+    area = np.where(valid, accum, np.nan) * width
+    wetness = rd.topographic_wetness_index(accum, slope, cell_size)
+    np.testing.assert_allclose(
+        wetness, np.log(area / np.maximum(slope, 0.001)), rtol=1e-5, atol=1e-5
+    )
+    wetness = rd.topographic_wetness_index(accum, slope, cell_size, min_slope=0.5)
+    np.testing.assert_allclose(wetness, np.log(area / np.maximum(slope, 0.5)), rtol=1e-5, atol=1e-5)
+    power = rd.stream_power_index(accum, slope, cell_size)
+    np.testing.assert_allclose(power, area * slope, rtol=1e-5)
+    assert wetness.dtype == power.dtype == np.float32
+
+
+def test_flow_indices_reject_bad_inputs():
+    one = np.ones((2, 2))
+    for index in (rd.topographic_wetness_index, rd.stream_power_index):
+        with pytest.raises(ValueError, match="dimensions"):
+            index(one, np.ones((3, 2)))
+        with pytest.raises(ValueError, match="positive"):
+            index(one, one, cell_size=0)
+        for accum, slope in ((-2, 1), (np.nan, 1), (1, -1)):
+            with pytest.raises(ValueError, match="must not be negative"):
+                index(accum * one, slope * one)
+        assert np.isnan(index(-one, one)).all()
+        assert np.isnan(index(one, np.nan * one)).all()
+    for min_slope in (0, -1, np.nan, np.inf):
+        with pytest.raises(ValueError, match="minimum slope"):
+            rd.topographic_wetness_index(one, one, min_slope=min_slope)
+
+
+def test_flow_proportions_from_elsewhere():
+    props = np.full((3, 4, 9), -1, dtype=np.float32)
+    rd.check_flow_proportions(props)
+
+    # NaN doesn't direct flow, so it can't lead off of the grid
+    props[:] = np.nan
+    np.testing.assert_array_equal(rd.flow_accumulation(props), np.ones((3, 4)))
+    with pytest.raises(ValueError, match="NaN"):
+        rd.check_flow_proportions(props)
+
+    props[:] = -1
+    props[1, 1, 3] = props[1, 1, 7] = 0.75
+    with pytest.raises(ValueError, match="more than 1"):
+        rd.check_flow_proportions(props)
+
+    props[:] = -1
+    props[1, 1, 5] = props[1, 2, 1] = 1
+    with pytest.raises(ValueError, match="loop"):
+        rd.flow_accumulation(props)
+
+    for function in (rd.flow_accumulation, rd.check_flow_proportions):
+        with pytest.raises(ValueError, match="shape"):
+            function(props[:, :, :8])
+
+
 def test_accumulation_from_d8():
     # Unlike the output of the flow metrics, directions may lead along or off the edge
     flowdirs = [[5, 5, 5], [3, 0, 3], [1, 5, 3]]
@@ -442,7 +605,9 @@ def test_curvature():
     trough = 0.3 * (cell * x) ** 2
     sloped = np.abs(x[1:-1, 1:-1]) > 0
     np.testing.assert_allclose(attribute(rd.planform_curvature, trough)[sloped], 0, atol=1e-4)
-    np.testing.assert_allclose(np.abs(attribute(rd.profile_curvature, trough)[sloped]), 60, rtol=1e-4)
+    np.testing.assert_allclose(
+        np.abs(attribute(rd.profile_curvature, trough)[sloped]), 60, rtol=1e-4
+    )
 
 
 # --- Depression hierarchy and Fill-Spill-Merge ---

@@ -1,24 +1,27 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
-#include <richdem/misc/misc_methods.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <string>
+
+#include "views.hpp"
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(const double zscale, std::string analysis, Raster<T> raster) {
+int perform_algorithm(const double zscale, std::string analysis, Raster<T> raster) {
   const auto& elevation = raster.grid;
-  const auto cell       = raster.meta.cellSize();
+  const auto cell       = raster.meta.cell_size();
 
-  const double sa_without_topo = elevation.numDataCells() * cell.area();
-  const double sa_with_topo    = dem_surface_area(elevation, cell, zscale);
+  const double sa_without_topo = elevation.num_data_cells() * cell.area();
+  const double sa_with_topo    = surface_area<T>(view(elevation), cell, zscale, no_data(elevation));
   const double sa_diff         = sa_with_topo - sa_without_topo;
   const double sa_increase     = 100 * (sa_with_topo - sa_without_topo) / sa_without_topo;
-  const double perim_len       = Perimeter(elevation, cell, PerimType::SQUARE_EDGE);
+  const double perim_len       = perimeter<T>(view(elevation), cell, no_data(elevation));
 
   std::cout << "Surface area with topography    = " << std::fixed << std::setprecision(10) << sa_with_topo << std::endl;
 
@@ -32,8 +35,7 @@ int PerformAlgorithm(const double zscale, std::string analysis, Raster<T> raster
 
   std::cout << "Perimeter                       = " << std::fixed << std::setprecision(10) << perim_len << std::endl;
 
-  std::cout << "Units                           = "
-            << "Input units squared" << std::endl;
+  std::cout << "Units                           = " << "Input units squared" << std::endl;
 
   return 0;
 }
@@ -41,14 +43,18 @@ int PerformAlgorithm(const double zscale, std::string analysis, Raster<T> raster
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Calculate the surface area of a DEM, accounting for topography, and its perimeter");
 
-  if (argc != 3) {
-    std::cerr << "Calculate the surface area of a DEM accounting for topography." << std::endl;
-    std::cerr << argv[0] << " <Input> <z-scale>" << std::endl;
-    std::cerr << "\t<z-scale> - All elevations are multiplied by the z-scale prior to calculation." << std::endl;
-    return -1;
-  }
+  std::string input;
+  app.add_option("input", input, "Elevation model")->required();
 
-  return PerformAlgorithm(argv[1], std::stod(argv[2]), analysis);
+  double z_scale = 1;
+  app.add_option(
+      "-z,--zscale", z_scale, "Scale elevations by this factor. Use it to convert them to horizontal units.");
+
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, z_scale, analysis);
 }

@@ -18,6 +18,14 @@ package, and a set of command-line tools.
 
 
 
+Style
+-----
+
+- Functions, variables, and files have lower-case names with underscores: `fill_depressions()`.
+- The body of every `if` and `else` is in braces.
+
+
+
 Contributor Agreement
 ---------------------
 

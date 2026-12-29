@@ -31,10 +31,14 @@ plot = ["matplotlib"]
 test = ["pytest", "rasterio", "matplotlib"]
 
 [project.scripts]
-rd_depression_filling = "richdem.cli:fill_depressions"
+rd_fill_depressions = "richdem.cli:fill_depressions"
 rd_breach_depressions = "richdem.cli:breach_depressions"
 rd_flow_accumulation = "richdem.cli:flow_accumulation"
 rd_terrain_attribute = "richdem.cli:terrain_attribute"
+rd_flow_directions_least_cost = "richdem.cli:flow_directions_least_cost"
+rd_watersheds = "richdem.cli:watersheds"
+rd_topographic_wetness_index = "richdem.cli:topographic_wetness_index"
+rd_stream_power_index = "richdem.cli:stream_power_index"
 rd_info = "richdem.cli:info"
 rd_compare = "richdem.cli:compare"
 

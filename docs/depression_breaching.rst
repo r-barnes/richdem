@@ -13,7 +13,7 @@ Depressions, Pits, and Sinks
 Depressions have been called by a variety of names. To clarify this mess,
 Lindsay (2016) provides a typology. This typology is followed here.
 
-.. image:: imgs/Lindsay2016_depression_typology.png
+.. image:: imgs/lindsay2016_depression_typology.png
 
 
 Original DEM
@@ -84,9 +84,15 @@ Selective Breaching
 ----------------------------
 
 Depressions can also be breached only if this doesn't require a channel which is
-too long or too deep. The remaining depressions can then be filled. This is
-available from the `rd_depressions_breach.exe` app and, in C++, as
-`richdem::SelectiveBreaching_Lindsay2016()`.
+too long or too deep. The remaining depressions can then be filled.
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.breach_depressions_selective(dem, max_length, max_depth)`
+C++               `richdem::breach_depressions_selective(...)`
+Command line      `rd_breach_depressions --max-length --max-depth`
+================= ==================================================================
 
 
 
@@ -98,7 +104,7 @@ Alternatively, channels can be dug as far as the limits allow. Each depression i
 to the lowest level for which its channel is neither too long nor too deep. This leaves
 shallower depressions, which can then be filled. This is available by passing
 `CONSTRAINED` to the `rd_depressions_breach.exe` app and, in C++, as
-`richdem::ConstrainedBreaching_Lindsay2016()`.
+`richdem::constrained_breaching_lindsay2016()`.
 
 
 

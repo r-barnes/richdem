@@ -91,9 +91,7 @@ To get the command-line tools, include the `cli` extra:
 
     pip install "./richdem/wrappers/pyrichdem[cli]"
 
-The tools are `rd_depression_filling`, `rd_breach_depressions`,
-`rd_flow_accumulation`, `rd_terrain_attribute`, `rd_info`, and `rd_compare`. The
-georeferencing and other metadata of the input are copied to the output, along with a
+[The documentation](docs/using_it.rst) lists the tools. The georeferencing and other metadata of the input are copied to the output, along with a
 record of the command which was run.
 
 
@@ -144,7 +142,8 @@ As A Handy Collection of Tools
 Compiling RichDEM with *cmake* produces a large number of useful
 scripts which are essentially wrappers around standard uses of the RichDEM
 libraries. The [apps/README.md](apps/README.md) file and the apps themselves
-contain documentation explaining what they all do.
+contain documentation explaining what they all do. Those which share a name with one of
+the Python package's tools, such as `rd_flow_accumulation.exe`, behave the same way.
 
 
 

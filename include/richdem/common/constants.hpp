@@ -92,8 +92,12 @@ constexpr float NO_FLOW_GEN  = -1;
 constexpr float HAS_FLOW_GEN =  0;
 constexpr float NO_DATA_GEN  = -2;
 
-///Value used to indicate that a flow accumulation cell is NoData
+///Value used to indicate that a flow accumulation cell is NoData. Accumulations aren't
+///negative unless weights are and, unlike NaN, integers can represent this.
 constexpr int32_t ACCUM_NO_DATA = -1;
+
+///Marks NoData cells in grids of watershed labels, which are otherwise positive
+constexpr int32_t WATERSHED_NO_DATA = -1;
 
 //These are used predominantly by the parallel algorithms/programs for working
 //on tiled datasets.
@@ -162,7 +166,7 @@ constexpr auto get_n_diag_for_topology() {
   }
 }
 
-inline std::string TopologyName(Topology topo){
+inline std::string topology_name(Topology topo){
   switch(topo){
     case Topology::D8: return "D8";
     case Topology::D4: return "D4";

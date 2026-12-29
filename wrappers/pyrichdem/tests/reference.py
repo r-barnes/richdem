@@ -61,7 +61,7 @@ def accumulate(proportions, weights):
                     if valid[ny, nx]:
                         system[ny * w + nx, y * w + x] -= proportions[y, x, n]
     flow = np.linalg.solve(system, np.where(valid, weights, 0).ravel()).reshape(h, w)
-    return np.where(valid, flow, np.nan)
+    return np.where(valid, flow, -1)
 
 
 def horn(dem, valid, cell_x, cell_y):
@@ -75,3 +75,27 @@ def horn(dem, valid, cell_x, cell_y):
     dzdx = ((v[4] + 2 * v[5] + v[6]) - (v[2] + 2 * v[1] + v[8])) / (8 * cell_x)
     dzdy = ((v[8] + 2 * v[7] + v[6]) - (v[2] + 2 * v[3] + v[4])) / (8 * cell_y)
     return dzdx, dzdy
+
+
+def follow(flowdirs, valid, combine, start):
+    """Move along the flow directions from every cell at once until leaving the terrain
+
+    `combine(values, cells)` is called with the flat indices of the cells which have been
+    reached. Returns the values and the last cell on each path.
+    """
+    h, w = flowdirs.shape
+    y, x = np.mgrid[:h, :w]
+    values = start
+    active = valid.copy()
+    for _ in range(h * w + 1):
+        if not active.any():
+            return values, y * w + x
+        n = np.where(active, flowdirs[y, x], 0)
+        ny, nx = y + np.take(DY, n), x + np.take(DX, n)
+        inside = (ny >= 0) & (ny < h) & (nx >= 0) & (nx < w)
+        active &= inside
+        active[active] &= valid[ny[active], nx[active]]
+        assert (n[active] > 0).all(), "A cell doesn't drain"
+        y, x = np.where(active, ny, y), np.where(active, nx, x)
+        values = combine(values, y * w + x)
+    raise AssertionError("The flow directions contain a loop")

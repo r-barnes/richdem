@@ -1,6 +1,7 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -9,17 +10,18 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outname, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outname, std::string analysis, Raster<T> raster) {
   const int taudem_to_richdem[9] = {0, 5, 4, 3, 2, 1, 8, 7, 6};
-  auto& inp = raster.grid;
+  auto& inp                      = raster.grid;
   for (int y = 0; y < inp.height(); y++)
     for (int x = 0; x < inp.width(); x++)
-      if (!inp.isNoData(x, y)) {
-        if (!(0 <= inp(x, y) && inp(x, y) <= 8))
+      if (!inp.is_no_data(x, y)) {
+        if (!(0 <= inp(x, y) && inp(x, y) <= 8)) {
           throw std::runtime_error("Invalid flow direction '" + std::to_string(inp(x, y)) + "' found!");
+        }
         inp(x, y) = taudem_to_richdem[(int)inp(x, y)];
       }
-  WriteRaster(outname, inp, raster.meta, analysis);
+  write_raster(outname, inp, raster.meta, analysis);
 
   return 0;
 }
@@ -27,12 +29,15 @@ int PerformAlgorithm(std::string outname, std::string analysis, Raster<T> raster
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Convert D8 flow directions from the convention of TauDEM to that of RichDEM");
 
-  if (argc != 3) {
-    std::cerr << argv[0] << " <Input> <Output name>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  app.add_option("input", input, "D8 flow directions in the convention of TauDEM")->required();
+  app.add_option("output", output, "D8 flow directions in the convention of RichDEM")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  return PerformAlgorithm(std::string(argv[1]), std::string(argv[2]), analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, output, analysis);
 }

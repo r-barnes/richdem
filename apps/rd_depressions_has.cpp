@@ -1,20 +1,24 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
+#include "views.hpp"
+
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string analysis, Raster<T> raster) {
-  if (HasDepressions<Topology::D8>(raster.grid))
+int perform_algorithm(std::string analysis, Raster<T> raster) {
+  if (has_depressions<T>(view(raster.grid), no_data(raster.grid))) {
     std::cout << "m Depressions found." << std::endl;
-  else
+  } else {
     std::cout << "m No depressions found." << std::endl;
+  }
 
   return 0;
 }
@@ -22,12 +26,13 @@ int PerformAlgorithm(std::string analysis, Raster<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  CLI::App app("Determine whether an elevation model has depressions");
 
-  if (argc != 2) {
-    std::cerr << argv[0] << " <Input>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  app.add_option("input", input, "Elevation model")->required();
+  CLI11_PARSE(app, argc, argv);
 
-  return PerformAlgorithm(argv[1], analysis);
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  return perform_algorithm(input, analysis);
 }

@@ -20,18 +20,18 @@
 
   There are three steps:
 
-    1. SummarizeTree() finds the edges of each tile which must be in the tree no matter
+    1. summarize_tree() finds the edges of each tile which must be in the tree no matter
        what surrounds the tile. If a group of cells doesn't include any of the tile's
        perimeter, then the lowest edge leaving the group is such an edge. What remains
        undecided is at most one edge for each cell of the perimeter.
-    2. SolveTree() decides about those edges and the ones between tiles.
-    3. FinishTree() points each cell of a tile along the tree.
+    2. solve_tree() decides about those edges and the ones between tiles.
+    3. finish_tree() points each cell of a tile along the tree.
 
   Tiles can be processed in any order, simultaneously, and on different machines.
 */
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/disjoint_dense_int_set.hpp>
 #include <richdem/flowmet/elevation_drop.hpp>
@@ -49,7 +49,7 @@
 namespace richdem::tiled {
 
 /**
-  @brief Where a cell drains to. The grids produced by FinishTree() hold these.
+  @brief Where a cell drains to. The grids produced by finish_tree() hold these.
 
   The lowest bits are the direction of the next cell: 1-8, as in constants.hpp, or OCEAN.
   They're zero for NoData cells. The remaining bits describe the cell; they allow paths
@@ -60,7 +60,7 @@ namespace drain {
   constexpr uint8_t DIRECTION = 15; ///< Mask for the direction
   constexpr uint8_t RISES     = 16; ///< The next cell isn't lower than this one
   constexpr uint8_t EXITS     = 32; ///< The next cell is in another tile
-  constexpr uint8_t RELIEVED  = 64; ///< See SummarizeChannels()
+  constexpr uint8_t RELIEVED  = 64; ///< See summarize_channels()
 }
 
 ///An edge between two cells, which it identifies by the first of them in row-major order
@@ -129,8 +129,8 @@ constexpr int LATER_COUNT = topo==Topology::D8 ? 4 : 2;
 
 ///Slope of an edge from its higher to its lower cell
 template<class T>
-double EdgeSlope(const T a, const T b, const int direction){
-  return ElevationDrop(std::max(a,b), std::min(a,b))/d8r[direction];
+double edge_slope(const T a, const T b, const int direction){
+  return elevation_drop(std::max(a,b), std::min(a,b))/d8r[direction];
 }
 
 ///A place in the order in which edges are considered. `cell` is anything whose order is
@@ -143,16 +143,22 @@ struct EdgeRank {
   uint8_t direction;
 
   bool operator<(const EdgeRank &o) const {
-    if(elevation!=o.elevation) return elevation<o.elevation;
-    if(slope    !=o.slope    ) return slope>o.slope;
-    if(cell     !=o.cell     ) return cell<o.cell;
+    if(elevation!=o.elevation){
+      return elevation<o.elevation;
+    }
+    if(slope    !=o.slope    ){
+      return slope>o.slope;
+    }
+    if(cell     !=o.cell     ){
+      return cell<o.cell;
+    }
     return direction<o.direction;
   }
 };
 
 ///Distances in memory between a cell and its neighbours
 template<class T>
-std::array<int64_t, 9> NeighbourOffsets(const Array2D<T> &grid){
+std::array<int64_t, 9> neighbour_offsets(const Array2D<T> &grid){
   std::array<int64_t, 9> ret;
   for(int n=0;n<=8;n++)
     ret[n] = static_cast<int64_t>(d8y[n])*grid.width()+d8x[n];
@@ -165,12 +171,12 @@ std::array<int64_t, 9> NeighbourOffsets(const Array2D<T> &grid){
   @brief Find the part of the drainage tree which doesn't depend on other tiles
 
   @param[in]  dem    A tile's elevations
-  @param[out] links  The edges found so far, for use by FinishTree()
+  @param[out] links  The edges found so far, for use by finish_tree()
 
-  @return A summary of the tile for use by SolveTree()
+  @return A summary of the tile for use by solve_tree()
 */
 template<Topology topo, class T>
-TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
+TreeSummary<T> summarize_tree(const Array2D<T> &dem, Array2D<uint8_t> &links){
   using detail::EdgeRank;
   using detail::LATER_NEIGHBOURS;
   constexpr auto dx   = get_dx_for_topology<topo>();
@@ -178,22 +184,24 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
   constexpr auto nmax = get_nmax_for_topology<topo>();
   constexpr int  step = topo==Topology::D8 ? 1 : 2; //Orthogonal D8 directions are odd
 
-  if(dem.empty())
+  if(dem.empty()){
     throw std::invalid_argument("Tiles must have at least one cell!");
-  if(static_cast<uint64_t>(dem.size())>=std::numeric_limits<uint32_t>::max())
+  }
+  if(static_cast<uint64_t>(dem.size())>=std::numeric_limits<uint32_t>::max()){
     throw std::invalid_argument("Tiles must have fewer than 2^32 cells!");
+  }
 
   const int width    = dem.width();
   const int height   = dem.height();
-  const auto offsets = detail::NeighbourOffsets(dem);
+  const auto offsets = detail::neighbour_offsets(dem);
 
   TreeSummary<T> ret;
   ret.size = {width, height};
 
   //Bit `n-1` is set if the tree links a cell to its neighbour `n`
   links.resize(width, height);
-  links.clearNoData();
-  links.setAll(0);
+  links.clear_no_data();
+  links.set_all(0);
   const auto add_link = [&](const uint32_t cell, const int n){
     links(cell)            |= 1<<(n-1);
     links(cell+offsets[n]) |= 1<<(d8_inverse[n]-1);
@@ -210,8 +218,9 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
 
   const auto next_to_nodata = [&](const int x, const int y){
     for(int n=1;n<=nmax;n++)
-      if(dem.inGrid(x+dx[n],y+dy[n]) && dem.isNoData(x+dx[n],y+dy[n]))
+      if(dem.in_grid(x+dx[n],y+dy[n]) && dem.is_no_data(x+dx[n],y+dy[n])){
         return true;
+      }
     return false;
   };
 
@@ -219,12 +228,12 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
   #pragma omp parallel for if(dem.size()>100000) //Threads slow small tiles down
   for(int y=0;y<height;y++)
   for(int x=0;x<width;x++){
-    const uint32_t c = dem.xyToI(x,y);
-    if(dem.isNoData(c) || next_to_nodata(x,y)){
+    const uint32_t c = dem.xy_to_i(x,y);
+    if(dem.is_no_data(c) || next_to_nodata(x,y)){
       groups(c) = OCEAN_GROUP;
       continue;
     }
-    if(ret.size.onPerimeter(x,y)){
+    if(ret.size.on_perimeter(x,y)){
       groups(c) = ret.size.index(x,y)+1;
       continue;
     }
@@ -232,15 +241,16 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
       const uint32_t other = c+offsets[n];
       const bool later     = other>c;
       return EdgeRank<T>{
-        std::max(dem(c),dem(other)), detail::EdgeSlope(dem(c),dem(other),n),
+        std::max(dem(c),dem(other)), detail::edge_slope(dem(c),dem(other),n),
         later ? c : other, static_cast<uint8_t>(later ? n : d8_inverse[n])
       };
     };
     int choice       = 1;
     auto choice_rank = rank(1);
     for(int n=1+step;n<=8;n+=step){
-      if(std::max(dem(c),dem(c+offsets[n]))>choice_rank.elevation)
+      if(std::max(dem(c),dem(c+offsets[n]))>choice_rank.elevation){
         continue;
+      }
       const auto r = rank(n);
       if(r<choice_rank){
         choice      = n;
@@ -250,10 +260,10 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
     best(c) = choice;
   }
 
-  ret.size.forPerimeter([&](const int x, const int y){
+  ret.size.for_perimeter([&](const int x, const int y){
     ret.elevations.push_back(dem(x,y));
-    ret.is_nodata.push_back(dem.isNoData(x,y));
-    ret.by_nodata.push_back(!dem.isNoData(x,y) && groups(x,y)==OCEAN_GROUP);
+    ret.is_nodata.push_back(dem.is_no_data(x,y));
+    ret.by_nodata.push_back(!dem.is_no_data(x,y) && groups(x,y)==OCEAN_GROUP);
   });
 
   std::vector<uint32_t> path;
@@ -268,8 +278,9 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
       add_link(c, n);
       c += offsets[n];
       if(best(c)==d8_inverse[n]){
-        if(groups(c)==UNKNOWN)
+        if(groups(c)==UNKNOWN){
           groups(c) = group_count++;
+        }
         break;
       }
     }
@@ -287,24 +298,28 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
   std::vector<Edge> edges;
   for(int y=0;y<height;y++)
   for(int x=0;x<width;x++){
-    if(dem.isNoData(x,y))
+    if(dem.is_no_data(x,y)){
       continue;
-    const uint32_t c = dem.xyToI(x,y);
+    }
+    const uint32_t c = dem.xy_to_i(x,y);
     for(int i=0;i<detail::LATER_COUNT<topo>;i++){
       const int n = LATER_NEIGHBOURS[i];
-      if(!dem.inGrid(x+d8x[n],y+d8y[n]))
+      if(!dem.in_grid(x+d8x[n],y+d8y[n])){
         continue;
+      }
       const uint32_t other = c+offsets[n];
-      if(!dem.isNoData(other) && groups(c)!=groups(other))
+      if(!dem.is_no_data(other) && groups(c)!=groups(other)){
         edges.push_back({std::max(dem(c),dem(other)), c, static_cast<uint8_t>(n)});
+      }
     }
   }
   const auto slope = [&](const Edge &e){
-    return detail::EdgeSlope(dem(e.cell), dem(e.cell+offsets[e.direction]), e.direction);
+    return detail::edge_slope(dem(e.cell), dem(e.cell+offsets[e.direction]), e.direction);
   };
   std::sort(edges.begin(), edges.end(), [&](const Edge &a, const Edge &b){
-    if(a.elevation!=b.elevation)
+    if(a.elevation!=b.elevation){
       return a.elevation<b.elevation;
+    }
     return EdgeRank<T>{a.elevation, slope(a), a.cell, a.direction}<EdgeRank<T>{b.elevation, slope(b), b.cell, b.direction};
   });
 
@@ -321,23 +336,24 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
   for(const auto &e: edges){
     const auto a  = groups(e.cell);
     const auto b  = groups(e.cell+offsets[e.direction]);
-    const auto la = linked.findSet(a);
-    const auto lb = linked.findSet(b);
-    if(la==lb)
+    const auto la = linked.find_set(a);
+    const auto lb = linked.find_set(b);
+    if(la==lb){
       continue;
+    }
     const bool undecided = has_special[la] && has_special[lb];
     const bool either    = has_special[la] || has_special[lb];
-    linked.unionSet(la, lb);
-    has_special[linked.findSet(la)] = either;
+    linked.union_set(la, lb);
+    has_special[linked.find_set(la)] = either;
 
-    const auto ca = certain.findSet(a);
-    const auto cb = certain.findSet(b);
+    const auto ca = certain.find_set(a);
+    const auto cb = certain.find_set(b);
     if(undecided){
       ret.undecided.push_back({special[ca], special[cb], {e.cell, e.direction}, e.elevation, slope(e)});
     } else {
       const auto s = std::min(special[ca], special[cb]);
-      certain.unionSet(ca, cb);
-      special[certain.findSet(ca)] = s;
+      certain.union_set(ca, cb);
+      special[certain.find_set(ca)] = s;
       add_link(e.cell, e.direction);
     }
   }
@@ -355,10 +371,10 @@ TreeSummary<T> SummarizeTree(const Array2D<T> &dem, Array2D<uint8_t> &links){
                          same width.
   @param[in] grid_width  Number of tiles in each row
 
-  @return For each tile, its part of the tree, for use by FinishTree()
+  @return For each tile, its part of the tree, for use by finish_tree()
 */
 template<Topology topo, class T>
-std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles, const int grid_width){
+std::vector<TreeSolution<T>> solve_tree(const std::vector<TreeSummary<T>> &tiles, const int grid_width){
   constexpr int step = topo==Topology::D8 ? 1 : 2; //Orthogonal D8 directions are odd
 
   std::vector<TileSize> sizes;
@@ -374,8 +390,9 @@ std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles,
     first_id[t] = static_cast<uint32_t>(count);
     count      += tiles[t].size.perimeter();
   }
-  if(count>=std::numeric_limits<uint32_t>::max())
+  if(count>=std::numeric_limits<uint32_t>::max()){
     throw std::invalid_argument("The tiles have too many cells on their perimeters!");
+  }
   const auto id = [&](const size_t tile, const uint32_t group){
     return group==0 ? OCEAN_ID : first_id[tile]+(group-1);
   };
@@ -428,17 +445,19 @@ std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles,
       });
     }
 
-    tile.size.forPerimeter([&](const int x, const int y){
+    tile.size.for_perimeter([&](const int x, const int y){
       const auto i = tile.size.index(x,y);
-      if(tile.is_nodata[i])
+      if(tile.is_nodata[i]){
         return;
+      }
 
       bool by_ocean = tile.by_nodata[i];
       for(int n=1;n<=8;n+=step){
         const int nx = x+d8x[n];
         const int ny = y+d8y[n];
-        if(0<=nx && nx<tile.size.width && 0<=ny && ny<tile.size.height)
+        if(0<=nx && nx<tile.size.width && 0<=ny && ny<tile.size.height){
           continue;
+        }
         const auto other = layout.outside(t, nx, ny);
         const auto oi    = other ? sizes[other->tile].index(other->x, other->y) : 0;
         if(!other || tiles[other->tile].is_nodata[oi]){
@@ -446,11 +465,12 @@ std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles,
           continue;
         }
         const auto &later = detail::LATER_NEIGHBOURS;
-        if(std::find(later.begin(), later.end(), n)==later.end())
+        if(std::find(later.begin(), later.end(), n)==later.end()){
           continue; //The other tile will add this edge
+        }
         const auto oz = tiles[other->tile].elevations[oi];
         edges.push_back({
-          {std::max(tile.elevations[i],oz), detail::EdgeSlope(tile.elevations[i],oz,n), position(t,x,y), static_cast<uint8_t>(n)},
+          {std::max(tile.elevations[i],oz), detail::edge_slope(tile.elevations[i],oz,n), position(t,x,y), static_cast<uint8_t>(n)},
           id(t,i+1), id(other->tile,oi+1), static_cast<uint32_t>(t), NOT_WITHIN
         });
       }
@@ -459,16 +479,17 @@ std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles,
       if(by_ocean){
         ret[t].directions[i] = drain::OCEAN;
         roots.push_back(id(t,i+1));
-        linked.unionSet(OCEAN_ID, id(t,i+1));
+        linked.union_set(OCEAN_ID, id(t,i+1));
       }
     });
   }
 
   std::sort(edges.begin(), edges.end(), [](const Edge &a, const Edge &b){ return a.rank<b.rank; });
   edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const Edge &e){
-    if(linked.sameSet(e.a, e.b))
+    if(linked.same_set(e.a, e.b)){
       return true;
-    linked.unionSet(e.a, e.b);
+    }
+    linked.union_set(e.a, e.b);
     return false;
   }), edges.end());
 
@@ -504,12 +525,14 @@ std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles,
     for(auto i=list_start[u];i<list_start[u+1];i++){
       const auto &e = edges[lists[i]];
       const auto v  = e.a==u ? e.b : e.a;
-      if(visited[v])
+      if(visited[v]){
         continue;
+      }
       visited[v] = true;
       roots.push_back(v);
-      if(e.undecided!=NOT_WITHIN)
+      if(e.undecided!=NOT_WITHIN){
         continue;
+      }
       const auto [ut, ui] = locate(u);
       const auto [vt, vi] = locate(v);
       const auto uz       = tiles[ut].elevations[ui];
@@ -529,16 +552,16 @@ std::vector<TreeSolution<T>> SolveTree(const std::vector<TreeSummary<T>> &tiles,
   @brief Point each cell of a tile along the drainage tree
 
   @param[in]     dem       The tile's elevations
-  @param[in,out] tree      Links from SummarizeTree(). These are replaced by the directions
+  @param[in,out] tree      Links from summarize_tree(). These are replaced by the directions
                            described at tiled::drain.
-  @param[in]     solution  This tile's solution from SolveTree()
+  @param[in]     solution  This tile's solution from solve_tree()
 */
 template<Topology topo, class T>
-void FinishTree(const Array2D<T> &dem, Array2D<uint8_t> &tree, const TreeSolution<T> &solution){
+void finish_tree(const Array2D<T> &dem, Array2D<uint8_t> &tree, const TreeSolution<T> &solution){
   constexpr int step = topo==Topology::D8 ? 1 : 2; //Orthogonal D8 directions are odd
 
   const TileSize size{dem.width(), dem.height()};
-  const auto offsets = detail::NeighbourOffsets(dem);
+  const auto offsets = detail::neighbour_offsets(dem);
 
   for(const auto &e: solution.edges){
     tree(e.cell)                      |= 1<<(e.direction-1);
@@ -555,8 +578,9 @@ void FinishTree(const Array2D<T> &dem, Array2D<uint8_t> &tree, const TreeSolutio
       const uint8_t links = tree(c);
       tree(c) = value;
       for(int n=1;n<=8;n++){
-        if(!(links & (1<<(n-1))))
+        if(!(links & (1<<(n-1)))){
           continue;
+        }
         const uint32_t other = c+offsets[n];
         const int back       = d8_inverse[n];
         tree(other) &= ~(1<<(back-1));
@@ -566,26 +590,29 @@ void FinishTree(const Array2D<T> &dem, Array2D<uint8_t> &tree, const TreeSolutio
   };
 
   //These can't be linked to one another, since that'd make a loop
-  size.forPerimeter([&](const int x, const int y){
+  size.for_perimeter([&](const int x, const int y){
     const auto i = size.index(x,y);
     const auto n = solution.directions.at(i);
-    if(n==0)
+    if(n==0){
       return;
-    if(n==drain::OCEAN)
-      open.emplace_back(dem.xyToI(x,y), n);
-    else
-      open.emplace_back(dem.xyToI(x,y), n | drain::EXITS | (solution.next_elevations.at(i)>=dem(x,y) ? drain::RISES : 0));
+    }
+    if(n==drain::OCEAN){
+      open.emplace_back(dem.xy_to_i(x,y), n);
+    } else {
+      open.emplace_back(dem.xy_to_i(x,y), n | drain::EXITS | (solution.next_elevations.at(i)>=dem(x,y) ? drain::RISES : 0));
+    }
     visit_all();
   });
 
   for(int y=1;y<dem.height()-1;y++)
   for(int x=1;x<dem.width()-1;x++){
-    const uint32_t c = dem.xyToI(x,y);
-    if(dem.isNoData(c))
+    const uint32_t c = dem.xy_to_i(x,y);
+    if(dem.is_no_data(c)){
       continue;
+    }
     bool by_nodata = false;
     for(int n=1;n<=8 && !by_nodata;n+=step)
-      by_nodata = dem.isNoData(c+offsets[n]);
+      by_nodata = dem.is_no_data(c+offsets[n]);
     if(by_nodata){
       open.emplace_back(c, drain::OCEAN);
       visit_all();

@@ -27,7 +27,7 @@ D8 metric:
     #Get flow accumulation with no explicit weighting. The default will be 1.
     props = rd.flow_proportions_d8(dem, nodata=-9999)
     accum_d8 = rd.flow_accumulation(props)
-    d8_fig = rd.show(accum_d8, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum_d8, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 But the amount of flow produced per cell can also be varied. For example, the
 amount of flow generated could be uniform random:
@@ -42,7 +42,7 @@ amount of flow generated could be uniform random:
 
     accum = rd.flow_accumulation(props, weights=weights)
 
-    d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to an area, as if there were a
 localized rain event:
@@ -63,7 +63,7 @@ localized rain event:
 
     accum = rd.flow_accumulation(props, weights=circle)
 
-    d8_fig = rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet')
 
 Or flow generation could be concentrated to part of a region, as though a
 mountain range were affecting weather:
@@ -84,7 +84,7 @@ mountain range were affecting weather:
 
     accum = rd.flow_accumulation(props, weights=weights)
 
-    d8_fig = rd.show(accum, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+    d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
 
 
@@ -104,4 +104,67 @@ Flow proportions can be altered before they're accumulated:
     props[props>0] *= 0.7
     accum = rd.flow_accumulation(props)
 
-    rd.show(accum, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))
+    rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))
+
+
+
+Accumulating Flow Without Altering the Terrain
+----------------------------------------------
+
+    Metz, M., Mitasova, H., Harmon, R.S., 2011. Efficient extraction of drainage networks from massive, radar-based elevation models with least cost path search. Hydrology and Earth System Sciences 15, 667–678. doi:10.5194/hess-15-667-2011
+
+Flow metrics only send water downhill, so it stops at the bottom of each depression
+unless depressions are filled or breached first. Alternatively, water can leave each
+depression along the lowest path out of it. This drains every cell, including those of
+flats, without altering any elevations.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    beau     = np.load('imgs/beauford.npz')['beauford']
+    flowdirs = rd.flow_directions_least_cost(beau, nodata=-9999)
+    accum    = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+    rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.flow_directions_least_cost(dem)`
+C++               `richdem::flow_directions_least_cost()`
+Command line      `rd_flow_directions_least_cost`
+================= ==================================================================
+
+
+
+Watersheds
+-------------------------
+
+    Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024
+
+A watershed is the set of cells whose water leaves the terrain at the same place, which
+is a cell on the edge of the grid or next to *NoData*. Water moves as in the previous
+section, so there's no need to fill or breach depressions. Many watersheds are tiny since
+every such cell has one.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    labels = rd.watersheds(beau, nodata=-9999)
+
+    #Only show watersheds of at least 5000 cells
+    sizes = np.bincount(labels[labels>0])
+    large = np.flatnonzero(sizes>=5000)
+    shown = np.where(np.isin(labels, large), np.searchsorted(large, labels), -1)
+    rd.show(shown, nodata=-1, figsize=(8,5.5), axes=False, cmap='tab20')
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.watersheds(dem)`
+C++               `richdem::watersheds()`
+Command line      `rd_watersheds`
+================= ==================================================================

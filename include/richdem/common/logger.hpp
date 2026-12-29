@@ -20,7 +20,7 @@ enum class LogFlag {
 };
 
 #ifdef RICHDEM_LOGGING
-void RDLOGfunc(const LogFlag flag, const char* file, const char* func, unsigned line, const std::string& msg);
+void rdlog_func(const LogFlag flag, const char* file, const char* func, unsigned line, const std::string& msg);
 #endif
 
 class StreamLogger {
@@ -39,7 +39,7 @@ class StreamLogger {
     (void)func; // Suppress unused variable warning
     (void)line; // Suppress unused variable warning
     #ifdef RICHDEM_LOGGING
-      RDLOGfunc(flag, file, func, line, ss.str());
+      rdlog_func(flag, file, func, line, ss.str());
     #endif
   }
 

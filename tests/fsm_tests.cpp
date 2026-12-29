@@ -21,7 +21,7 @@ using namespace richdem::dephier;
 #endif
 
 template<class T>
-double MaxArrayDiff(const Array2D<T> &a, const Array2D<T> &b){
+double max_array_diff(const Array2D<T> &a, const Array2D<T> &b){
   double max_diff = 0;
   for(auto i=a.i0();i<a.size();i++){
     max_diff = std::max(max_diff, (double)std::abs(a(i)-b(i)));
@@ -30,19 +30,21 @@ double MaxArrayDiff(const Array2D<T> &a, const Array2D<T> &b){
 }
 
 template<class T>
-bool ArrayValuesEqual(const Array2D<T> &a, const Array2D<T> &b){
+bool array_values_equal(const Array2D<T> &a, const Array2D<T> &b){
   for(auto i=a.i0();i<a.size();i++){
-    if(a(i)!=b(i))
+    if(a(i)!=b(i)){
       return false;
+    }
   }
   return true;
 }
 
 template<class T>
-bool ArrayValuesAllEqual(const Array2D<T> &a, const T val){
+bool array_values_all_equal(const Array2D<T> &a, const T val){
   for(auto i=a.i0();i<a.size();i++){
-    if(a(i)!=val)
+    if(a(i)!=val){
       return false;
+    }
   }
   return true;
 }
@@ -82,29 +84,29 @@ Array2D<double> random_integer_terrain(std::mt19937_64 &gen, const int min_size,
 
 
 TEST_CASE("Depression volume"){
-  CHECK_EQ(DepressionVolume(2, 5, 10), 0);
-  CHECK_EQ(DepressionVolume(3, 5, 10), 5);
-  CHECK_EQ(DepressionVolume(4, 5, 10), 10);
+  CHECK_EQ(depression_volume(2, 5, 10), 0);
+  CHECK_EQ(depression_volume(3, 5, 10), 5);
+  CHECK_EQ(depression_volume(4, 5, 10), 10);
 }
 
 TEST_CASE("Determine water level"){
   SUBCASE("Depression volume exactly equals water volume"){
     double sill_wtd = -2;
-    const auto water_level = DetermineWaterLevel(sill_wtd, 10, 4, 5, 10);
+    const auto water_level = determine_water_level(sill_wtd, 10, 4, 5, 10);
     CHECK_EQ(sill_wtd, -2);
     CHECK_EQ(water_level, 4); //Water elevation equals the sill elevation
   }
 
   SUBCASE("Water volume is less than the depression volume"){
     double sill_wtd = -2;
-    const auto water_level = DetermineWaterLevel(sill_wtd, 8, 4, 5, 10);
+    const auto water_level = determine_water_level(sill_wtd, 8, 4, 5, 10);
     CHECK_EQ(sill_wtd, -2);
     CHECK_EQ(water_level, 18/5.0); //Water elevation equals the sill elevation
   }
 
   SUBCASE("Water volume is greater than the depression volume"){
     double sill_wtd = -2;
-    const auto water_level = DetermineWaterLevel(sill_wtd, 12, 4, 5, 10);
+    const auto water_level = determine_water_level(sill_wtd, 12, 4, 5, 10);
     CHECK_EQ(sill_wtd, 0);
     //Water elevation equals the sill elevation since the sill absorbs all
     //excess
@@ -114,7 +116,7 @@ TEST_CASE("Determine water level"){
 
 
 
-TEST_CASE("MoveWaterIntoPits 1"){
+TEST_CASE("move_water_into_pits 1"){
   const Array2D<double> topo = {
       {-9, -9, -9, -9, -9, -9, -9, -9, -9, -9},
       {-9,  9,  9,  9,  9,  9,  9,  9,  9, -9},
@@ -129,12 +131,12 @@ TEST_CASE("MoveWaterIntoPits 1"){
   };
 
   Array2D<dh_label_t> label(topo.width(), topo.height(), NO_DEP);
-  label.setEdges(OCEAN);
+  label.set_edges(OCEAN);
 
   Array2D<flowdir_t> flowdirs(topo.width(), topo.height(), NO_FLOW);
   Array2D<double> wtd(topo.width(), topo.height(), 0);
 
-  auto DH = GetDepressionHierarchy<double,Topology::D8>(topo, label, flowdirs);
+  auto DH = get_depression_hierarchy<double,Topology::D8>(topo, label, flowdirs);
 
   const Array2D<dh_label_t> label_good = {
     {0,0,0,0,0,0,0,0,0,0},
@@ -162,14 +164,14 @@ TEST_CASE("MoveWaterIntoPits 1"){
     {0,0,0,0,0,0,0,0,0,0}
   };
 
-  CHECK(ArrayValuesEqual(label,label_good));
-  CHECK(ArrayValuesEqual(flowdirs,flowdirs_good));
+  CHECK(array_values_equal(label,label_good));
+  CHECK(array_values_equal(flowdirs,flowdirs_good));
 
-  wtd.setAll(1);
+  wtd.set_all(1);
 
-  MoveWaterIntoPits<double, double>(topo, label, flowdirs, DH, wtd);
+  move_water_into_pits<double, double>(topo, label, flowdirs, DH, wtd);
 
-  CHECK(ArrayValuesAllEqual(wtd,0.0));
+  CHECK(array_values_all_equal(wtd,0.0));
 
   CHECK_EQ(DH.at(0).water_vol, 64);
   CHECK_EQ(DH.at(1).water_vol, 30);
@@ -188,7 +190,7 @@ TEST_CASE("MoveWaterIntoPits 1"){
 //TODO: Add second test case with more tests and clearer outlets
 
 
-void MoveWaterIntoPitsRepeatedly(const int count, const int min_size, const int max_size){
+void move_water_into_pits_repeatedly(const int count, const int min_size, const int max_size){
   #pragma omp parallel for
   for(int i=0;i<count;i++){
     std::stringstream oss;
@@ -199,27 +201,27 @@ void MoveWaterIntoPitsRepeatedly(const int count, const int min_size, const int 
     {
       oss<<gen;
       dem = random_integer_terrain(gen, min_size, max_size);
-      std::cerr<<"MoveWaterIntoPits Repeatedly #"<<i<<std::endl;
+      std::cerr<<"move_water_into_pits Repeatedly #"<<i<<std::endl;
     }
 
     Array2D<dh_label_t> labels  (dem.width(), dem.height(), NO_DEP );
     Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
 
-    dem.setEdges(-1);
-    labels.setEdges(OCEAN);
+    dem.set_edges(-1);
+    labels.set_edges(OCEAN);
 
     const auto labels_orig = labels;
 
-    auto deps1 = GetDepressionHierarchy<double,Topology::D8>(dem, labels, flowdirs);
+    auto deps1 = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
 
     Array2D<double> wtd(dem.width(), dem.height(), 1);
 
-    MoveWaterIntoPits<double,double>(dem, labels, flowdirs, deps1, wtd);
+    move_water_into_pits<double,double>(dem, labels, flowdirs, deps1, wtd);
 
     labels = labels_orig;
-    auto deps2 = GetDepressionHierarchy<double,Topology::D8>(dem, labels, flowdirs);
+    auto deps2 = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
 
-    wtd.setAll(0);
+    wtd.set_all(0);
 
     for(const auto &dep: deps1){
       if(dep.water_vol>0 && dep.pit_cell!=NO_VALUE){
@@ -227,7 +229,7 @@ void MoveWaterIntoPitsRepeatedly(const int count, const int min_size, const int 
       }
     }
 
-    MoveWaterIntoPits<double,double>(dem, labels, flowdirs, deps2, wtd);
+    move_water_into_pits<double,double>(dem, labels, flowdirs, deps2, wtd);
 
     CHECK_EQ(deps1.size(), deps2.size());
     for(size_t i=1;i<deps1.size();i++){
@@ -236,9 +238,9 @@ void MoveWaterIntoPitsRepeatedly(const int count, const int min_size, const int 
   }
 }
 
-TEST_CASE("MoveWaterIntoPits Repeatedly"){
-  MoveWaterIntoPitsRepeatedly(number_of_small_tests,  10,  30);
-  MoveWaterIntoPitsRepeatedly(number_of_large_tests, 100, 300);
+TEST_CASE("move_water_into_pits Repeatedly"){
+  move_water_into_pits_repeatedly(number_of_small_tests,  10,  30);
+  move_water_into_pits_repeatedly(number_of_large_tests, 100, 300);
 }
 
 
@@ -260,13 +262,13 @@ TEST_CASE("Backfill Depression"){
   Array2D<double> wtd(topo.width(), topo.height());
 
   std::vector<flat_c_idx> cells_affected = {
-    topo.xyToI(4,2), topo.xyToI(5,2),
-    topo.xyToI(4,3), topo.xyToI(5,3),
-    topo.xyToI(4,4), topo.xyToI(5,4),
-    topo.xyToI(4,5), topo.xyToI(5,5),
+    topo.xy_to_i(4,2), topo.xy_to_i(5,2),
+    topo.xy_to_i(4,3), topo.xy_to_i(5,3),
+    topo.xy_to_i(4,4), topo.xy_to_i(5,4),
+    topo.xy_to_i(4,5), topo.xy_to_i(5,5),
   };
 
-  BackfillDepression(4.0, topo, wtd, cells_affected);
+  backfill_depression(4.0, topo, wtd, cells_affected);
 
   const Array2D<double> wtd_good = {
       { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
@@ -281,12 +283,12 @@ TEST_CASE("Backfill Depression"){
       { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
   };
 
-  CHECK(ArrayValuesEqual(wtd,wtd_good));
+  CHECK(array_values_equal(wtd,wtd_good));
 }
 
 
 
-TEST_CASE("FillDepressions"){
+TEST_CASE("fill_depressions_with_water"){
   const Array2D<double> topo = {
       {-9, -9, -9, -9, -9, -9, -9, -9, -9, -9},
       {-9,  6,  6,  6,  6,  6,  6,  6,  6, -9},
@@ -315,8 +317,8 @@ TEST_CASE("FillDepressions"){
 
   Array2D<double> wtd(topo.width(), topo.height(), 0.0);
 
-  const auto pit_cell = topo.xyToI(4,2);
-  const auto out_cell = topo.xyToI(4,3);
+  const auto pit_cell = topo.xy_to_i(4,2);
+  const auto out_cell = topo.xy_to_i(4,3);
 
   REQUIRE(topo(pit_cell)==1);
 
@@ -326,14 +328,14 @@ TEST_CASE("FillDepressions"){
     wtd(4,3) = -0.5;
     const auto wtd_good = wtd;
     const double water_vol = 0;
-    FillDepressions(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
+    fill_depressions_with_water(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
     CHECK_EQ(wtd, wtd_good);
   }
 
   SUBCASE("Standard Case"){
-    wtd.setAll(0);
+    wtd.set_all(0);
     const double water_vol = 3.0;
-    FillDepressions(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
+    fill_depressions_with_water(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
 
     const auto W = 1.5;
     const Array2D<double> wtd_good = {
@@ -349,13 +351,13 @@ TEST_CASE("FillDepressions"){
         { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
     };
 
-    CHECK(MaxArrayDiff(wtd,wtd_good)<1e-6);
+    CHECK(max_array_diff(wtd,wtd_good)<1e-6);
   }
 
   SUBCASE("Sill Cell Aborbs some water"){
     wtd(4,3) = -1;
     const double water_vol = 5.0;
-    FillDepressions(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
+    fill_depressions_with_water(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
 
     const auto W = 2.0;
     const Array2D<double> wtd_good = {
@@ -371,13 +373,13 @@ TEST_CASE("FillDepressions"){
         { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
     };
 
-    CHECK(MaxArrayDiff(wtd,wtd_good)<1e-6);
+    CHECK(max_array_diff(wtd,wtd_good)<1e-6);
   }
 
   SUBCASE("Passes over a saddle"){
     const double water_vol = 19.0;
-    const auto out_cell = topo.xyToI(6,4);
-    FillDepressions(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
+    const auto out_cell = topo.xy_to_i(6,4);
+    fill_depressions_with_water(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
 
     const Array2D<double> wtd_good = {
         { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
@@ -392,14 +394,14 @@ TEST_CASE("FillDepressions"){
         { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
     };
 
-    CHECK(MaxArrayDiff(wtd,wtd_good)<1e-6);
+    CHECK(max_array_diff(wtd,wtd_good)<1e-6);
   }
 
   SUBCASE("Passes over a saddle and sill absorbs some"){
     const double water_vol = 19.5;
-    const auto out_cell = topo.xyToI(6,4);
+    const auto out_cell = topo.xy_to_i(6,4);
     wtd(6,4) = -1;
-    FillDepressions(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
+    fill_depressions_with_water(pit_cell, out_cell, dep_labels, water_vol, topo, label, wtd);
 
     const Array2D<double> wtd_good = {
         { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
@@ -414,13 +416,13 @@ TEST_CASE("FillDepressions"){
         { 0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
     };
 
-    CHECK(MaxArrayDiff(wtd,wtd_good)<1e-6);
+    CHECK(max_array_diff(wtd,wtd_good)<1e-6);
   }
 }
 
 
 
-void RandomizedHeavyFloodingVsPriorityFlood(const int count, const int min_size, const int max_size){
+void randomized_heavy_flooding_vs_priority_flood(const int count, const int min_size, const int max_size){
   #pragma omp parallel for
   for(int i=0;i<count;i++){
     std::stringstream oss;
@@ -437,44 +439,45 @@ void RandomizedHeavyFloodingVsPriorityFlood(const int count, const int min_size,
     Array2D<dh_label_t> labels  (dem.width(), dem.height(), NO_DEP );
     Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
 
-    dem.setEdges(-1);
-    labels.setEdges(OCEAN);
+    dem.set_edges(-1);
+    labels.set_edges(OCEAN);
 
-    auto deps = GetDepressionHierarchy<double,Topology::D8>(dem, labels, flowdirs);
+    auto deps = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
 
     //wtd with a *lot* of initial surface water
     Array2D<double> wtd(dem.width(), dem.height(), 100);
 
     try {
-      FillSpillMerge(dem, labels, flowdirs, deps, wtd);
+      fill_spill_merge(dem, labels, flowdirs, deps, wtd);
     } catch (const std::exception &e) {
-      std::cerr<<"FillSpillMerge failed because of \""<<e.what()<<"\" with width = "<<dem.width()<<" height = "<<dem.height()<<" state = "<<oss.str()<<std::endl;
+      std::cerr<<"fill_spill_merge failed because of \""<<e.what()<<"\" with width = "<<dem.width()<<" height = "<<dem.height()<<" state = "<<oss.str()<<std::endl;
       throw e;
     }
 
     for(auto i=dem.i0(); i<dem.size(); i++){
-      if(!dem.isNoData(i))
+      if(!dem.is_no_data(i)){
         dem(i) += wtd(i);
+      }
     }
 
     auto comparison_dem = dem;
-    PriorityFlood_Zhou2016(comparison_dem);
+    priority_flood_zhou2016(comparison_dem);
 
     CHECK_MESSAGE(
-      MaxArrayDiff(comparison_dem,dem)<1e-6,
+      max_array_diff(comparison_dem,dem)<1e-6,
       "Randomized Heavy Flooding vs Priority-Flood failed with width = ", dem.width(), " height = ", dem.height(), " state = ", oss.str()
     );
   }
 }
 
 TEST_CASE("Randomized Heavy Flooding vs Priority-Flood"){
-  RandomizedHeavyFloodingVsPriorityFlood(number_of_small_tests,  10,  30);
-  RandomizedHeavyFloodingVsPriorityFlood(number_of_large_tests, 100, 300);
+  randomized_heavy_flooding_vs_priority_flood(number_of_small_tests,  10,  30);
+  randomized_heavy_flooding_vs_priority_flood(number_of_large_tests, 100, 300);
 }
 
 
 
-void RandomizedTestingOfRepeatedFSM(const int count, const int min_size, const int max_size){
+void randomized_testing_of_repeated_fsm(const int count, const int min_size, const int max_size){
   #pragma omp parallel for
   for(int i=0;i<count;i++){
     std::stringstream oss;
@@ -493,21 +496,21 @@ void RandomizedTestingOfRepeatedFSM(const int count, const int min_size, const i
 
     auto do_fsm = [&](){
       //Make sure the edges are identifiable as an ocean
-      label.setAll(NO_DEP);
-      dem.setEdges(-1);
-      label.setEdges(OCEAN);
+      label.set_all(NO_DEP);
+      dem.set_edges(-1);
+      label.set_edges(OCEAN);
 
-      auto DH = GetDepressionHierarchy<double,Topology::D8>(dem, label, flowdirs);
+      auto DH = get_depression_hierarchy<double,Topology::D8>(dem, label, flowdirs);
       try {
-        FillSpillMerge(dem, label, flowdirs, DH, wtd);
+        fill_spill_merge(dem, label, flowdirs, DH, wtd);
       } catch (const std::exception &e) {
-        std::cerr<<"FillSpillMerge failed because of \""<<e.what()<<"\" with width = "<<dem.width()<<" height = "<<dem.height()<<" state = "<<oss.str()<<std::endl;
+        std::cerr<<"fill_spill_merge failed because of \""<<e.what()<<"\" with width = "<<dem.width()<<" height = "<<dem.height()<<" state = "<<oss.str()<<std::endl;
         throw e;
       }
     };
 
     //Initially distribute the water
-    wtd.setAll(1);
+    wtd.set_all(1);
     do_fsm();
 
     const auto first_wtd = wtd;
@@ -516,15 +519,15 @@ void RandomizedTestingOfRepeatedFSM(const int count, const int min_size, const i
     do_fsm();
 
     CHECK_MESSAGE(
-      MaxArrayDiff(first_wtd,wtd)<1e-6,
+      max_array_diff(first_wtd,wtd)<1e-6,
       "Randomized Testing of Repeated FSM failed with width = ", dem.width(), " height = ", dem.height(), " state = ", oss.str()
     );
   }
 }
 
 TEST_CASE("Randomized Testing of Repeated FSM"){
-  RandomizedTestingOfRepeatedFSM(number_of_small_tests,  10,  30);
-  RandomizedTestingOfRepeatedFSM(number_of_large_tests, 100, 300);
+  randomized_testing_of_repeated_fsm(number_of_small_tests,  10,  30);
+  randomized_testing_of_repeated_fsm(number_of_large_tests, 100, 300);
 }
 
 
@@ -544,17 +547,15 @@ TEST_CASE("PQ Issue"){
   Array2D<dh_label_t> labels  (topo.width(), topo.height(), NO_DEP );
   Array2D<flowdir_t>  flowdirs(topo.width(), topo.height(), NO_FLOW);
 
-  labels.setEdges(OCEAN);
+  labels.set_edges(OCEAN);
 
-  auto deps = GetDepressionHierarchy<double, Topology::D8>(topo, labels, flowdirs);
-
-  flowdirs.printAll("Flowdirs", 1, 0);
+  auto deps = get_depression_hierarchy<double, Topology::D8>(topo, labels, flowdirs);
 
   Array2D<double> wtd(topo.width(), topo.height(), 0);
 
   wtd(5,5) = 17;
 
-  FillSpillMerge(topo, labels, flowdirs, deps, wtd);
+  fill_spill_merge(topo, labels, flowdirs, deps, wtd);
 }
 
 
@@ -578,8 +579,8 @@ TEST_CASE("PQ Issue 2"){
       {0,  0,   0,  0,  0}
   };
 
-  const auto pit_cell = topo.xyToI(2,2);
-  const auto out_cell = topo.xyToI(3,3);
+  const auto pit_cell = topo.xy_to_i(2,2);
+  const auto out_cell = topo.xy_to_i(3,3);
 
   const std::unordered_set<dh_label_t> dep_labels = {1};
 
@@ -587,12 +588,12 @@ TEST_CASE("PQ Issue 2"){
 
   Array2D<double> wtd(topo.width(), topo.height(), 0.0);
 
-  FillDepressions(pit_cell, out_cell, dep_labels, water_vol, topo, labels, wtd);
+  fill_depressions_with_water(pit_cell, out_cell, dep_labels, water_vol, topo, labels, wtd);
 }
 
 
 
-void RandomizedIncrementalVsBigDump(const int count, const int min_size, const int max_size){
+void randomized_incremental_vs_big_dump(const int count, const int min_size, const int max_size){
   #pragma omp parallel for
   for(int i=0;i<count;i++){
     std::stringstream oss;
@@ -610,42 +611,42 @@ void RandomizedIncrementalVsBigDump(const int count, const int min_size, const i
     Array2D<double>     wtd     (dem.width(), dem.height(), 0);
 
     //Make sure the edges are identifiable as an ocean
-    label.setAll(NO_DEP);
-    dem.setEdges(-1);
-    label.setEdges(OCEAN);
+    label.set_all(NO_DEP);
+    dem.set_edges(-1);
+    label.set_edges(OCEAN);
 
-    auto DH = GetDepressionHierarchy<double,Topology::D8>(dem, label, flowdirs);
+    auto DH = get_depression_hierarchy<double,Topology::D8>(dem, label, flowdirs);
 
     //Initially distribute the water
-    wtd.setAll(1);
-    FillSpillMerge(dem, label, flowdirs, DH, wtd);
+    wtd.set_all(1);
+    fill_spill_merge(dem, label, flowdirs, DH, wtd);
 
     const auto big_dump_wtd = wtd;
 
-    wtd.setAll(0);
+    wtd.set_all(0);
     for(int i=0;i<10;i++){
       for(auto i=wtd.i0();i<wtd.size();i++){
         wtd(i) += 0.1;
       }
-      FillSpillMerge(dem, label, flowdirs, DH, wtd);
+      fill_spill_merge(dem, label, flowdirs, DH, wtd);
     }
 
 
     REQUIRE_MESSAGE(
-      MaxArrayDiff(big_dump_wtd,wtd)<1e-6,
+      max_array_diff(big_dump_wtd,wtd)<1e-6,
       "Randomized Testing of Repeated FSM failed with width = ", dem.width(), " height = ", dem.height(), " state = ", oss.str()
     );
   }
 }
 
 TEST_CASE("Randomized Testing of Incremental FSM vs Big Dump"){
-  RandomizedIncrementalVsBigDump(number_of_small_tests,  10,  30);
-  RandomizedIncrementalVsBigDump(number_of_large_tests, 100, 300);
+  randomized_incremental_vs_big_dump(number_of_small_tests,  10,  30);
+  randomized_incremental_vs_big_dump(number_of_large_tests, 100, 300);
 }
 
 
 
-void RandomizedMassConservation(const int count, const int min_size, const int max_size){
+void randomized_mass_conservation(const int count, const int min_size, const int max_size){
   #pragma omp parallel for
   for(int i=0;i<count;i++){
     std::stringstream oss;
@@ -658,7 +659,7 @@ void RandomizedMassConservation(const int count, const int min_size, const int m
       oss<<gen;
       dem = random_integer_terrain(gen, min_size, max_size);
       surface_water_amount = surface_amount_dist(gen);
-      std::cerr<<"RandomizedMassConservation #"<<i<<std::endl;
+      std::cerr<<"randomized_mass_conservation #"<<i<<std::endl;
     }
 
     Array2D<dh_label_t> label   (dem.width(), dem.height(), NO_DEP);
@@ -666,12 +667,12 @@ void RandomizedMassConservation(const int count, const int min_size, const int m
     Array2D<double>     wtd     (dem.width(), dem.height(), surface_water_amount);
 
     //Make sure the edges are identifiable as an ocean
-    dem.setEdges(-1);
-    label.setEdges(OCEAN);
+    dem.set_edges(-1);
+    label.set_edges(OCEAN);
 
-    auto DH = GetDepressionHierarchy<double,Topology::D8>(dem, label, flowdirs);
+    auto DH = get_depression_hierarchy<double,Topology::D8>(dem, label, flowdirs);
 
-    FillSpillMerge(dem, label, flowdirs, DH, wtd);
+    fill_spill_merge(dem, label, flowdirs, DH, wtd);
 
     double sum = 0;
     for(auto i=wtd.i0();i<wtd.size();i++){
@@ -687,9 +688,9 @@ void RandomizedMassConservation(const int count, const int min_size, const int m
   }
 }
 
-TEST_CASE("RandomizedMassConservation"){
-  RandomizedMassConservation(number_of_small_tests,  10,  30);
-  RandomizedMassConservation(number_of_large_tests, 100, 300);
+TEST_CASE("randomized_mass_conservation"){
+  randomized_mass_conservation(number_of_small_tests,  10,  30);
+  randomized_mass_conservation(number_of_large_tests, 100, 300);
 }
 
 #ifdef RICHDEM_USE_BOOST_SERIALIZATION
@@ -699,13 +700,13 @@ TEST_CASE("DH serialization"){
   // Make DH
   Array2D<dh_label_t> labels  (dem.width(), dem.height(), NO_DEP );
   Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
-  dem.setEdges(-1);
-  labels.setEdges(OCEAN);
-  auto deps = GetDepressionHierarchy<double,Topology::D8>(dem, labels, flowdirs);
+  dem.set_edges(-1);
+  labels.set_edges(OCEAN);
+  auto deps = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
 
   // Run FSM
   Array2D<double> wtd(dem.width(), dem.height(), 100);
-  FillSpillMerge(dem, labels, flowdirs, deps, wtd);
+  fill_spill_merge(dem, labels, flowdirs, deps, wtd);
 
   // Serialize
   const auto tmpdir = std::filesystem::temp_directory_path();

@@ -28,7 +28,7 @@ differ from those of the input:
 
     accum = rd.flow_accumulation(rd.flow_proportions_d8(filled, nodata=nodata))
 
-    profile.update(dtype=accum.dtype, nodata=float("nan"))
+    profile.update(dtype=accum.dtype, nodata=-1)
     with rasterio.open("accum.tif", "w", **profile) as dst:
         dst.write(accum, 1)
 

@@ -128,13 +128,17 @@ class bucket_flags {
   void set_empty(size_t bucket) {
     assert(bucket <= num_buckets);
 
-    flags_ &= ~((unsigned_key_type(1) << (bucket - 1)) * !!bucket);
+    if(bucket>0){ //Bucket 0 has no flag
+      flags_ &= ~(unsigned_key_type(1) << (bucket - 1));
+    }
   }
 
   void set_non_empty(unsigned int bucket) {
     assert(bucket <= num_buckets);
 
-    flags_ |= (unsigned_key_type(1) << (bucket - 1)) * !!bucket;
+    if(bucket>0){
+      flags_ |= unsigned_key_type(1) << (bucket - 1);
+    }
   }
 
   void clear() {

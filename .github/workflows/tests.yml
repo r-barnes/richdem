@@ -15,7 +15,7 @@ jobs:
     name: C++ unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
@@ -33,14 +33,14 @@ jobs:
       - name: Run unit tests
         run: ctest --test-dir build --output-on-failure
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
-      - name: Test the MPI programs
+      - name: Test the command-line apps and MPI programs
         run: |
-          python -m pip install numpy pytest rasterio
-          RICHDEM_BUILD=build python -m pytest programs/test_programs.py
+          python -m pip install "./wrappers/pyrichdem[test]"
+          RICHDEM_BUILD=build python -m pytest apps programs/test_programs.py
 
   python-tests:
     name: Python ${{ matrix.python }} on ${{ matrix.os }}
@@ -54,9 +54,9 @@ jobs:
           - os: macos-latest
             python: "3.13"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 

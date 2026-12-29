@@ -1,7 +1,8 @@
 #include "doctest.h"
 
 #include <richdem/common/constants.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 #include <richdem/misc/misc_methods.hpp>
 #include <richdem/richdem.hpp>
@@ -10,26 +11,29 @@
 #include <ogr_spatialref.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <queue>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace richdem;
 
 template<class T>
-Array2D<T> LoadGrid(const std::string &filename){
-  return ReadRaster<T>(filename).grid;
+Array2D<T> load_grid(const std::string &filename){
+  return read_raster<T>(filename).grid;
 }
 
 TEST_CASE("ManagedVector Construction"){
-  auto TestFunc = [](){ManagedVector<int> vec(30,5); return vec;};
+  auto test_func = [](){ManagedVector<int> vec(30,5); return vec;};
 
   ManagedVector<int>   vec(30,4);
   ManagedVector<float> vecfl(30,4.5);
 
   auto vec2 = vec;
   auto vec3(vec);
-  auto vec4 = TestFunc();
+  auto vec4 = test_func();
 
   vec2 = vecfl;
 }
@@ -49,23 +53,23 @@ TEST_CASE("Reading part of a raster"){
   Array2D<int16_t> grid(7, 5);
   for(auto i=grid.i0();i<grid.size();i++)
     grid(i) = i;
-  grid.setNoData(3);
+  grid.set_no_data(3);
   RasterMetadata meta;
   meta.geotransform = {100, 2, 0.5, 900, 0.25, -3};
-  WriteRaster(name, grid, meta, "test");
+  write_raster(name, grid, meta, "test");
 
-  const auto part = ReadRaster<int16_t>(name, RasterWindow{2, 1, 4, 3});
+  const auto part = read_raster<int16_t>(name, RasterWindow{2, 1, 4, 3});
   REQUIRE(part.grid.width()==4);
   REQUIRE(part.grid.height()==3);
-  CHECK(part.grid.noData()==3);
+  CHECK(part.grid.no_data()==3);
   for(int y=0;y<3;y++)
   for(int x=0;x<4;x++)
     CHECK(part.grid(x,y)==grid(x+2,y+1));
   CHECK(*part.meta.geotransform==std::array<double,6>{104.5, 2, 0.5, 897.5, 0.25, -3});
 
-  CHECK_THROWS(ReadRaster<int16_t>(name, RasterWindow{4, 0, 4, 1}));
-  CHECK_THROWS(ReadRaster<int16_t>(name, RasterWindow{0, 5, 1, 1}));
-  CHECK_THROWS(ReadRaster<int16_t>(name, RasterWindow{-1, 0, 1, 1}));
+  CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{4, 0, 4, 1}));
+  CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{0, 5, 1, 1}));
+  CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{-1, 0, 1, 1}));
   std::remove(name.c_str());
 }
 
@@ -87,26 +91,26 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
   }
 
   Array2D<int16_t> grid = {{1,2,3},{4,-7,6}};
-  grid.setNoData(-7);
-  WriteRaster(in_name, grid, meta, "first command");
+  grid.set_no_data(-7);
+  write_raster(in_name, grid, meta, "first command");
 
-  const auto first = ReadRaster<int16_t>(in_name);
+  const auto first = read_raster<int16_t>(in_name);
   CHECK(first.grid==grid);
-  CHECK(first.grid.noData()==-7);
+  CHECK(first.grid.no_data()==-7);
 
   //The output of a tool usually has a different type than its input
   Array2D<double> result(first.grid, 0.5);
-  result.clearNoData();
-  WriteRaster(out_name, result, first.meta, "second command");
+  result.clear_no_data();
+  write_raster(out_name, result, first.meta, "second command");
 
-  const auto info = ReadRasterInfo(out_name);
+  const auto info = read_raster_info(out_name);
   CHECK(info.width==3);
   CHECK(info.height==2);
   CHECK(info.dtype==GDT_Float64);
   CHECK(!info.no_data.has_value());
   CHECK(info.meta.geotransform==meta.geotransform);
-  CHECK(info.meta.cellSize().x==doctest::Approx(5));
-  CHECK(info.meta.cellSize().y==doctest::Approx(10));
+  CHECK(info.meta.cell_size().x==doctest::Approx(5));
+  CHECK(info.meta.cell_size().y==doctest::Approx(10));
   CHECK(info.meta.projection.find("26915")!=std::string::npos);
   CHECK(info.meta.tags.at("SOURCE")=="survey=7");
 
@@ -114,8 +118,8 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
   CHECK(std::count(history.begin(), history.end(), '\n')==1);
   CHECK(history.find("first command")<history.find("second command"));
 
-  CHECK_THROWS(ReadRaster<float>("this_file_does_not_exist.tif"));
-  CHECK_THROWS(WriteRaster("/this/path/does/not/exist.tif", result, meta, ""));
+  CHECK_THROWS(read_raster<float>("this_file_does_not_exist.tif"));
+  CHECK_THROWS(write_raster("/this/path/does/not/exist.tif", result, meta, ""));
 
   fs::remove(in_name);
   fs::remove(out_name);
@@ -123,11 +127,11 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
 
 TEST_CASE("Rasters without georeferencing"){
   const auto name = (fs::temp_directory_path() / "richdem_no_meta.tif").string();
-  WriteRaster(name, Array2D<float>{{1,2},{3,4}}, {}, "command");
-  const auto info = ReadRasterInfo(name);
+  write_raster(name, Array2D<float>{{1,2},{3,4}}, {}, "command");
+  const auto info = read_raster_info(name);
   CHECK(!info.meta.geotransform.has_value());
   CHECK(info.meta.projection.empty());
-  CHECK(info.meta.cellSize().area()==1);
+  CHECK(info.meta.cell_size().area()==1);
   fs::remove(name);
 }
 
@@ -150,28 +154,119 @@ TEST_CASE("NoData"){
   const float nan = std::numeric_limits<float>::quiet_NaN();
   Array2D<float> arr = {{1,-9999,nan},{nan,2,3}};
 
-  arr.setNoData(-9999);
-  CHECK(arr.isNoData(1,0));
-  CHECK(!arr.isNoData(2,0));
-  CHECK(arr.numDataCells()==5);
+  arr.set_no_data(-9999);
+  CHECK(arr.is_no_data(1,0));
+  CHECK(!arr.is_no_data(2,0));
+  CHECK(arr.num_data_cells()==5);
 
-  arr.setNoData(nan);
-  CHECK(!arr.isNoData(1,0));
-  CHECK(arr.isNoData(2,0));
-  CHECK(arr.numDataCells()==4);
+  arr.set_no_data(nan);
+  CHECK(!arr.is_no_data(1,0));
+  CHECK(arr.is_no_data(2,0));
+  CHECK(arr.num_data_cells()==4);
   CHECK(arr==Array2D<float>(arr));
 
-  arr.clearNoData();
-  CHECK(arr.numDataCells()==6);
+  arr.clear_no_data();
+  CHECK(arr.num_data_cells()==6);
 }
+
+TEST_CASE("NoData values are only used if the cells can hold them"){
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+
+  CHECK(*to_no_data<uint8_t>(255)==255);
+  CHECK(!to_no_data<uint8_t>(256));
+  CHECK(!to_no_data<uint8_t>(-1));
+  CHECK(!to_no_data<int16_t>(1.5));
+  CHECK(!to_no_data<int32_t>(nan));
+  CHECK(!to_no_data<int32_t>(inf));
+  CHECK(!to_no_data<int32_t>(-inf));
+
+  //As doubles, the greatest 64-bit integers round up to a value which is out of range
+  CHECK(*to_no_data<int64_t>(-std::pow(2., 63))==std::numeric_limits<int64_t>::min());
+  CHECK(!to_no_data<int64_t>(std::pow(2., 63)));
+  CHECK(!to_no_data<uint64_t>(std::pow(2., 64)));
+
+  const auto most = std::numeric_limits<float>::max();
+  CHECK(std::isnan(*to_no_data<float>(nan)));
+  CHECK(*to_no_data<float>(-inf)==-inf);
+  CHECK(*to_no_data<float>(-9999.9)==-9999.9f);
+  CHECK(*to_no_data<float>(most)==most);
+  CHECK(*to_no_data<float>(-3.40282347e+38)==-most); //Slightly out of range
+  CHECK(!to_no_data<float>(1e300));
+  CHECK(*to_no_data<double>(1e300)==1e300);
+}
+
+
+
+TEST_CASE("NoData is recognized when a raster's cells are converted to another type"){
+  const auto name = (fs::temp_directory_path() / "richdem_no_data_types.tif").string();
+  for(const float no_data: {-9999.9f, -std::numeric_limits<float>::max(), std::numeric_limits<float>::quiet_NaN()}){
+    Array2D<float> grid = {{1, no_data}, {3, 4}};
+    grid.set_no_data(no_data);
+    write_raster(name, grid, {}, "");
+    const auto as_double = read_raster<double>(name).grid;
+    CHECK(as_double.is_no_data(1,0));
+    CHECK(as_double.num_data_cells()==3);
+  }
+  fs::remove(name);
+}
+
+
+
+TEST_CASE_TEMPLATE("Counting and replacing NoData", T, float, double, int32_t, uint8_t){
+  const T no_data = std::is_floating_point_v<T> ? std::numeric_limits<T>::quiet_NaN() : T(99);
+  Array2D<T> grid = {{1, no_data}, {no_data, 4}};
+  grid.set_no_data(no_data);
+  CHECK(grid.countval(no_data)==2);
+  CHECK(grid.min()==1);
+  CHECK(grid.max()==4);
+  grid.replace(no_data, 7);
+  CHECK(grid.countval(no_data)==0);
+  CHECK(grid.countval(7)==2);
+}
+
+
+
+TEST_CASE_TEMPLATE("Flow accumulation is the same for every type", T, int32_t, int64_t, float, double){
+  //Each cell flows to the right and the last is NoData
+  std::vector<float> props(9*4, 0.f);
+  for(int i=0;i<3;i++){
+    props[9*i+5] = 1;
+  }
+  props[9*3] = NO_DATA_GEN;
+
+  Array2D<T> accum(4, 1, 1);
+  flow_accumulation_in_place(props.data(), accum);
+  CHECK(accum==[](){ Array2D<T> ret = {{1, 2, 3, ACCUM_NO_DATA}}; ret.set_no_data(ACCUM_NO_DATA); return ret; }());
+
+  //Negative flow could be mistaken for NoData, but NoData cells don't generate any
+  accum = Array2D<T>(4, 1, 1);
+  accum(3) = -5;
+  flow_accumulation_in_place(props.data(), accum);
+  CHECK(accum(2)==3);
+  CHECK(accum(3)==ACCUM_NO_DATA);
+  accum = Array2D<T>(4, 1, 1);
+  accum(1) = -1;
+  CHECK_THROWS_AS(flow_accumulation_in_place(props.data(), accum), std::invalid_argument);
+
+  //This integer isn't representable as a float
+  if constexpr(!std::is_same_v<T, float>){
+    accum = Array2D<T>(4, 1, 0);
+    accum(0) = (1<<24)+1;
+    flow_accumulation_in_place(props.data(), accum);
+    CHECK(accum(2)==(1<<24)+1);
+  }
+}
+
+
 
 TEST_CASE("Flipping and transposing"){
   Array2D<int> odd  = {{1,2,3},{4,5,6}};
   Array2D<int> even = {{1,2,3,4},{5,6,7,8}};
 
-  auto t = odd;  t.flipHorz();  CHECK(t==Array2D<int>{{3,2,1},{6,5,4}});
-  t      = even; t.flipHorz();  CHECK(t==Array2D<int>{{4,3,2,1},{8,7,6,5}});
-  t      = odd;  t.flipVert();  CHECK(t==Array2D<int>{{4,5,6},{1,2,3}});
+  auto t = odd;  t.flip_horz();  CHECK(t==Array2D<int>{{3,2,1},{6,5,4}});
+  t      = even; t.flip_horz();  CHECK(t==Array2D<int>{{4,3,2,1},{8,7,6,5}});
+  t      = odd;  t.flip_vert();  CHECK(t==Array2D<int>{{4,5,6},{1,2,3}});
   t      = odd;  t.transpose(); CHECK(t==Array2D<int>{{1,4},{2,5},{3,6}});
 }
 
@@ -191,19 +286,19 @@ TEST_CASE( "Array2D works" ) {
     */
 
     {
-      const auto [x, y] = arr.iToxy(0);
+      const auto [x, y] = arr.i_to_xy(0);
       REQUIRE( x==0 );
       REQUIRE( y==0 );
     }
 
     {
-      const auto [x,y] = arr.iToxy(arr.size()-1);
+      const auto [x,y] = arr.i_to_xy(arr.size()-1);
       REQUIRE( x==arr.width()-1  );
       REQUIRE( y==arr.height()-1 );
     }
 
-    REQUIRE( arr.xyToI(2,1)==9  );
-    REQUIRE( arr.xyToI(6,2)==20 );
+    REQUIRE( arr.xy_to_i(2,1)==9  );
+    REQUIRE( arr.xy_to_i(6,2)==20 );
 
     int val = 0;
     for(int y=0;y<arr.height();y++)
@@ -263,11 +358,19 @@ TEST_CASE("Checking flow accumulation") {
   for(auto p: fs::directory_iterator("flow_accum")){
     fs::path this_path = p.path();
     if(this_path.extension()==".d8"){
-        auto fds = LoadGrid<d8_flowdir_t>(this_path.string());
-        auto   correct_ans = LoadGrid<int32_t>(this_path.replace_extension("out").string());
-        Array2D<int32_t>   my_ans;
-        d8_flow_accum(fds,my_ans);
-        REQUIRE( correct_ans == my_ans );
+        auto fds = load_grid<d8_flowdir_t>(this_path.string());
+        auto   correct_ans = load_grid<int32_t>(this_path.replace_extension("out").string());
+        std::vector<double> my_ans(fds.size());
+        flow_accumulation_from_d8<d8_flowdir_t>(
+          {fds.data(), fds.width(), fds.height()}, {my_ans.data(), fds.width(), fds.height()}, fds.no_data()
+        );
+        for(size_t i=0;i<my_ans.size();i++){
+          if(correct_ans.is_no_data(i)){
+            CHECK(my_ans[i]==ACCUM_NO_DATA);
+          } else {
+            CHECK(my_ans[i]==correct_ans(i));
+          }
+        }
       }
     }
   }
@@ -359,57 +462,55 @@ TEST_CASE("Checking GridCellZk_pq") {
 
 TEST_CASE("Checking depression filling") {
   RDLOG_DEBUG<<"About to load depressions/testdem1.dem";
-  auto elevation_orig = LoadGrid<int>("depressions/testdem1.dem");
+  auto elevation_orig = load_grid<int>("depressions/testdem1.dem");
   RDLOG_DEBUG<<"Loaded depressions/testdem1.dem";
 
-  SUBCASE("PriorityFlood_Original"){
+  SUBCASE("priority_flood_original"){
     auto elevation = elevation_orig;
-    PriorityFlood_Original<Topology::D8>(elevation);
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
+    priority_flood_original<Topology::D8>(elevation);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
-  SUBCASE("PriorityFlood_Barnes2014"){
+  SUBCASE("priority_flood_barnes2014"){
     auto elevation = elevation_orig;
-    PriorityFlood_Barnes2014<Topology::D8>(elevation);
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
+    priority_flood_barnes2014<Topology::D8>(elevation);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Zhou2016"){
     auto elevation = elevation_orig;
-    PriorityFlood_Zhou2016(elevation);
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
+    priority_flood_zhou2016(elevation);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Wei2018"){
     auto elevation = elevation_orig;
-    PriorityFlood_Wei2018(elevation);
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
+    priority_flood_wei2018(elevation);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
-  SUBCASE("FillDepressions"){
+  SUBCASE("fill_depressions_in_place"){
     auto elevation = elevation_orig;
-    FillDepressions<Topology::D8>(elevation);
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.all.out");
+    fill_depressions_in_place<Topology::D8>(elevation);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.all.out");
     REQUIRE(elevation==manually_flooded);
   }
 
-  SUBCASE("PriorityFlood_Barnes2014_max_dep"){
+  SUBCASE("priority_flood_barnes2014_max_dep"){
     auto elevation = elevation_orig;
-    PriorityFlood_Barnes2014_max_dep<Topology::D8>(elevation,1);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.1.out");
+    priority_flood_barnes2014_max_dep<Topology::D8>(elevation,1);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.1.out");
     REQUIRE(elevation==manually_flooded);
   }
 
-  SUBCASE("PriorityFlood_Barnes2014_max_dep"){
+  SUBCASE("priority_flood_barnes2014_max_dep"){
     auto elevation = elevation_orig;
-    PriorityFlood_Barnes2014_max_dep<Topology::D8>(elevation,2);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("depressions/testdem1.2.out");
+    priority_flood_barnes2014_max_dep<Topology::D8>(elevation,2);
+    auto manually_flooded = load_grid<int>("depressions/testdem1.2.out");
     REQUIRE(elevation==manually_flooded);
   }
 
@@ -419,62 +520,56 @@ TEST_CASE("Checking depression filling") {
 
 TEST_CASE("Checking depression breaching") {
   RDLOG_DEBUG<<"About to load depressions/testdem1.dem";
-  auto elevation_orig = LoadGrid<int>("breaching/testdem1.dem");
+  auto elevation_orig = load_grid<int>("breaching/testdem1.dem");
   RDLOG_DEBUG<<"Loaded breaching/testdem1.dem";
 
   SUBCASE("Lindsay2016 Complete Breaching"){
     auto elevation = elevation_orig;
-    CompleteBreaching_Lindsay2016<Topology::D8>(elevation);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("breaching/testdem1.complete.out");
+    complete_breaching_lindsay2016<Topology::D8>(elevation);
+    auto manually_flooded = load_grid<int>("breaching/testdem1.complete.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=2, Depth=9e99)"){
     auto elevation = elevation_orig;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,2,9999);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len2-depth9999.out");
+    selective_breaching_lindsay2016<Topology::D8>(elevation,2,9999);
+    auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len2-depth9999.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=9e99)"){
     auto elevation = elevation_orig;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,9999);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth9999.out");
+    selective_breaching_lindsay2016<Topology::D8>(elevation,4,9999);
+    auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth9999.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=2)"){
     auto elevation = elevation_orig;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,2);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth2.out");
+    selective_breaching_lindsay2016<Topology::D8>(elevation,4,2);
+    auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth2.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=2, Fill Depressions)"){
     auto elevation = elevation_orig;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,2);
-    FillDepressions<Topology::D8>(elevation);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth2-filldep.out");
+    selective_breaching_lindsay2016<Topology::D8>(elevation,4,2);
+    fill_depressions_in_place<Topology::D8>(elevation);
+    auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth2-filldep.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=8)"){
     auto elevation = elevation_orig;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(elevation,4,8);
-    elevation.printAll();
-    auto manually_flooded = LoadGrid<int>("breaching/testdem1.selective-len4-depth8.out");
+    selective_breaching_lindsay2016<Topology::D8>(elevation,4,8);
+    auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth8.out");
     REQUIRE(elevation==manually_flooded);
   }
 
   SUBCASE("Lindsay2016 Constrained Breaching (Length=4, Depth=3)"){
     auto elevation = elevation_orig;
-    ConstrainedBreaching_Lindsay2016<Topology::D8>(elevation,4,3);
-    auto manually_breached = LoadGrid<int>("breaching/testdem1.constrained-len4-depth3.out");
+    constrained_breaching_lindsay2016<Topology::D8>(elevation,4,3);
+    auto manually_breached = load_grid<int>("breaching/testdem1.constrained-len4-depth3.out");
     REQUIRE(elevation==manually_breached);
   }
 }
@@ -483,26 +578,32 @@ TEST_CASE("Checking flow accumulation") {
   // Smoke test: ensure that each of the flow metrics runs to completion on a
   // moderately-sized, depression-filled DEM
   const auto terrain = generate_perlin_terrain(300, 123);
-  Array2D<float> beauford(terrain.width(), terrain.height());
+  const auto width   = terrain.width();
+  const auto height  = terrain.height();
+  std::vector<float> dem(terrain.size());
   for(auto i=terrain.i0();i<terrain.size();i++)
-    beauford(i) = static_cast<float>(terrain(i));
-  beauford.setNoData(-9999);
-  PriorityFlood_Wei2018(beauford);
+    dem[i] = static_cast<float>(terrain(i));
+  const GridView<const float> elevations(dem.data(), width, height);
+  fill_depressions<float>(elevations, {dem.data(), width, height});
 
-  SUBCASE("FA_Dinfinity")           {Array2D<double> accum(beauford); FA_Dinfinity           (beauford, accum); }
-  SUBCASE("FA_Holmgren")            {Array2D<double> accum(beauford); FA_Holmgren            (beauford, accum, 0.8); }
-  SUBCASE("FA_Quinn")               {Array2D<double> accum(beauford); FA_Quinn               (beauford, accum); }
-  SUBCASE("FA_Freeman")             {Array2D<double> accum(beauford); FA_Freeman             (beauford, accum, 0.8); }
-  SUBCASE("FA_Rho8")                {Array2D<double> accum(beauford); FA_Rho8                (beauford, accum); }
-  SUBCASE("FA_Rho4")                {Array2D<double> accum(beauford); FA_Rho4                (beauford, accum); }
-  SUBCASE("FA_D8")                  {Array2D<double> accum(beauford); FA_D8                  (beauford, accum); }
-  SUBCASE("FA_D4")                  {Array2D<double> accum(beauford); FA_D4                  (beauford, accum); }
+  std::vector<float> props(9*dem.size());
+  SUBCASE("D∞")       { flow_proportions_dinf    (elevations, props.data());      }
+  SUBCASE("Holmgren") { flow_proportions_holmgren(elevations, props.data(), 0.8); }
+  SUBCASE("Quinn")    { flow_proportions_quinn   (elevations, props.data());      }
+  SUBCASE("Freeman")  { flow_proportions_freeman (elevations, props.data(), 0.8); }
+  SUBCASE("Rho8")     { flow_proportions_rho8    (elevations, props.data());      }
+  SUBCASE("Rho4")     { flow_proportions_rho4    (elevations, props.data());      }
+  SUBCASE("D8")       { flow_proportions_d8      (elevations, props.data());      }
+  SUBCASE("D4")       { flow_proportions_d4      (elevations, props.data());      }
 
+  std::vector<double> accum(dem.size());
+  flow_accumulation(props.data(), {accum.data(), width, height});
+  CHECK(*std::max_element(accum.begin(), accum.end())>1);
 }
 
 
 
-TEST_CASE("BucketFill"){
+TEST_CASE("bucket_fill"){
   SUBCASE("Middle"){
     Array2D<int> check_raster = {
       {1, 1, 1, 1, 1, 1, 1},
@@ -515,9 +616,9 @@ TEST_CASE("BucketFill"){
     Array2D<int> set_raster(check_raster.width(), check_raster.height(), 0);
 
     std::vector<size_t> q;
-    q.emplace_back(set_raster.xyToI(2,1));
+    q.emplace_back(set_raster.xy_to_i(2,1));
 
-    BucketFill<Topology::D8>(check_raster, set_raster, 2, 4, q);
+    bucket_fill<Topology::D8>(check_raster, set_raster, 2, 4, q);
 
     const Array2D<int> good_raster = {
       {0, 0, 0, 0, 0, 0, 0},
@@ -541,7 +642,7 @@ TEST_CASE("BucketFill"){
 
     Array2D<int> set_raster(check_raster.width(), check_raster.height(), 0);
 
-    BucketFillFromEdges<Topology::D8>(check_raster, set_raster, 2, 4);
+    bucket_fill_from_edges<Topology::D8>(check_raster, set_raster, 2, 4);
 
     const Array2D<int> good_raster = {
       {0, 0, 0, 0, 0, 4, 0},

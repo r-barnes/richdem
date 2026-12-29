@@ -47,8 +47,9 @@ class Communicator {
     //The processes already keep all of the cores busy. If each also started a thread
     //per core, they'd slow each other down. An explicit OMP_NUM_THREADS is respected.
     #ifdef _OPENMP
-    if(std::getenv("OMP_NUM_THREADS")==nullptr)
+    if(std::getenv("OMP_NUM_THREADS")==nullptr){
       omp_set_num_threads(1);
+    }
     #endif
   }
 
@@ -64,7 +65,7 @@ class Communicator {
   int size() const { return my_size; }
 
   ///Number of bytes this process has sent
-  uint64_t bytesSent() const { return bytes_sent; }
+  uint64_t bytes_sent() const { return total_bytes_sent; }
 
   ///End all of the processes. Otherwise, they'd wait forever for one which failed.
   [[noreturn]] void abort() const {
@@ -73,7 +74,7 @@ class Communicator {
   }
 
   ///Which of `count` items belong to this process
-  std::vector<size_t> myItems(const size_t count) const {
+  std::vector<size_t> my_items(const size_t count) const {
     std::vector<size_t> ret;
     for(size_t i=my_rank;i<count;i+=my_size)
       ret.push_back(i);
@@ -83,15 +84,16 @@ class Communicator {
   /**
     @brief Bring everyone's items to process 0. All processes must call this.
 
-    @param[in] mine   This process's items, in the order of myItems()
+    @param[in] mine   This process's items, in the order of my_items()
     @param[in] count  Number of items belonging to all of the processes
 
     @return On process 0, all of the items. On other processes, nothing.
   */
   template<class T>
   std::vector<T> gather(std::vector<T> mine, const size_t count){
-    if(mine.size()!=myItems(count).size())
+    if(mine.size()!=my_items(count).size()){
       throw std::invalid_argument("Tried to gather the wrong number of items!");
+    }
 
     std::vector<T> all;
     if(my_rank==0){
@@ -111,23 +113,25 @@ class Communicator {
     @param[in] all    On process 0, all of the items. Ignored on other processes.
     @param[in] count  Number of items belonging to all of the processes
 
-    @return This process's items, in the order of myItems()
+    @return This process's items, in the order of my_items()
   */
   template<class T>
   std::vector<T> scatter(std::vector<T> all, const size_t count){
-    if(my_rank==0 && all.size()!=count)
+    if(my_rank==0 && all.size()!=count){
       throw std::invalid_argument("Tried to scatter the wrong number of items!");
+    }
 
     std::vector<T> mine;
     if(my_rank==0){
       for(size_t i=0;i<count;i++){
-        if(owner(i)==0)
+        if(owner(i)==0){
           mine.push_back(std::move(all[i]));
-        else
+        } else {
           send(all[i], owner(i));
+        }
       }
     } else {
-      for(size_t i=0;i<myItems(count).size();i++)
+      for(size_t i=0;i<my_items(count).size();i++)
         mine.push_back(receive<T>(0));
     }
     return mine;
@@ -144,7 +148,7 @@ class Communicator {
  private:
   int my_rank = 0;
   int my_size = 1;
-  uint64_t bytes_sent = 0;
+  uint64_t total_bytes_sent = 0;
 
   //MPI counts bytes with an int. Larger messages are sent in pieces of this size.
   static constexpr uint64_t PIECE = 1<<30;
@@ -162,7 +166,7 @@ class Communicator {
     MPI_Send(&size, 1, MPI_UINT64_T, to, 0, MPI_COMM_WORLD);
     for(uint64_t i=0;i<size;i+=PIECE)
       MPI_Send(bytes.data()+i, std::min(PIECE, size-i), MPI_BYTE, to, 0, MPI_COMM_WORLD);
-    bytes_sent += sizeof(size)+size;
+    total_bytes_sent += sizeof(size)+size;
   }
 
   ///Wait for an object from a particular process

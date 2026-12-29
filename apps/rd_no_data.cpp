@@ -1,6 +1,7 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <cstdlib>
 #include <iostream>
@@ -8,30 +9,41 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outname, char* nodata, std::string analysis, Raster<T> raster) {
-  raster.grid.setNoData(static_cast<T>(std::stod(nodata)));
-  WriteRaster(outname, raster.grid, raster.meta, analysis);
+int perform_algorithm(std::string outname, std::string nodata, std::string analysis, Raster<T> raster) {
+  const auto value = to_no_data<T>(std::stod(nodata));
+  if (!value) {
+    throw std::invalid_argument("The cells of this raster can't hold a NoData value of " + nodata + "!");
+  }
+  raster.grid.set_no_data(*value);
+  write_raster(outname, raster.grid, raster.meta, analysis);
   return 0;
 }
 
 #include "router.hpp"
 
-int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+int main(int argc, char** argv) try {
+  CLI::App app("Display the NoData value of a raster or, if an output is given, change it. Cells are unaffected.");
 
-  if (argc != 2 && argc != 4) {
-    std::cerr << "Get or set a raster's NoData value." << std::endl;
-    std::cerr << argv[0] << " <Input>" << std::endl;
-    std::cerr << argv[0] << " <Input> <Output name> <NoData>" << std::endl;
-    return -1;
-  }
+  std::string input;
+  std::string output;
+  std::string value;
+  app.add_option("input", input, "Raster")->required();
+  const auto output_option = app.add_option("output", output, "Raster with the new NoData value");
+  const auto value_option  = app.add_option("value", value, "NoData value of the output");
+  output_option->needs(value_option);
 
-  if (argc == 2) {
-    const auto info = ReadRasterInfo(argv[1]);
+  CLI11_PARSE(app, argc, argv);
+
+  const std::string analysis = print_richdem_header(argc, argv);
+
+  if (output.empty()) {
+    const auto info = read_raster_info(input);
     std::cout << (info.no_data ? std::to_string(*info.no_data) : "none") << std::endl;
-  } else {
-    PerformAlgorithm(std::string(argv[1]), argv[2], argv[3], analysis);
+    return 0;
   }
 
-  return 0;
+  return perform_algorithm(input, output, value, analysis);
+} catch (const std::exception& e) {
+  std::cerr << "Error: " << e.what() << std::endl;
+  return -1;
 }
