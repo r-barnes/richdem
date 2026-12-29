@@ -48,7 +48,7 @@ README.md file for compilation instructions.
 
 You must also obtain certain prerequisites:
 
-    sudo apt install make openmpi-bin libgdal-dev libopenmpi-dev
+    sudo apt install cmake openmpi-bin libgdal-dev libopenmpi-dev
 
 If you wish (as I did) to compile the code on XSEDE, certain modules must be
 loaded:
@@ -56,16 +56,9 @@ loaded:
     module load intel/2015.2.164
     module load mvapich2_ib
 
-To compile the programs run:
-
-    make
-
-The result is a program called `parallel_d8_accum.exe`.
-
-Running the above compiles the program to run the _cache_ strategy. Using `make
-compile_with_compression` will enable the _cacheC_ strategy instead. This
-strategy is not compiled by default because it requires the Boost Iostreams
-library. This libary can be installed with:
+CMake builds two programs. `parallel_d8_accum.exe` uses the _cache_ strategy.
+`parallel_d8_accum_with_compression.exe` uses the _cacheC_ strategy instead. It's only built if
+the Boost Iostreams library is available. This library can be installed with:
 
     sudo apt-get install libboost-iostreams-dev
 

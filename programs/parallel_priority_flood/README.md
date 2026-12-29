@@ -56,7 +56,7 @@ README.md file for compilation instructions.
 For **compilation**, the following command will set you up on a Debian-based
 system:
 
-    sudo apt-get install make openmpi-bin libgdal-dev libopenmpi-dev
+    sudo apt-get install cmake openmpi-bin libgdal-dev libopenmpi-dev
 
 If you wish (as I did) to compile the code on XSEDE, certain modules must be
 loaded:
@@ -70,12 +70,9 @@ Note that temporary files can be stored in:
 
 or some similar directory.
 
-Running `make` will produce an executable called `parallel_pf.exe`.
-
-Running the above compiles the program to run the _cache_ strategy. Using `make
-compile_with_compression` will enable the _cacheC_ strategy instead. This
-strategy is not compiled by default because it requires the Boost Iostreams
-library. This libary can be installed with:
+CMake builds two programs. `parallel_pf.exe` uses the _cache_ strategy.
+`parallel_pf_with_compression.exe` uses the _cacheC_ strategy instead. It's only built if
+the Boost Iostreams library is available. This library can be installed with:
 
     sudo apt-get install libboost-iostreams-dev
 

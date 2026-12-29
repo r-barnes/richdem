@@ -153,7 +153,7 @@ For Processing Large Datasets
 
 The `programs` directory contains several programs which have not been converted
 to libraries. This is usually because their functionality is specific and they
-are unlikely to be useful as a library. Each directory contains a makefile and a
+are unlikely to be useful as a library. Each directory contains a
 readme explaining the purpose of the program.
 
 
