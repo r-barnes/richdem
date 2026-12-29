@@ -1,6 +1,10 @@
 #pragma once
 
 #include <cassert>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 
@@ -123,7 +127,7 @@ class DisjointDenseIntSet {
 
     parent[roota] = rootb;
     if(rank[roota] == rank[rootb]){
-      rank[roota]++;
+      rank[rootb]++;
     }
   }
 

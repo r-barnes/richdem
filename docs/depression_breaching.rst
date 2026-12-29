@@ -88,5 +88,26 @@ too long or too deep. The remaining depressions can then be filled. This is
 available from the `rd_depressions_breach.exe` app and, in C++, as
 `richdem::SelectiveBreaching_Lindsay2016()`.
 
-Lindsay (2016) also describes *constrained* breaching, in which channels are dug as
-far as the limits allow. RichDEM doesn't implement this.
+
+
+
+Constrained Breaching
+----------------------------
+
+Alternatively, channels can be dug as far as the limits allow. Each depression is drained
+to the lowest level for which its channel is neither too long nor too deep. This leaves
+shallower depressions, which can then be filled. This is available by passing
+`CONSTRAINED` to the `rd_depressions_breach.exe` app and, in C++, as
+`richdem::ConstrainedBreaching_Lindsay2016()`.
+
+
+
+Large DEMs
+----------------------------
+
+`parallel_breach.exe` performs complete, selective, and constrained breaching on DEMs which
+are too large for memory. It divides the DEM into tiles and processes each of them a fixed
+number of times. In C++, see `richdem/tiled/breach_depressions.hpp`.
+
+Its channels can differ from those of the functions above since it follows the steepest
+path out of a depression when several are equally low, and it doesn't raise pits.

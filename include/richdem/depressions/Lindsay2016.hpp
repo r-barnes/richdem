@@ -6,7 +6,12 @@
 #include <richdem/common/ProgressBar.hpp>
 #include <richdem/common/timer.hpp>
 #include <richdem/flowmet/elevation_drop.hpp>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <stdexcept>
+#include <vector>
 
 namespace richdem {
 
@@ -222,6 +227,90 @@ void SelectiveBreaching_Lindsay2016(Array2D<elev_t> &dem, const uint32_t max_len
         return;
     }
     detail::CarvePath_Lindsay2016(dem, backlinks, pit);
+  });
+}
+
+/**
+  @brief  Breach each depression as far as limits on its channel permit
+  @author John Lindsay, implementation by Richard Barnes (rbarnes@umn.edu)
+
+    The channel drains the depression to the lowest possible level, though no lower than
+    its pit, by lowering cells to that level. It begins at the first cell of the pit's
+    path which is above the level and ends before the next one which isn't.
+
+    If a depression can't be drained completely, a shallower one remains. To eliminate
+    it, use FillDepressions() or FillDepressionsEpsilon() on the result.
+
+    Lindsay centres channels on the depression's outlet if they'd otherwise be too long.
+    Instead, this places them wherever they drain the most water.
+
+  @param[in,out] &dem        A grid of cell elevations
+  @param[in]     max_length  Greatest number of cells which a channel can lower
+  @param[in]     max_depth   Greatest amount by which a cell can be lowered
+
+  @correctness
+    The correctness of this command is determined by inspection and unit tests.
+*/
+template <Topology topo, class elev_t>
+void ConstrainedBreaching_Lindsay2016(Array2D<elev_t> &dem, const uint32_t max_length, const double max_depth){
+  RDLOG_ALG_NAME<<"Lindsay2016: Constrained Breaching";
+  RDLOG_CITATION<<"Lindsay, J.B., 2016. Efficient hybrid breaching-filling sink removal methods for flow path enforcement in digital elevation models: Efficient Hybrid Sink Removal Methods for Flow Path Enforcement. Hydrological Processes 30, 846--857. doi:10.1002/hyp.10648";
+  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"max_length = "<<max_length;
+  RDLOG_CONFIG  <<"max_depth = "<<max_depth;
+
+  if(!(max_depth>=0))
+    throw std::invalid_argument("The depth of channels must be limited to a non-negative number!");
+
+  constexpr elev_t LOWEST = std::numeric_limits<elev_t>::lowest();
+
+  //Elevations before any channels were carved, but after pits were raised. Channels are
+  //chosen using these, so they don't depend on the order in which pits are visited.
+  Array2D<elev_t> uncarved;
+
+  std::vector<uint32_t> path;
+  detail::VisitPits_Lindsay2016<topo>(dem, [&](const auto &backlinks, const uint32_t pit){
+    if(uncarved.empty()) //This is the first pit
+      uncarved = dem;
+
+    //Elevation of a cell of the path. The end of the path is off the edge of the DEM.
+    const auto z = [&](const size_t i){
+      return path[i]==detail::NO_BACK_LINK ? LOWEST : uncarved(path[i]);
+    };
+
+    //Water rises along the path until it can spill over into the last cell added here
+    path.assign(1, pit);
+    do {
+      path.push_back(backlinks(path.back()));
+    } while(path.back()!=detail::NO_BACK_LINK && z(path.size()-1)>=z(path.size()-2));
+
+    //The channel is path[begin,end). Lengthen it one cell at a time. The higher of the
+    //cells just outside it is the one which keeps water from draining any lower.
+    size_t begin = path.size()-1;
+    size_t end   = begin;
+    elev_t floor = LOWEST; //Lowest level which respects the limit on depth
+    elev_t best  = z(begin-1);
+    size_t best_begin = begin;
+    size_t best_end   = end;
+    while(best>z(0) && best>floor && end-begin<max_length){
+      if(z(begin-1)>=z(end)){
+        begin--;
+        floor = std::max(floor, LowestAllowed(z(begin), max_depth));
+      } else {
+        floor = std::max(floor, LowestAllowed(z(end), max_depth));
+        path.push_back(backlinks(path[end]));
+        end++;
+      }
+      const elev_t level = std::max(floor, std::max(z(begin-1), z(end)));
+      if(level<best){
+        best       = level;
+        best_begin = begin;
+        best_end   = end;
+      }
+    }
+
+    for(size_t i=best_begin;i<best_end;i++)
+      dem(path[i]) = std::min(dem(path[i]), best);
   });
 }
 

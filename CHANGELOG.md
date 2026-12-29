@@ -36,10 +36,13 @@ C++:
   and the matching `FA_` functions are gone. Use `FM_D8`, `FM_D4`, `FM_Rho8`, `FM_Rho4`,
   and `FM_Dinfinity`.
 * `flow_accumulation_from_d8` takes flat arrays and accumulates flow into edge cells.
-* `Lindsay2016()` and its modes are gone. Use `CompleteBreaching_Lindsay2016()` or
-  `SelectiveBreaching_Lindsay2016()`, followed by `FillDepressions()` or
-  `FillDepressionsEpsilon()` if need be. Constrained breaching has been removed since it
-  dug channels deeper than its limit. `rd_depressions_breach.exe` takes new arguments.
+* `Lindsay2016()` and its modes are gone. Use `CompleteBreaching_Lindsay2016()`,
+  `SelectiveBreaching_Lindsay2016()`, or `ConstrainedBreaching_Lindsay2016()`, followed by
+  `FillDepressions()` or `FillDepressionsEpsilon()` if need be.
+  `rd_depressions_breach.exe` takes new arguments.
+* Constrained breaching respects its limits. Previously, channels were dug deeper than the
+  limit and limits on length were ignored. Each depression is now drained to the lowest
+  level which the limits permit.
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `ResolveFlatsFlowdirs()`.
@@ -74,6 +77,8 @@ Python:
 
 Tiled programs:
 
+* Add `parallel_breach`, which breaches depressions using channels of limited length and
+  depth. See `richdem/tiled/breach_depressions.hpp`.
 * `parallel_priority_flood` drains water into NoData cells in the interior of a DEM.
   Previously, it filled them and the surrounding area.
 * `parallel_priority_flood` accepts tiles of any size.

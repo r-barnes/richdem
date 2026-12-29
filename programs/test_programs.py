@@ -22,6 +22,7 @@ from rasterio.transform import Affine
 BUILD = Path(os.environ.get("RICHDEM_BUILD", "build")).resolve()
 FILL = BUILD / "programs/parallel_priority_flood/parallel_pf.exe"
 FILL_COMPRESSED = FILL.with_name("parallel_pf_with_compression.exe")
+BREACH = BUILD / "programs/parallel_breach/parallel_breach.exe"
 ACCUMULATE = BUILD / "programs/parallel_d8_accum/parallel_d8_accum.exe"
 
 #: RichDEM's flow directions, as (dy, dx). 0 is no flow.
@@ -301,3 +302,59 @@ def test_accumulate_layout(tmp_path, flipped):
     expected = accumulate(flowdirs, nodata)
     expected[flowdirs == nodata] = -1
     check_layout(out, expected, tile, missing, flipped)
+
+
+def breach(tmp_path, dem, nodata, *args, processes=1, retention="@retain"):
+    """Breach a DEM with the given options and put the resulting tiles back together"""
+    out = tmp_path / f"out{len(list(tmp_path.iterdir()))}"
+    out.mkdir()
+    if retention == "disk":
+        retention = out / "cache-%n-"
+    write(tmp_path / "dem.tif", dem, nodata)
+    mpirun(processes, BREACH, *args, "one", retention, tmp_path / "dem.tif", out / "%n.tif")
+    result, count = read_tiles(out, dem.shape, dem.dtype)
+    assert (count == 1).all()
+    assert not list(out.glob("*.dat"))
+    return result
+
+
+@pytest.mark.parametrize("retention", ("@evict", "@retain", "disk"))
+@pytest.mark.parametrize("tile", ((40, 30), (7, 93)))
+@pytest.mark.parametrize("dtype,nodata", (("float32", -9999), ("int16", 32767)))
+def test_breach(tmp_path, retention, tile, dtype, nodata):
+    dem = terrain((93, 121), dtype, nodata)
+    limits = ("--max-depth", 20, "--max-length", 3)
+    tiles = ("-w", tile[0], "-h", tile[1])
+
+    whole = breach(tmp_path, dem, nodata, *limits)
+    tiled = breach(tmp_path, dem, nodata, *limits, *tiles, processes=4, retention=retention)
+    np.testing.assert_array_equal(tiled, whole)
+    assert (whole <= dem).all() and (whole < dem).any()
+    assert (dem - whole <= 20).all()
+
+    # This has another round
+    filled = breach(tmp_path, dem, nodata, "--fill", *limits, *tiles, processes=3, retention=retention)
+    np.testing.assert_array_equal(filled, fill(whole, nodata)[0])
+
+
+def test_breach_options(tmp_path):
+    nodata = -9999
+    dem = terrain((60, 80), "float32", nodata)
+    complete = breach(tmp_path, dem, nodata)
+    np.testing.assert_array_equal(complete, fill(complete, nodata)[0])
+    partial = breach(tmp_path, dem, nodata, "--max-depth", 20)
+    selective = breach(tmp_path, dem, nodata, "--max-depth", 20, "--all-or-nothing")
+    assert (complete <= partial).all() and (partial <= selective).all()
+    assert (complete < partial).any() and (partial < selective).any()
+    np.testing.assert_array_equal(breach(tmp_path, dem, nodata, "--max-depth", 0), dem)
+
+
+@pytest.mark.parametrize("value", ("-1", "nan", "5x", "", None))
+def test_breach_bad_limits(value):
+    args = ("--max-depth",) if value is None else ("--max-depth", value)
+    assert "E " in mpirun(2, BREACH, "one", "@evict", "in.tif", "%n.tif", *args, fails=True)
+
+
+def test_breach_bad_length():
+    args = ("one", "@evict", "in.tif", "%n.tif", "--max-length", "2.5")
+    assert "whole number" in mpirun(2, BREACH, *args, fails=True)
