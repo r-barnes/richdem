@@ -28,8 +28,12 @@ static float dinf_masked_FlowDir(
   //Yes, this should be 0-8, this is the Tarboton neighbour system
   for(int n=0;n<8;n++){
     //TODO: Can these ever give !IN_GRID errors?
-    if(groups(x+dx_e1[n],y+dy_e1[n])!=groups(x,y)) continue;
-    if(groups(x+dx_e2[n],y+dy_e2[n])!=groups(x,y)) continue;
+    if(groups(x+dx_e1[n],y+dy_e1[n])!=groups(x,y)){
+      continue;
+    }
+    if(groups(x+dx_e2[n],y+dy_e2[n])!=groups(x,y)){
+      continue;
+    }
 
     e0 = flat_resolution_mask(x,y);
     e1 = flat_resolution_mask(x+dx_e1[n],y+dy_e1[n]);
@@ -85,10 +89,11 @@ void dinf_flow_flats(
   for(int x=1;x<flat_resolution_mask.width()-1;x++){
     progress.update( x*flat_resolution_mask.height() );
     for(int y=1;y<flat_resolution_mask.height()-1;y++)
-      if(flat_resolution_mask.isNoData(x,y))
+      if(flat_resolution_mask.isNoData(x,y)){
         continue;
-      else if(flowdirs(x,y)==NO_FLOW)
+      } else if(flowdirs(x,y)==NO_FLOW){
         flowdirs(x,y)=dinf_masked_FlowDir(flat_resolution_mask,groups,x,y);
+      }
   }
   RDLOG_TIME_USE<<"Succeeded in "<<progress.stop()<<" s";
 }

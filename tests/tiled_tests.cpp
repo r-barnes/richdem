@@ -38,8 +38,9 @@ Array2D<T> fill_tiles(
   std::vector<tiled::FillSummary<T>> summaries(missing.size());
 
   for(size_t t=0;t<tiles.size();t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
+    }
     const int x0 = xs[t%grid_width], x1 = xs[t%grid_width+1];
     const int y0 = ys[t/grid_width], y1 = ys[t/grid_width+1];
     //Tiles may be stored upside down or back to front
@@ -53,16 +54,21 @@ Array2D<T> fill_tiles(
 
     summaries[t] = tiled::SummarizeFill<topo>(tiles[t], watersheds[t]);
     summaries[t].flip(flip_x, flip_y);
-    if(flip_x) tiles[t].flipHorz(), watersheds[t].flipHorz();
-    if(flip_y) tiles[t].flipVert(), watersheds[t].flipVert();
+    if(flip_x){
+      tiles[t].flipHorz(), watersheds[t].flipHorz();
+    }
+    if(flip_y){
+      tiles[t].flipVert(), watersheds[t].flipVert();
+    }
   }
 
   const auto levels = tiled::SolveFill<topo>(summaries, grid_width);
 
   auto ret = dem;
   for(size_t t=0;t<tiles.size();t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
+    }
     tiled::FinishFill(tiles[t], watersheds[t], levels[t]);
     for(int y=0;y<tiles[t].height();y++)
     for(int x=0;x<tiles[t].width();x++)
@@ -95,16 +101,18 @@ void check_tiled_fill(){
     const auto xs = random_cuts(width,  gen);
     const auto ys = random_cuts(height, gen);
     std::vector<bool> missing((xs.size()-1)*(ys.size()-1), false);
-    if(gen()%2)
+    if(gen()%2){
       for(size_t t=0;t<missing.size();t++)
         missing[t] = gen()%6==0;
+    }
 
     //Missing tiles are the same as tiles made of NoData
     for(size_t t=0;t<missing.size();t++)
-      if(missing[t])
+      if(missing[t]){
         for(int y=ys[t/(xs.size()-1)];y<ys[t/(xs.size()-1)+1];y++)
         for(int x=xs[t%(xs.size()-1)];x<xs[t%(xs.size()-1)+1];x++)
           dem(x,y) = no_data;
+      }
 
     const auto tiled = fill_tiles<topo>(dem, xs, ys, missing, gen);
     FillDepressions<topo>(dem);
@@ -184,8 +192,9 @@ Array2D<double> accumulate_tiles(
   std::vector<tiled::AccumulationSummary> summaries(missing.size());
 
   for(size_t t=0;t<tiles.size();t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
+    }
     const int x0 = xs[t%grid_width], x1 = xs[t%grid_width+1];
     const int y0 = ys[t/grid_width], y1 = ys[t/grid_width+1];
     tiles[t].resize(x1-x0, y1-y0);
@@ -203,8 +212,9 @@ Array2D<double> accumulate_tiles(
 
   Array2D<double> ret(flowdirs.width(), flowdirs.height(), std::numeric_limits<double>::quiet_NaN());
   for(size_t t=0;t<tiles.size();t++){
-    if(missing[t])
+    if(missing[t]){
       continue;
+    }
     tiled::FinishAccumulation(tiles[t], accums[t], entering[t]);
     for(int y=0;y<tiles[t].height();y++)
     for(int x=0;x<tiles[t].width();x++)
@@ -248,24 +258,28 @@ TEST_CASE("Accumulating flow in tiles is the same as in the whole grid"){
       for(int n=1;n<=8;n++){
         const int nx = x+d8x[n];
         const int ny = y+d8y[n];
-        if(!flowdirs.inGrid(nx,ny) ? gen()%4==0 : priority[ny*width+nx]<priority[y*width+x])
+        if(!flowdirs.inGrid(nx,ny) ? gen()%4==0 : priority[ny*width+nx]<priority[y*width+x]){
           choices.push_back(n);
+        }
       }
-      if(!choices.empty())
+      if(!choices.empty()){
         flowdirs(x,y) = choices[gen()%choices.size()];
+      }
     }
 
     const auto xs = random_cuts(width,  gen);
     const auto ys = random_cuts(height, gen);
     std::vector<bool> missing((xs.size()-1)*(ys.size()-1), false);
-    if(gen()%2)
+    if(gen()%2){
       for(size_t t=0;t<missing.size();t++)
         missing[t] = gen()%6==0;
+    }
     for(size_t t=0;t<missing.size();t++)
-      if(missing[t])
+      if(missing[t]){
         for(int y=ys[t/(xs.size()-1)];y<ys[t/(xs.size()-1)+1];y++)
         for(int x=xs[t%(xs.size()-1)];x<xs[t%(xs.size()-1)+1];x++)
           flowdirs(x,y) = no_data;
+      }
 
     const auto tiled = accumulate_tiles(flowdirs, weights, xs, ys, missing);
     Array2D<double> whole(width, height);

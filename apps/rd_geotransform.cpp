@@ -19,18 +19,24 @@ int PerformAlgorithm(
     Raster<T> raster) {
   auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
-  if (geo1 != "x")
+  if (geo1 != "x") {
     gt[0] = std::stod(geo1);
-  if (geo2 != "x")
+  }
+  if (geo2 != "x") {
     gt[1] = std::stod(geo2);
-  if (geo3 != "x")
+  }
+  if (geo3 != "x") {
     gt[2] = std::stod(geo3);
-  if (geo4 != "x")
+  }
+  if (geo4 != "x") {
     gt[3] = std::stod(geo4);
-  if (geo5 != "x")
+  }
+  if (geo5 != "x") {
     gt[4] = std::stod(geo5);
-  if (geo6 != "x")
+  }
+  if (geo6 != "x") {
     gt[5] = std::stod(geo6);
+  }
 
   raster.meta.geotransform = gt;
 
@@ -47,11 +53,12 @@ int main(int argc, char** argv) {
   if (argc == 2) {
     const auto info = ReadRasterInfo(argv[1]);
     std::cout << "Geotransform: ";
-    if (info.meta.geotransform)
+    if (info.meta.geotransform) {
       for (auto v : *info.meta.geotransform)
         std::cout << std::setw(10) << v << " ";
-    else
+    } else {
       std::cout << "none";
+    }
     std::cout << std::endl;
     std::cout << "Width:  " << info.width << std::endl;
     std::cout << "Height: " << info.height << std::endl;

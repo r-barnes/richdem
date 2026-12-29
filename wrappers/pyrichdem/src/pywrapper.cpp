@@ -29,8 +29,9 @@ using CArray = py::array_t<T, py::array::c_style | py::array::forcecast>;
 
 template<class T>
 GridView<const T> view(const CArray<T> &arr){
-  if(arr.ndim()!=2)
+  if(arr.ndim()!=2){
     throw std::invalid_argument("Expected a two-dimensional array!");
+  }
   return {arr.data(), arr.shape(1), arr.shape(0)};
 }
 
@@ -41,15 +42,17 @@ GridView<T> mutable_view(py::array_t<T> &arr){
 
 template<class T>
 py::array_t<T> new_grid(const py::array &like){
-  if(like.ndim()!=2)
+  if(like.ndim()!=2){
     throw std::invalid_argument("Expected a two-dimensional array!");
+  }
   return py::array_t<T>({like.shape(0), like.shape(1)});
 }
 
 template<class T>
 std::optional<T> to_no_data(const py::object &no_data){
-  if(no_data.is_none())
+  if(no_data.is_none()){
     return std::nullopt;
+  }
   return no_data.cast<T>();
 }
 
@@ -63,18 +66,38 @@ py::object dispatch(const py::array &arr, const py::object &no_data, F func){
   const auto kind = arr.dtype().kind();
   const auto size = arr.dtype().itemsize();
   if(kind=='f'){
-    if(size==4) return go(float());
-    if(size==8) return go(double());
+    if(size==4){
+      return go(float());
+    }
+    if(size==8){
+      return go(double());
+    }
   } else if(kind=='i'){
-    if(size==1) return go(int8_t());
-    if(size==2) return go(int16_t());
-    if(size==4) return go(int32_t());
-    if(size==8) return go(int64_t());
+    if(size==1){
+      return go(int8_t());
+    }
+    if(size==2){
+      return go(int16_t());
+    }
+    if(size==4){
+      return go(int32_t());
+    }
+    if(size==8){
+      return go(int64_t());
+    }
   } else if(kind=='u'){
-    if(size==1) return go(uint8_t());
-    if(size==2) return go(uint16_t());
-    if(size==4) return go(uint32_t());
-    if(size==8) return go(uint64_t());
+    if(size==1){
+      return go(uint8_t());
+    }
+    if(size==2){
+      return go(uint16_t());
+    }
+    if(size==4){
+      return go(uint32_t());
+    }
+    if(size==8){
+      return go(uint64_t());
+    }
   }
   throw py::type_error("Unsupported data type '"+py::str(arr.dtype()).cast<std::string>()+"'!");
 }
@@ -210,8 +233,9 @@ PYBIND11_MODULE(_richdem, m) {
   });
 
   m.def("flow_accumulation", [](const CArray<float> &props, const MaybeWeights &weights){
-    if(props.ndim()!=3 || props.shape(2)!=9)
+    if(props.ndim()!=3 || props.shape(2)!=9){
       throw std::invalid_argument("The flow proportions must have the shape (height, width, 9)!");
+    }
     py::array_t<double> accum({props.shape(0), props.shape(1)});
     const auto av = mutable_view(accum);
     const auto wv = weights_view(weights);
@@ -281,10 +305,12 @@ PYBIND11_MODULE(_richdem, m) {
   py::class_<Depressions>(m, "Depressions", "An immutable sequence of depressions. A depression's label is its index.")
     .def("__len__", [](const Depressions &d){ return d.size(); })
     .def("__getitem__", [](const Depressions &d, py::ssize_t i) -> const Dep& {
-      if(i<0)
+      if(i<0){
         i += d.size();
-      if(i<0 || i>=static_cast<py::ssize_t>(d.size()))
+      }
+      if(i<0 || i>=static_cast<py::ssize_t>(d.size())){
         throw py::index_error("There is no such depression!");
+      }
       return d[i];
     }, py::return_value_policy::reference_internal);
 

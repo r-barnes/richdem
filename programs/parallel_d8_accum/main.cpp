@@ -28,8 +28,9 @@ struct AccumulateFlowInTile {
     tiled::FinishAccumulation(flowdirs, accum, entering);
     accum.setNoData(ACCUM_NO_DATA);
     for(auto i=accum.i0();i<accum.size();i++)
-      if(flowdirs.isNoData(i))
+      if(flowdirs.isNoData(i)){
         accum(i) = ACCUM_NO_DATA;
+      }
     return std::move(accum);
   }
 

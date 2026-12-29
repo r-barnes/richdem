@@ -41,8 +41,9 @@ void TA_SPI(
   RDLOG_ALG_NAME<<"d8_SPI";
   //TODO: CITATION
 
-  if(flow_accumulation.width()!=riserun_slope.width() || flow_accumulation.height()!=riserun_slope.height())
+  if(flow_accumulation.width()!=riserun_slope.width() || flow_accumulation.height()!=riserun_slope.height()){
     throw std::runtime_error("Couldn't calculate SPI! The input matricies were of unequal dimensions!");
+  }
 
   RDLOG_PROGRESS<<"Setting up the SPI matrix..."<<std::flush;
   result.resize(flow_accumulation);
@@ -53,10 +54,11 @@ void TA_SPI(
   #pragma omp parallel for collapse(2)
   for(int x=0;x<flow_accumulation.width();x++)
     for(int y=0;y<flow_accumulation.height();y++)
-      if(flow_accumulation.isNoData(x,y) || riserun_slope.isNoData(x,y))
+      if(flow_accumulation.isNoData(x,y) || riserun_slope.isNoData(x,y)){
         result(x,y)=result.noData();
-      else
+      } else {
         result(x,y)=log( (flow_accumulation(x,y)/cell_area) * (riserun_slope(x,y)+0.001) );
+      }
   RDLOG_TIME_USE<<"succeeded in "<<timer.stop()<<"s.";
 }
 
@@ -94,8 +96,9 @@ void TA_CTI(
 
   RDLOG_ALG_NAME<<"d8_CTI";
 
-  if(flow_accumulation.width()!=riserun_slope.width() || flow_accumulation.height()!=riserun_slope.height())
+  if(flow_accumulation.width()!=riserun_slope.width() || flow_accumulation.height()!=riserun_slope.height()){
     throw std::runtime_error("Couldn't calculate CTI! The input matricies were of unequal dimensions!");
+  }
 
   RDLOG_PROGRESS<<"Setting up the CTI matrix..."<<std::flush;
   result.resize(flow_accumulation);
@@ -107,10 +110,11 @@ void TA_CTI(
   #pragma omp parallel for collapse(2)
   for(int x=0;x<flow_accumulation.width();x++)
     for(int y=0;y<flow_accumulation.height();y++)
-      if(flow_accumulation.isNoData(x,y) || riserun_slope.isNoData(x,y))
+      if(flow_accumulation.isNoData(x,y) || riserun_slope.isNoData(x,y)){
         result(x,y)=result.noData();
-      else
+      } else {
         result(x,y)=log( (flow_accumulation(x,y)/cell_area) / (riserun_slope(x,y)+0.001) );
+      }
   RDLOG_TIME_USE<<"succeeded in "<<timer.stop()<<"s.";
 }
 
@@ -187,14 +191,30 @@ template<class T>
 static inline TA_Setup_Vars TerrainSetup(const Array2D<T> &elevations, const int x, const int y, const float zscale){
   TA_Setup_Vars tsv;
   tsv.a=tsv.b=tsv.c=tsv.d=tsv.e=tsv.f=tsv.g=tsv.h=tsv.i=elevations(x,y);
-  if(elevations.inGrid(x-1,y-1) && !elevations.isNoData(x-1,y-1)) tsv.a = elevations(x-1,y-1);
-  if(elevations.inGrid(x-1,y  ) && !elevations.isNoData(x-1,y  )) tsv.d = elevations(x-1,y  );
-  if(elevations.inGrid(x-1,y+1) && !elevations.isNoData(x-1,y+1)) tsv.g = elevations(x-1,y+1);
-  if(elevations.inGrid(x  ,y-1) && !elevations.isNoData(x,  y-1)) tsv.b = elevations(x,  y-1);
-  if(elevations.inGrid(x  ,y+1) && !elevations.isNoData(x,  y+1)) tsv.h = elevations(x,  y+1);
-  if(elevations.inGrid(x+1,y-1) && !elevations.isNoData(x+1,y-1)) tsv.c = elevations(x+1,y-1);
-  if(elevations.inGrid(x+1,y  ) && !elevations.isNoData(x+1,y  )) tsv.f = elevations(x+1,y  );
-  if(elevations.inGrid(x+1,y+1) && !elevations.isNoData(x+1,y+1)) tsv.i = elevations(x+1,y+1);
+  if(elevations.inGrid(x-1,y-1) && !elevations.isNoData(x-1,y-1)){
+    tsv.a = elevations(x-1,y-1);
+  }
+  if(elevations.inGrid(x-1,y  ) && !elevations.isNoData(x-1,y  )){
+    tsv.d = elevations(x-1,y  );
+  }
+  if(elevations.inGrid(x-1,y+1) && !elevations.isNoData(x-1,y+1)){
+    tsv.g = elevations(x-1,y+1);
+  }
+  if(elevations.inGrid(x  ,y-1) && !elevations.isNoData(x,  y-1)){
+    tsv.b = elevations(x,  y-1);
+  }
+  if(elevations.inGrid(x  ,y+1) && !elevations.isNoData(x,  y+1)){
+    tsv.h = elevations(x,  y+1);
+  }
+  if(elevations.inGrid(x+1,y-1) && !elevations.isNoData(x+1,y-1)){
+    tsv.c = elevations(x+1,y-1);
+  }
+  if(elevations.inGrid(x+1,y  ) && !elevations.isNoData(x+1,y  )){
+    tsv.f = elevations(x+1,y  );
+  }
+  if(elevations.inGrid(x+1,y+1) && !elevations.isNoData(x+1,y+1)){
+    tsv.i = elevations(x+1,y+1);
+  }
 
   tsv.a *= zscale;
   tsv.b *= zscale;
@@ -239,15 +259,17 @@ static inline double Terrain_Aspect(const Array2D<T> &elevations, const int x, c
   //See p. 18 of Horn (1981)
   double dzdx       = ( (tsv.c+2*tsv.f+tsv.i) - (tsv.a+2*tsv.d+tsv.g) ) / 8 / cell.x;
   double dzdy       = ( (tsv.g+2*tsv.h+tsv.i) - (tsv.a+2*tsv.b+tsv.c) ) / 8 / cell.y;
-  if(dzdx==0 && dzdy==0)
+  if(dzdx==0 && dzdy==0){
     return -1; //The surface is flat, so it doesn't face any direction
+  }
   double the_aspect = 180.0/M_PI*atan2(dzdy,-dzdx);
-  if(the_aspect<0)
+  if(the_aspect<0){
     return 90-the_aspect;
-  else if(the_aspect>90.0)
+  } else if(the_aspect>90.0){
     return 360.0-the_aspect+90.0;
-  else
+  } else {
     return 90.0-the_aspect;
+  }
 }
 
 ///@brief  Calculates the rise/run slope along the maximum gradient on a fitted surface over a 3x3 be neighbourhood in the manner of Horn 1981
@@ -276,20 +298,22 @@ template<class T>
 static inline double Terrain_Planform_Curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
   const auto p = TerrainCurvatureSetup(elevations,x,y,cell,zscale);
 
-  if(p.G==0 && p.H==0)
+  if(p.G==0 && p.H==0){
     return 0;
-  else
+  } else {
     return (-2*(p.D*p.H*p.H+p.E*p.G*p.G-p.F*p.G*p.H)/(p.G*p.G+p.H*p.H)*100);
+  }
 }
 
 template<class T>
 static inline double Terrain_Profile_Curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
   const auto p = TerrainCurvatureSetup(elevations,x,y,cell,zscale);
 
-  if(p.G==0 && p.H==0)
+  if(p.G==0 && p.H==0){
     return 0;
-  else
+  } else {
     return (2*(p.D*p.G*p.G+p.E*p.H*p.H+p.F*p.G*p.H)/(p.G*p.G+p.H*p.H)*100);
+  }
 }
 
 template<class T>
@@ -344,8 +368,9 @@ static inline double Terrain_Slope_Degree(const Array2D<T> &elevations, const in
 */
 template<class F, class T>
 static inline void TerrainProcessor(F func, const Array2D<T> &elevations, const CellSize cell, const float zscale, Array2D<float> &output){
-  if(cell.x!=cell.y)
+  if(cell.x!=cell.y){
     RDLOG_WARN<<"Cell X and Y dimensions are not equal!";
+  }
 
   output.resize(elevations);
   output.setNoData(std::numeric_limits<float>::quiet_NaN()); //No attribute can take this value
@@ -356,10 +381,11 @@ static inline void TerrainProcessor(F func, const Array2D<T> &elevations, const 
   for(int y=0;y<elevations.height();y++){
     progress.update(y*elevations.width());
     for(int x=0;x<elevations.width();x++)
-      if(elevations.isNoData(x,y))
+      if(elevations.isNoData(x,y)){
         output(x,y) = output.noData();
-      else
+      } else {
         output(x,y) = func(elevations,x,y,cell,zscale);
+      }
   }
   RDLOG_TIME_USE<<"Wall-time = "<<progress.stop();
 }

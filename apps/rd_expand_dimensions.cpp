@@ -20,8 +20,9 @@ int PerformAlgorithm(std::string outname, int new_width, int new_height, std::st
     return -1;
   }
 
-  if (!raster.grid.hasNoData())
+  if (!raster.grid.hasNoData()) {
     throw std::runtime_error("The raster needs a NoData value with which to fill the new cells!");
+  }
 
   raster.grid.expand(new_width, new_height, raster.grid.noData());
 

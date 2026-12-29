@@ -11,12 +11,13 @@ namespace richdem {
 
 template<Topology topo, class T>
 void FillDepressions(Array2D<T> &dem){
-  if(topo==Topology::D8)
+  if(topo==Topology::D8){
     PriorityFlood_Zhou2016(dem);
-  else if(topo==Topology::D4)
+  } else if(topo==Topology::D4){
     PriorityFlood_Barnes2014<Topology::D4>(dem);
-  else
+  } else {
     throw std::runtime_error("Unknown topology!");
+  }
 }
 
 template<Topology topo, class T> void FillDepressionsEpsilon(Array2D<T> &dem){ PriorityFloodEpsilon_Barnes2014<topo>(dem); }

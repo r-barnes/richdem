@@ -40,8 +40,9 @@ namespace richdem {
 
 ///Eliminate spaces from the beginning and end of str
 static std::string trimStr(std::string const& str){
-  if(str.empty())
+  if(str.empty()){
       return str;
+  }
 
   std::size_t firstScan = str.find_first_not_of(' ');
   std::size_t first     = firstScan == std::string::npos ? str.length() : firstScan;
@@ -54,10 +55,12 @@ static std::string trimStr(std::string const& str){
 static std::string GetBaseName(std::string filename){
   auto last_slash  = filename.find_last_of(RICHDEM_SLASH_CHAR);
   auto last_period = filename.find_last_of(".");
-  if(last_period!=std::string::npos)
+  if(last_period!=std::string::npos){
     filename.replace(last_period, std::string::npos, "");
-  if(last_slash!=std::string::npos)
+  }
+  if(last_slash!=std::string::npos){
     filename.replace(0,last_slash+1,"");
+  }
   return filename;
 }
 
@@ -88,23 +91,26 @@ class LayoutfileReader {
     assert(layout_filename.size()>0);
     path = "";
     std::size_t last_slash = layout_filename.find_last_of(RICHDEM_SLASH_CHAR);
-    if(last_slash!=std::string::npos)
+    if(last_slash!=std::string::npos){
       path = layout_filename.substr(0,last_slash+1);
+    }
     RDLOG_CONFIG<<"Base path for layout-identified files = "<<path;
 
     //Open file
     std::ifstream fin_layout(layout_filename);
 
     //Did the file open?
-    if(!fin_layout.good())
+    if(!fin_layout.good()){
       throw std::runtime_error("Problem opening layout file '"+layout_filename+"'");
+    }
 
     //Read the entire file
     while(fin_layout){
       //Get a new line from the file.
       std::string row;
-      if(!getline(fin_layout, row))
+      if(!getline(fin_layout, row)){
         break;
+      }
 
       //Add another row to the grid to store the data from this line
       fgrid.emplace_back();
@@ -119,16 +125,18 @@ class LayoutfileReader {
         //followed by no comma, this returns the data. If there's no data and no
         //further comma, then we'll end with the line one item shorter than it
         //should be. We'll fix this later.
-        if (!getline( ss, item, ',' ))
+        if (!getline( ss, item, ',' )) {
           break;
+        }
         //Add the item to the row, trimming off the whitespace
         fgrid.back().push_back(trimStr(item));
       }
     }
     //If we break out of the above loop but haven't reached eof(), then
     //something went wrong.
-    if(!fin_layout.eof())
+    if(!fin_layout.eof()){
       throw std::runtime_error("Failed to read the entire layout file!");
+    }
 
     //Let's find the longest row
     auto max_row_length = fgrid.front().size();
@@ -136,10 +144,11 @@ class LayoutfileReader {
       max_row_length = std::max(max_row_length,row.size());
 
     for(auto &row: fgrid)
-      if(row.size()==max_row_length-1)   //If the line was one short of max, assume it ends blank
+      if(row.size()==max_row_length-1){   //If the line was one short of max, assume it ends blank
         row.emplace_back();
-      else if(row.size()<max_row_length) //The line was more than one short of max: uh oh
+      } else if(row.size()<max_row_length){ //The line was more than one short of max: uh oh
         throw std::runtime_error("Not all of the rows in the layout file had the same number of columns!");
+      }
   }
 
   ///@brief Advance the reader to the next layoutfile entry.
@@ -152,8 +161,9 @@ class LayoutfileReader {
       gridy++;
       gridx   = 0;
       new_row = true;
-      if(gridy==(int)fgrid.size())
+      if(gridy==(int)fgrid.size()){
         return false;
+      }
     }
 
     filename = fgrid[gridy][gridx];
@@ -235,10 +245,12 @@ class LayoutfileWriter {
 
     std::size_t last_slash  = layout_filename.find_last_of(RICHDEM_SLASH_CHAR);
     std::size_t last_period = layout_filename.find_last_of(".");
-    if(last_slash!=std::string::npos)
+    if(last_slash!=std::string::npos){
       path = layout_filename.substr(0,last_slash+1);
-    if(last_period!=std::string::npos)
+    }
+    if(last_period!=std::string::npos){
       layout_filename.replace(last_period+1, std::string::npos, "layout");
+    }
 
     flout.open(layout_filename);
   }
@@ -249,8 +261,9 @@ class LayoutfileWriter {
 
   ///@brief Adds a new row to the layoutfile
   void addRow(){
-    if(gridx==0 && gridy==0)
+    if(gridx==0 && gridy==0){
       return;
+    }
     flout<<std::endl;
     gridy++;
     gridx = 0;
@@ -261,11 +274,13 @@ class LayoutfileWriter {
   void addEntry(std::string filename){
     //Get only the filename, not the path to it
     std::size_t last_slash = filename.find_last_of(RICHDEM_SLASH_CHAR);
-    if(last_slash!=std::string::npos)
+    if(last_slash!=std::string::npos){
       filename = filename.substr(last_slash+1,std::string::npos);
+    }
 
-    if(gridx>0)
+    if(gridx>0){
       flout<<",";
+    }
     flout<<filename;
     gridx++;
   }

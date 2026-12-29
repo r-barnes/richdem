@@ -19,10 +19,12 @@ int PerformAlgorithm(std::string outputname, std::string analysis, Raster<T> ras
   const bool flipH = gt[1] < 0;
   const bool flipV = gt[5] > 0;
 
-  if (flipH)
+  if (flipH) {
     elevations.flipHorz();
-  if (flipV)
+  }
+  if (flipV) {
     elevations.flipVert();
+  }
 
   PriorityFlood_Barnes2014<Topology::D8>(elevations);
 
@@ -35,10 +37,12 @@ int PerformAlgorithm(std::string outputname, std::string analysis, Raster<T> ras
   flowdirs.printStamp(5);
 
   // Restore the original orientation
-  if (flipH)
+  if (flipH) {
     flowdirs.flipHorz();
-  if (flipV)
+  }
+  if (flipV) {
     flowdirs.flipVert();
+  }
 
   flowdirs.printStamp(5);
 

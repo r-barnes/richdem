@@ -58,8 +58,9 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
   for(int x=0;x<dem.width();x++){
     ++progress;
 
-    if(dem.isNoData(x,y))             //Don't evaluate NoData cells
+    if(dem.isNoData(x,y)){             //Don't evaluate NoData cells
       continue;
+    }
 
     if(dem.isEdgeCell(x,y)){          //Valid edge cells go on priority-queue
       pq.emplace(x,y,dem(x,y));
@@ -118,8 +119,9 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
       breach(backlinks, dem.xyToI(c.x,c.y));
 
       --total_pits;
-      if(total_pits==0)
+      if(total_pits==0){
         break;
+      }
     }
 
     //Looks for neighbours which are either unvisited or pits
@@ -127,12 +129,15 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
       const int nx = c.x+dx[n];
       const int ny = c.y+dy[n];
 
-      if(!dem.inGrid(nx,ny))
+      if(!dem.inGrid(nx,ny)){
         continue;
-      if(dem.isNoData(nx,ny))
+      }
+      if(dem.isNoData(nx,ny)){
         continue;
-      if(visited(nx,ny)!=LindsayCellType::UNVISITED)
+      }
+      if(visited(nx,ny)!=LindsayCellType::UNVISITED){
         continue;
+      }
 
       const auto my_e = dem(nx,ny);
 
@@ -218,8 +223,9 @@ void SelectiveBreaching_Lindsay2016(Array2D<elev_t> &dem, const uint32_t max_len
     for(uint32_t c=pit; c!=detail::NO_BACK_LINK && dem(c)>=target; c=backlinks(c)){
       //Pits are raised beforehand, so their original elevations can be below the target
       const bool too_deep = original(c)>target && ElevationDrop(original(c),target)>max_depth;
-      if(++length>max_length || too_deep)
+      if(++length>max_length || too_deep){
         return;
+      }
     }
     detail::CarvePath_Lindsay2016(dem, backlinks, pit);
   });

@@ -32,8 +32,9 @@ double MaxArrayDiff(const Array2D<T> &a, const Array2D<T> &b){
 template<class T>
 bool ArrayValuesEqual(const Array2D<T> &a, const Array2D<T> &b){
   for(auto i=a.i0();i<a.size();i++){
-    if(a(i)!=b(i))
+    if(a(i)!=b(i)){
       return false;
+    }
   }
   return true;
 }
@@ -41,8 +42,9 @@ bool ArrayValuesEqual(const Array2D<T> &a, const Array2D<T> &b){
 template<class T>
 bool ArrayValuesAllEqual(const Array2D<T> &a, const T val){
   for(auto i=a.i0();i<a.size();i++){
-    if(a(i)!=val)
+    if(a(i)!=val){
       return false;
+    }
   }
   return true;
 }
@@ -453,8 +455,9 @@ void RandomizedHeavyFloodingVsPriorityFlood(const int count, const int min_size,
     }
 
     for(auto i=dem.i0(); i<dem.size(); i++){
-      if(!dem.isNoData(i))
+      if(!dem.isNoData(i)){
         dem(i) += wtd(i);
+      }
     }
 
     auto comparison_dem = dem;

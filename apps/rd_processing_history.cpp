@@ -18,10 +18,11 @@ int main(int argc, char** argv) {
   const auto info = ReadRasterInfo(argv[1]);
 
   const auto history = info.meta.tags.find(PROCESSING_HISTORY_TAG);
-  if (history != info.meta.tags.end())
+  if (history != info.meta.tags.end()) {
     std::cout << history->second << std::endl;
-  else
+  } else {
     std::cout << "No processing history!" << std::endl;
+  }
 
   return 0;
 }

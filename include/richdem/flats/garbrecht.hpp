@@ -18,8 +18,9 @@ void FindFlats(
 ){
 	for(int x=0;x<flowdirs.width();++x)
 	for(int y=0;y<flowdirs.height();++y)
-		if(flowdirs(x,y)==NO_FLOW)
+		if(flowdirs(x,y)==NO_FLOW){
 			flats.push_back(grid_cell(x,y));
+		}
 }
 
 template<class T>
@@ -90,17 +91,20 @@ void GradientAwayFromHigher(
 			bool has_higher=false,has_lower=false;
 			int x=flats[i].x;
 			int y=flats[i].y;
-			if(inc2(x,y)>0) continue;
+			if(inc2(x,y)>0){
+			  continue;
+			}
 			for(int n=1;n<=8;n++){
 				if( !has_higher &&
 					(elevations(x+dx[n],y+dy[n])>elevations(x,y) ||
 					inc2(x+dx[n],y+dy[n])==2)
-				)
+				){
 					has_higher=true;
-				else if( !has_lower &&
+				} else if( !has_lower &&
 						elevations(x+dx[n],y+dy[n])<elevations(x,y)
-				)
+				){
 					has_lower=true;
+				}
 			}
 			if(has_higher && !has_lower){
 				inc2(x,y)++;

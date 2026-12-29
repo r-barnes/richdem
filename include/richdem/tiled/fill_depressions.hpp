@@ -99,8 +99,9 @@ FillSummary<T> SummarizeFill(Array2D<T> &dem, Array2D<watershed_t> &watersheds){
 
   constexpr watershed_t UNKNOWN = std::numeric_limits<watershed_t>::max();
 
-  if(dem.empty())
+  if(dem.empty()){
     throw std::invalid_argument("Tiles must have at least one cell!");
+  }
 
   watersheds.resize(dem.width(), dem.height());
   watersheds.setAll(UNKNOWN);
@@ -124,8 +125,9 @@ FillSummary<T> SummarizeFill(Array2D<T> &dem, Array2D<watershed_t> &watersheds){
     for(int n=1;n<=nmax;n++){
       const int x = nx+dx[n];
       const int y = ny+dy[n];
-      if(dem.inGrid(x,y) && !dem.isNoData(x,y) && watersheds(x,y)!=UNKNOWN && dem(x,y)<level)
+      if(dem.inGrid(x,y) && !dem.isNoData(x,y) && watersheds(x,y)!=UNKNOWN && dem(x,y)<level){
         return false;
+      }
     }
     return true;
   };
@@ -140,10 +142,12 @@ FillSummary<T> SummarizeFill(Array2D<T> &dem, Array2D<watershed_t> &watersheds){
     bool by_nodata = false;
     for(int n=1;n<=nmax && !by_nodata;n++)
       by_nodata = dem.inGrid(x+dx[n],y+dy[n]) && dem.isNoData(x+dx[n],y+dy[n]);
-    if(by_nodata)
+    if(by_nodata){
       watersheds(x,y) = OCEAN;
-    if(by_nodata || dem.isEdgeCell(x,y))
+    }
+    if(by_nodata || dem.isEdgeCell(x,y)){
       open.emplace(x, y, dem(x,y));
+    }
   }
 
   std::map<std::pair<watershed_t,watershed_t>, T> spills;
@@ -158,8 +162,9 @@ FillSummary<T> SummarizeFill(Array2D<T> &dem, Array2D<watershed_t> &watersheds){
       ready.pop();
 
       //Water hasn't reached this part of the perimeter from elsewhere in the tile
-      if(watersheds(c.x,c.y)==UNKNOWN)
+      if(watersheds(c.x,c.y)==UNKNOWN){
         watersheds(c.x,c.y) = ret.watershed_count++;
+      }
 
       const auto here = watersheds(c.x,c.y);
       bool wait       = false;
@@ -167,8 +172,9 @@ FillSummary<T> SummarizeFill(Array2D<T> &dem, Array2D<watershed_t> &watersheds){
       for(int n=1;n<=nmax;n++){
         const int nx = c.x+dx[n];
         const int ny = c.y+dy[n];
-        if(!dem.inGrid(nx,ny) || dem.isNoData(nx,ny))
+        if(!dem.inGrid(nx,ny) || dem.isNoData(nx,ny)){
           continue;
+        }
 
         auto &there = watersheds(nx,ny);
         if(there==UNKNOWN){
@@ -184,13 +190,15 @@ FillSummary<T> SummarizeFill(Array2D<T> &dem, Array2D<watershed_t> &watersheds){
         } else if(there!=here){
           const auto elevation = std::max(c.z, dem(nx,ny));
           const auto [spill, is_new] = spills.try_emplace(std::minmax(here,there), elevation);
-          if(!is_new)
+          if(!is_new){
             spill->second = std::min(spill->second, elevation);
+          }
         }
       }
 
-      if(wait)
+      if(wait){
         open.push(c);
+      }
     }
   }
 
@@ -236,8 +244,9 @@ std::vector<std::vector<T>> SolveFill(const std::vector<FillSummary<T>> &tiles, 
   uint64_t count = OCEAN+1;
   for(size_t t=0;t<tiles.size();t++){
     offsets[t] = count-1;
-    if(!tiles[t].size.empty())
+    if(!tiles[t].size.empty()){
       count += tiles[t].watershed_count-1;
+    }
   }
   const auto global = [&](const size_t tile, const watershed_t w) -> uint64_t {
     return w==OCEAN ? OCEAN : offsets[tile]+w;
@@ -251,14 +260,16 @@ std::vector<std::vector<T>> SolveFill(const std::vector<FillSummary<T>> &tiles, 
   const auto add_edge = [&](const uint64_t from, const uint64_t to, const T elevation){
     //Neighbouring cells usually link the same two watersheds: only the lowest matters
     auto &edges = graph[from];
-    if(!edges.empty() && edges.back().to==to)
+    if(!edges.empty() && edges.back().to==to){
       edges.back().elevation = std::min(edges.back().elevation, elevation);
-    else
+    } else {
       edges.push_back({to, elevation});
+    }
   };
   const auto link = [&](const uint64_t a, const uint64_t b, const T elevation){
-    if(a==b)
+    if(a==b){
       return;
+    }
     add_edge(a, b, elevation);
     add_edge(b, a, elevation);
   };
@@ -272,16 +283,18 @@ std::vector<std::vector<T>> SolveFill(const std::vector<FillSummary<T>> &tiles, 
     //Link the cells of the perimeter to their neighbours in other tiles
     tile.size.forPerimeter([&](const int x, const int y){
       const auto i = tile.size.index(x,y);
-      if(tile.is_nodata[i])
+      if(tile.is_nodata[i]){
         return;
+      }
       const auto here      = global(t, tile.watersheds[i]);
       const auto elevation = tile.elevations[i];
 
       for(int n=1;n<=nmax;n++){
         const int nx = x+dx[n];
         const int ny = y+dy[n];
-        if(0<=nx && nx<tile.size.width && 0<=ny && ny<tile.size.height)
+        if(0<=nx && nx<tile.size.width && 0<=ny && ny<tile.size.height){
           continue;
+        }
 
         const auto other = layout.outside(t, nx, ny);
         if(!other){
@@ -291,10 +304,11 @@ std::vector<std::vector<T>> SolveFill(const std::vector<FillSummary<T>> &tiles, 
 
         const auto &otile = tiles[other->tile];
         const auto oi     = otile.size.index(other->x, other->y);
-        if(otile.is_nodata[oi])
+        if(otile.is_nodata[oi]){
           link(here, OCEAN, elevation);
-        else if(t<other->tile) //The other tile doesn't need to do this again
+        } else if(t<other->tile){ //The other tile doesn't need to do this again
           link(here, global(other->tile, otile.watersheds[oi]), std::max(elevation, otile.elevations[oi]));
+        }
       }
     });
   }
@@ -308,13 +322,15 @@ std::vector<std::vector<T>> SolveFill(const std::vector<FillSummary<T>> &tiles, 
   while(!open.empty()){
     const auto [level, w] = open.top();
     open.pop();
-    if(visited[w])
+    if(visited[w]){
       continue;
+    }
     visited[w] = true;
     levels[w]  = level;
     for(const auto &e: graph[w])
-      if(!visited[e.to])
+      if(!visited[e.to]){
         open.emplace(std::max(level, e.elevation), e.to);
+      }
   }
 
   std::vector<std::vector<T>> ret(tiles.size());
@@ -334,8 +350,9 @@ std::vector<std::vector<T>> SolveFill(const std::vector<FillSummary<T>> &tiles, 
 template<class T>
 void FinishFill(Array2D<T> &dem, const Array2D<watershed_t> &watersheds, const std::vector<T> &levels){
   for(auto i=dem.i0();i<dem.size();i++)
-    if(watersheds(i)!=OCEAN)
+    if(watersheds(i)!=OCEAN){
       dem(i) = std::max(dem(i), levels.at(watersheds(i)));
+    }
 }
 
 }

@@ -11,10 +11,11 @@ using namespace richdem;
 
 template <class T>
 int PerformAlgorithm(std::string analysis, Raster<T> raster) {
-  if (HasDepressions<Topology::D8>(raster.grid))
+  if (HasDepressions<Topology::D8>(raster.grid)) {
     std::cout << "m Depressions found." << std::endl;
-  else
+  } else {
     std::cout << "m No depressions found." << std::endl;
+  }
 
   return 0;
 }

@@ -182,8 +182,9 @@ void dinf_upslope_area(
   }
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";
 
-  if(has_cells_without_flow_directions)
+  if(has_cells_without_flow_directions){
     RDLOG_WARN<<"\033[91mNot all cells had defined flow directions! This implies that there will be digital dams!\033[39m";
+  }
 
   ///////////////////////
   //Find those cells which have no dependencies. These are the places to start
@@ -194,12 +195,13 @@ void dinf_upslope_area(
   for(int y=0;y<flowdirs.height();y++){
     progress.update( y*flowdirs.width() );
     for(int x=0;x<flowdirs.width();x++)
-      if(flowdirs.isNoData(x,y))
+      if(flowdirs.isNoData(x,y)){
         continue;
-      else if(flowdirs(x,y)==NO_FLOW)
+      } else if(flowdirs(x,y)==NO_FLOW){
         continue;
-      else if(dependency(x,y)==0)
+      } else if(dependency(x,y)==0){
         sources.emplace(x,y);
+      }
   }
   RDLOG_TIME_USE<<"Source cells located in = "<<progress.stop()<<" s";
 
@@ -221,13 +223,15 @@ void dinf_upslope_area(
 
     progress.update(ccount++);
 
-    if(flowdirs.isNoData(c.x,c.y))  //TODO: This line shouldn't be necessary since NoData's do not get added below
+    if(flowdirs.isNoData(c.x,c.y)){  //TODO: This line shouldn't be necessary since NoData's do not get added below
       continue;
+    }
 
     area(c.x,c.y)+=1;
 
-    if(flowdirs(c.x,c.y)==NO_FLOW)
+    if(flowdirs(c.x,c.y)==NO_FLOW){
       continue;
+    }
 
     int n_high,n_low,nhx,nhy,nlx,nly;
     where_do_i_flow(flowdirs(c.x,c.y),n_high,n_low);
@@ -236,21 +240,24 @@ void dinf_upslope_area(
 
     float phigh,plow;
     area_proportion(flowdirs(c.x,c.y), n_high, n_low, phigh, plow);
-    if(flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy))
+    if(flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy)){
       area(nhx,nhy)+=area(c.x,c.y)*phigh;
+    }
 
     if(n_low!=-1){
       nlx = c.x+dinf_dx[n_low];
       nly = c.y+dinf_dy[n_low];
       if(flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly)){
         area(nlx,nly)+=area(c.x,c.y)*plow;
-        if((--dependency(nlx,nly))==0)
+        if((--dependency(nlx,nly))==0){
           sources.emplace(nlx,nly);
+        }
       }
     }
 
-    if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) && (--dependency(nhx,nhy))==0)
+    if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) && (--dependency(nhx,nhy))==0){
       sources.emplace(nhx,nhy);
+    }
   }
   RDLOG_PROGRESS<<"Succeeded in = "<<progress.stop()<<" s";
 }

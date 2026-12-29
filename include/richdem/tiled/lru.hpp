@@ -40,8 +40,9 @@ class LRU {
   void insert(const T &entry){
     //Used to quickly move on if we've seen this item before (TODO: Should use a
     //pointer in case T is not a POD.)
-    if(entry==last)
+    if(entry==last){
       return;
+    }
 
     if(visited.count(entry)){                     //Item is already in the queue
       auto existing_entry = visited[entry];       //Get item location
@@ -93,7 +94,9 @@ class LRU {
 
   ///@brief Evict items from the LRU cache until it is within its capacity.
   void prune(){
-    if(maxlen == -1) return;
+    if(maxlen == -1){
+      return;
+    }
 
     while(size()>maxlen)
       pop_back();

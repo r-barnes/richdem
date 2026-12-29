@@ -40,8 +40,9 @@ void ApportionDownslope(const Array2D<E> &elevations, Array3D<float> &props, con
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y))
+    if(elevations.isEdgeCell(x,y)){
       continue;
+    }
 
     const E e = elevations(x,y);
 
@@ -52,8 +53,9 @@ void ApportionDownslope(const Array2D<E> &elevations, Array3D<float> &props, con
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
 
-      if(elevations.isNoData(nx,ny)) //TODO: Don't I want water to drain this way?
+      if(elevations.isNoData(nx,ny)){ //TODO: Don't I want water to drain this way?
         continue;
+      }
 
       const E ne = elevations(nx,ny);
       if(ne<e){
@@ -62,8 +64,9 @@ void ApportionDownslope(const Array2D<E> &elevations, Array3D<float> &props, con
       }
     }
 
-    if(steepest==0)
+    if(steepest==0){
       continue;
+    }
 
     double total = 0;
     for(int n=1;n<=8;n++){

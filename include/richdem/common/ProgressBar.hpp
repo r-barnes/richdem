@@ -90,21 +90,25 @@ class ProgressBar{
         return;
       #endif
 
-      if(thread_num()!=0)
+      if(thread_num()!=0){
         return;
+      }
 
       work_done = work_done0;
 
-      if(work_done<next_update)
+      if(work_done<next_update){
         return;
+      }
 
       next_update += call_diff;
 
       uint16_t percent = (uint8_t)(work_done*num_threads()*100/total_work_);
-      if(percent>100)
+      if(percent>100){
         percent=100;
-      if(percent==old_percent)
+      }
+      if(percent==old_percent){
         return;
+      }
       old_percent=percent;
 
       std::cerr<<"\r\033[2K["
@@ -118,8 +122,9 @@ class ProgressBar{
 
     ///Increment by one the work done and update the progress bar
     ProgressBar& operator++(){
-      if(thread_num()!=0)
+      if(thread_num()!=0){
         return *this;
+      }
       work_done++;
       update(work_done);
       return *this;

@@ -13,8 +13,9 @@
 namespace richdem {
 
 CellSize RasterMetadata::cellSize() const {
-  if(!geotransform)
+  if(!geotransform){
     return {};
+  }
   const auto &gt = *geotransform;
   //The off-diagonal terms are zero unless the raster is rotated
   return {std::hypot(gt[1], gt[4]), std::hypot(gt[2], gt[5])};
@@ -27,10 +28,12 @@ GDALDatasetPtr OpenRaster(const std::string &filename){
   (void)registered;
 
   GDALDatasetPtr ds(static_cast<GDALDataset*>(GDALOpen(filename.c_str(), GA_ReadOnly)));
-  if(!ds)
+  if(!ds){
     throw std::runtime_error("Could not open file '"+filename+"' with GDAL!");
-  if(ds->GetRasterCount()<1)
+  }
+  if(ds->GetRasterCount()<1){
     throw std::runtime_error("File '"+filename+"' has no raster bands!");
+  }
   return ds;
 }
 
@@ -45,12 +48,14 @@ RasterFileInfo ReadRasterInfo(const std::string &filename){
 
   int has_no_data      = 0;
   const double no_data = band->GetNoDataValue(&has_no_data);
-  if(has_no_data)
+  if(has_no_data){
     info.no_data = no_data;
+  }
 
   std::array<double, 6> gt;
-  if(ds->GetGeoTransform(gt.data())==CE_None)
+  if(ds->GetGeoTransform(gt.data())==CE_None){
     info.meta.geotransform = gt;
+  }
 
   info.meta.projection = ds->GetProjectionRef();
 
@@ -58,8 +63,9 @@ RasterFileInfo ReadRasterInfo(const std::string &filename){
   for(int i=0;tags!=nullptr && tags[i]!=nullptr;i++){
     const std::string tag = tags[i];
     const auto equals     = tag.find('=');
-    if(equals!=std::string::npos)
+    if(equals!=std::string::npos){
       info.meta.tags[tag.substr(0,equals)] = tag.substr(equals+1);
+    }
   }
 
   return info;
@@ -77,12 +83,14 @@ GDALDatasetPtr CreateRaster(
   (void)registered;
 
   auto *const driver = GetGDALDriverManager()->GetDriverByName("GTiff");
-  if(driver==nullptr)
+  if(driver==nullptr){
     throw std::runtime_error("GDAL has no GeoTIFF driver!");
+  }
 
   GDALDatasetPtr ds(driver->Create(filename.c_str(), width, height, 1, dtype, nullptr));
-  if(!ds)
+  if(!ds){
     throw std::runtime_error("Could not create file '"+filename+"' with GDAL!");
+  }
 
   const std::time_t the_time = std::time(nullptr);
   char time_str[64];
@@ -90,8 +98,9 @@ GDALDatasetPtr CreateRaster(
 
   auto tags      = meta.tags;
   auto &history  = tags[PROCESSING_HISTORY_TAG];
-  if(!history.empty())
+  if(!history.empty()){
     history += "\n";
+  }
   history += std::string(time_str) + " | " + program_identifier + " | " + command;
   tags["TIFFTAG_DATETIME"] = time_str;
   tags["TIFFTAG_SOFTWARE"] = program_identifier;
@@ -104,8 +113,9 @@ GDALDatasetPtr CreateRaster(
     ds->SetGeoTransform(gt.data());
   }
 
-  if(!meta.projection.empty() && ds->SetProjection(meta.projection.c_str())!=CE_None)
+  if(!meta.projection.empty() && ds->SetProjection(meta.projection.c_str())!=CE_None){
     throw std::runtime_error("Could not set the projection of '"+filename+"'!");
+  }
 
   return ds;
 }
@@ -116,8 +126,9 @@ void FinishRaster(GDALDatasetPtr ds, const std::string &filename){
   CPLErrorReset();
   ds->FlushCache();
   ds.reset();
-  if(CPLGetLastErrorType()>=CE_Failure)
+  if(CPLGetLastErrorType()>=CE_Failure){
     throw std::runtime_error("Could not write '"+filename+"': "+CPLGetLastErrorMsg());
+  }
 }
 
 }

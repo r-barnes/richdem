@@ -126,8 +126,9 @@ class Array2D {
     const size_t height = values.size();
     const size_t width = values.begin()->size();
     for(const auto &x: values){
-      if(x.size()!=width)
+      if(x.size()!=width){
         throw std::runtime_error("All rows of the array must be the same width!");
+      }
     }
 
     resize(width, height);
@@ -236,18 +237,20 @@ class Array2D {
   ///Returns TRUE if \p val marks a cell without data. NaN is a valid NoData
   ///value, even though NaN never compares equal to itself.
   inline bool isNoDataValue(const T val) const {
-    if constexpr(std::is_floating_point_v<T>)
+    if constexpr(std::is_floating_point_v<T>){
       return has_no_data && (val==no_data || (std::isnan(no_data) && std::isnan(val)));
-    else
+    } else {
       return has_no_data && val==no_data;
+    }
   }
 
   ///Finds the minimum value of the raster, ignoring NoData cells
   T min() const {
     T minval = std::numeric_limits<T>::max();
     for(unsigned int i=0;i<size();i++){
-      if(isNoData(i))
+      if(isNoData(i)){
         continue;
+      }
       minval = std::min(minval,_data[i]);
     }
     return minval;
@@ -257,8 +260,9 @@ class Array2D {
   T max() const {
     T maxval = std::numeric_limits<T>::lowest();
     for(unsigned int i=0;i<size();i++){
-      if(isNoData(i))
+      if(isNoData(i)){
         continue;
+      }
       maxval = std::max(maxval,_data[i]);
     }
     return maxval;
@@ -273,8 +277,9 @@ class Array2D {
   */
   void replace(const T oldval, const T newval){
     for(unsigned int i=0;i<size();i++)
-      if(_data[i]==oldval)
+      if(_data[i]==oldval){
         _data[i] = newval;
+      }
   }
 
   /**
@@ -289,8 +294,9 @@ class Array2D {
   i_t countval(const T val) const {
     i_t count=0;
     for(unsigned int i=0;i<size();i++)
-      if(_data[i]==val)
+      if(_data[i]==val){
         count++;
+      }
     return count;
   }
 
@@ -338,8 +344,9 @@ class Array2D {
   i_t nToI(i_t i, xy_t dx, xy_t dy) const {
     int32_t x=i%view_width+dx;
     int32_t y=i/view_width+dy;
-    if(x<0 || y<0 || x>=view_width || y>=view_height)
+    if(x<0 || y<0 || x>=view_width || y>=view_height){
       return NO_I;
+    }
     return xyToI(x,y);
   }
 
@@ -356,8 +363,9 @@ class Array2D {
     assert(0<=n && n<=8);
     xy_t x = i%view_width+(xy_t)d8x[n];
     xy_t y = i/view_width+(xy_t)d8y[n];
-    if(x<0 || y<0 || x>=view_width || y>=view_height)
+    if(x<0 || y<0 || x>=view_width || y>=view_height){
       return NO_I;
+    }
     return xyToI(x,y);
   }
 
@@ -378,13 +386,16 @@ class Array2D {
            NoData value, and their data
   */
   bool operator==(const Array2D<T> &o) const {
-    if(width()!=o.width() || height()!=o.height())
+    if(width()!=o.width() || height()!=o.height()){
       return false;
-    if(has_no_data!=o.has_no_data || (has_no_data && !isNoDataValue(o.no_data)))
+    }
+    if(has_no_data!=o.has_no_data || (has_no_data && !isNoDataValue(o.no_data))){
       return false;
+    }
     for(auto i=i0();i<o.size();i++)
-      if(_data[i]!=o._data[i] && !(isNoData(i) && o.isNoData(i)))
+      if(_data[i]!=o._data[i] && !(isNoData(i) && o.isNoData(i))){
         return false;
+      }
     return true;
   }
 
@@ -619,15 +630,19 @@ class Array2D {
   void expand(uint64_t new_width, uint64_t new_height, const T val){
     RDLOG_DEBUG<<"Array2D::expand(width,height,val)";
 
-    if(new_width==view_width && new_height==view_height)
+    if(new_width==view_width && new_height==view_height){
       return;
-    if(!owned())
+    }
+    if(!owned()){
       throw std::runtime_error("RichDEM can only expand memory it owns!");
+    }
 
-    if(new_width<view_width)
+    if(new_width<view_width){
       throw std::runtime_error("expand(): new_width<view_width");
-    if(new_height<view_height)
+    }
+    if(new_height<view_height){
       throw std::runtime_error("expand(): new_height<view_height");
+    }
 
     auto old_width  = width();
     auto old_height = height();
@@ -649,8 +664,9 @@ class Array2D {
   i_t numDataCells() const {
     i_t count = 0;
     for(i_t i=0;i<size();i++)
-      if(!isNoData(i))
+      if(!isNoData(i)){
         count++;
+      }
     return count;
   }
 
@@ -839,8 +855,9 @@ class Array2D {
       const xy_t sx = width()/2;
       const xy_t sy = height()/2;
 
-      if(msg.size()>0)
+      if(msg.size()>0){
         std::cout<<msg<<std::endl;
+      }
       std::cout<<"Stamp at "<<sx<<","<<sy<<"\n";
 
       const xy_t sxmax = std::min(width(), sx+size);
@@ -867,8 +884,9 @@ class Array2D {
     @param[in] precision   Number of decimal digits to display
   */
   void printBlock(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5, const int precision=0) const {
-    if(msg.size()!=0)
+    if(msg.size()!=0){
       std::cout<<msg<<std::endl;
+    }
 
     xy_t xmin = std::max(0,x0-radius);
     xy_t ymin = std::max(0,y0-radius);
@@ -877,16 +895,18 @@ class Array2D {
 
     for(xy_t y=ymin;y<ymax;y++){
       for(xy_t x=xmin;x<xmax;x++){
-        if(color && x==x0 && y==y0)
+        if(color && x==x0 && y==y0){
           std::cout<<"\033[92m";
+        }
         std::cout<<std::setw(fwidth)<<std::setprecision(precision)<<std::fixed;
         if(std::is_same<T, flowdir_t>::value){
           std::cout<<(int)_data[xyToI(x,y)]<<" ";
         } else {
           std::cout<<_data[xyToI(x,y)]<<" ";
         }
-        if(color && x==x0 && y==y0)
+        if(color && x==x0 && y==y0){
           std::cout<<"\033[39m";
+        }
       }
       std::cout<<std::endl;
     }
@@ -900,8 +920,9 @@ class Array2D {
     @param[in] precision Precision (number of decimal digits) to print
   */
   void printAll(const std::string msg="", const int fwidth=5, const int precision=0) const {
-    if(!msg.empty())
+    if(!msg.empty()){
       std::cerr<<msg<<std::endl;
+    }
 
     for(xy_t y=0;y<height();y++){
       for(xy_t x=0;x<width();x++){
@@ -924,8 +945,9 @@ class Array2D {
     @param[in] precision Precision (number of decimal digits) to print
   */
   void printAllFlows(const std::string msg="", const int fwidth=5) const {
-    if(!msg.empty())
+    if(!msg.empty()){
       std::cerr<<msg<<std::endl;
+    }
 
     for(xy_t y=0;y<height();y++){
       for(xy_t x=0;x<width();x++){
@@ -953,8 +975,9 @@ class Array2D {
     @param[in]    fwidth   Field width in which to print each array value
   */
   void printBlockIndices(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5) const {
-    if(msg.size()!=0)
+    if(msg.size()!=0){
       std::cout<<msg<<std::endl;
+    }
 
     xy_t xmin = std::max(0,x0-radius);
     xy_t ymin = std::max(0,y0-radius);
@@ -963,11 +986,13 @@ class Array2D {
 
     for(xy_t y=ymin;y<ymax;y++){
       for(xy_t x=xmin;x<xmax;x++){
-        if(color && x==x0 && y==y0)
+        if(color && x==x0 && y==y0){
           std::cout<<"\033[92m";
+        }
         std::cout<<std::setw(fwidth)<<xyToI(x,y)<<" ";
-        if(color && x==x0 && y==y0)
+        if(color && x==x0 && y==y0){
           std::cout<<"\033[39m";
+        }
       }
       std::cout<<std::endl;
     }
@@ -979,8 +1004,9 @@ class Array2D {
     @param[in]     msg   Optional message to print above the block
   */
   void printAllIndices(const std::string msg="") const {
-    if(!msg.empty())
+    if(!msg.empty()){
       std::cout<<msg<<std::endl;
+    }
 
     for(xy_t y=0;y<height();y++){
       for(xy_t x=0;x<width();x++)
@@ -996,8 +1022,9 @@ class Array2D {
   */
   void scale(const double x) {
     for(i_t i=0;i<size();i++)
-      if(!isNoData(i))
+      if(!isNoData(i)){
         _data[i] *= x;
+      }
   }
 
   //TODO

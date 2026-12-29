@@ -114,8 +114,9 @@ Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWind
   ret.meta = info.meta;
 
   const auto w = window.value_or(RasterWindow{0, 0, info.width, info.height});
-  if(w.x<0 || w.y<0 || w.width<1 || w.height<1 || w.width>info.width-w.x || w.height>info.height-w.y)
+  if(w.x<0 || w.y<0 || w.width<1 || w.height<1 || w.width>info.width-w.x || w.height>info.height-w.y){
     throw std::invalid_argument("The window isn't within '"+filename+"'!");
+  }
   if(ret.meta.geotransform){
     auto &gt = *ret.meta.geotransform;
     gt[0] += w.x*gt[1] + w.y*gt[2];
@@ -131,8 +132,9 @@ Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWind
     if constexpr(std::is_floating_point_v<T>){
       ret.grid.setNoData(static_cast<T>(nd));
     } else {
-      if(nd>=std::numeric_limits<T>::lowest() && nd<=std::numeric_limits<T>::max() && nd==std::floor(nd))
+      if(nd>=std::numeric_limits<T>::lowest() && nd<=std::numeric_limits<T>::max() && nd==std::floor(nd)){
         ret.grid.setNoData(static_cast<T>(nd));
+      }
     }
   }
 
@@ -140,8 +142,9 @@ Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWind
     GF_Read, w.x, w.y, w.width, w.height,
     ret.grid.data(), w.width, w.height, NativeTypeToGDAL<T>(), 0, 0
   );
-  if(err!=CE_None)
+  if(err!=CE_None){
     throw std::runtime_error("Could not read the cells of '"+filename+"'!");
+  }
 
   return ret;
 }
@@ -165,15 +168,17 @@ void WriteRaster(
   auto ds    = CreateRaster(filename, grid.width(), grid.height(), NativeTypeToGDAL<T>(), meta, command);
   auto *band = ds->GetRasterBand(1);
 
-  if(grid.hasNoData())
+  if(grid.hasNoData()){
     band->SetNoDataValue(static_cast<double>(grid.noData()));
+  }
 
   const auto err = band->RasterIO(
     GF_Write, 0, 0, grid.width(), grid.height(),
     const_cast<T*>(grid.data()), grid.width(), grid.height(), NativeTypeToGDAL<T>(), 0, 0
   );
-  if(err!=CE_None)
+  if(err!=CE_None){
     throw std::runtime_error("Could not write the cells of '"+filename+"'!");
+  }
 
   FinishRaster(std::move(ds), filename);
 }

@@ -152,8 +152,9 @@ struct Outlet {
   Outlet(dh_label_t depa0, dh_label_t depb0, flat_c_idx out_cell0, elev_t out_elev0) {
     depa = depa0;
     depb = depb0;
-    if (depa > depb)  // Create a preferred ordering so that comparisons and hashing are faster
+    if (depa > depb) {  // Create a preferred ordering so that comparisons and hashing are faster
       std::swap(depa, depb);
+    }
     out_cell = out_cell0;
     out_elev = out_elev0;
   }
@@ -218,16 +219,17 @@ std::ostream& operator<<(std::ostream& out, const DepressionHierarchy<elev_t>& d
     child_count.push_back((dep.lchild != NO_VALUE) + (dep.rchild != NO_VALUE) + dep.ocean_linked.size());
 
     for (size_t i = 0; i < depth; i++) {
-      if (child_count.at(i) > 1 && i == depth - 1)
+      if (child_count.at(i) > 1 && i == depth - 1) {
         out << (dep.ocean_parent ? "╠═" : "├─");
-      else if (child_count.at(i) == 1 && i == depth - 1)
+      } else if (child_count.at(i) == 1 && i == depth - 1) {
         out << (dep.ocean_parent ? "╚═" : "└─");
-      else if (child_count.at(i) > 2)
+      } else if (child_count.at(i) > 2) {
         out << "║ ";
-      else if (child_count.at(i) > 1)
+      } else if (child_count.at(i) > 1) {
         out << "│ ";
-      else
+      } else {
         out << "  ";
+      }
     }
 
     out << "Id=" << root << ", dep_vol=" << dep.dep_vol << ", water_vol=" << dep.water_vol
@@ -370,8 +372,9 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
   for (int y = 0; y < dem.height(); y++)     // Look at all the cells
     for (int x = 0; x < dem.width(); x++) {  // Yes, all of them
       ++progress;
-      if (label(x, y) == OCEAN)  // Already in priority queue
+      if (label(x, y) == OCEAN) {  // Already in priority queue
         continue;
+      }
       const auto my_elev = dem(x, y);          // Focal cell's elevation
       bool has_lower     = false;              // Pretend we have no lower neighbours
       for (int n = 1; n <= neighbours; n++) {  // Check out our neighbours
@@ -379,8 +382,9 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
         const int nx = x + dx[n];
         // Use offset to get neighbour y coordinate
         const int ny = y + dy[n];
-        if (!dem.inGrid(nx, ny))      // Is cell outside grid (too far North/South)?
+        if (!dem.inGrid(nx, ny)) {      // Is cell outside grid (too far North/South)?
           continue;                   // Yup: skip it.
+        }
         if (dem(nx, ny) < my_elev) {  // Is this neighbour lower than focal cell?
           has_lower = true;           // Make a note of it
           break;                      // Don't need to look at additional neighbours
@@ -497,8 +501,9 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
     for (int n = 1; n <= neighbours; n++) {
       const int nx = cx + dx[n];              // Get neighbour's y-coordinate using an offset
       const int ny = cy + dy[n];              // Get neighbour's y-coordinate using an offset
-      if (!dem.inGrid(nx, ny))                // Is this cell in the grid?
+      if (!dem.inGrid(nx, ny)) {                // Is this cell in the grid?
         continue;                             // Nope: out of bounds.
+      }
       const auto ni     = dem.xyToI(nx, ny);  // Flat index of neighbour
       const auto nlabel = label(ni);          // Label of neighbour
 
@@ -642,8 +647,9 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
 
     // If the depressions are already part of the same meta-depression, then
     // nothing needs to be done.
-    if (depa_set == depb_set)
+    if (depa_set == depb_set) {
       continue;  // Do nothing, move on to the next highest outlet
+    }
 
     if (depa_set == OCEAN || depb_set == OCEAN) {
       // If we're here then both depressions cannot link to the ocean, since we
@@ -939,8 +945,9 @@ void LastLayer(Array2D<dh_label_t>& label, const Array2D<elev_t>& dem, const Dep
         if (dem(x, y) >= depressions.at(mylabel).out_elev) {
           mylabel = depressions.at(mylabel).parent;
         } else {
-          if (mylabel != 0)
+          if (mylabel != 0) {
             mylabel = -3;
+          }
           break;
         }
       }

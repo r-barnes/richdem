@@ -85,8 +85,9 @@ static void BuildAwayGradient(
       continue;
     }
 
-    if(flat_mask(c.x,c.y)>0)
+    if(flat_mask(c.x,c.y)>0){
       continue;  //I've already been incremented!
+    }
 
     //If I incremented, maybe my neighbours should too
     flat_mask(c.x,c.y)           = loops;
@@ -183,14 +184,16 @@ static void BuildTowardsCombinedGradient(
       continue;
     }
 
-    if(flat_mask(c.x,c.y)>0)
+    if(flat_mask(c.x,c.y)>0){
       continue;  //I've already been incremented!
+    }
 
     //If I incremented, maybe my neighbours should too
-    if(flat_mask(c.x,c.y)!=0)  //If !=0, it _will_ be less than 0.
+    if(flat_mask(c.x,c.y)!=0){  //If !=0, it _will_ be less than 0.
       flat_mask(c.x,c.y)=(flat_height[labels(c.x,c.y)]+flat_mask(c.x,c.y))+2*loops;
-    else
+    } else {
       flat_mask(c.x,c.y)=2*loops;
+    }
 
     for(int n=1;n<=8;n++){
       const int nx = c.x+d8x[n];
@@ -258,12 +261,14 @@ static void LabelFlat(
     to_fill.pop();
 
     //Higher and lower cells are not part of the flat
-    if(elevations(c.x,c.y)!=target_elevation)
+    if(elevations(c.x,c.y)!=target_elevation){
       continue;
+    }
 
     //Already labeled cells are in the same flat, but have been dealt with
-    if(labels(c.x,c.y)>0)
+    if(labels(c.x,c.y)>0){
       continue;
+    }
 
     //Okay, this cell is part of the flat. Label it.
     labels(c.x,c.y) = label;
@@ -272,8 +277,9 @@ static void LabelFlat(
     for(int n=1;n<=8;n++){
       const int nx = c.x+d8x[n];
       const int ny = c.y+d8y[n];
-      if(labels.inGrid(nx,ny)) //TODO: Should probably avoid adding cells that cannot be part of the flat. This'll likely speed things up.
+      if(labels.inGrid(nx,ny)){ //TODO: Should probably avoid adding cells that cannot be part of the flat. This'll likely speed things up.
         to_fill.emplace(nx,ny);
+      }
     }
   }
 }
@@ -323,18 +329,21 @@ static void FindFlatEdges(
   for(int x=0;x<flats.width();x++){
     ++progress;
 
-    if(flats(x,y)==IS_A_FLAT)
+    if(flats(x,y)==IS_A_FLAT){
       cells_without_flow++;
+    }
 
-    if(flats.isNoData(x,y))
+    if(flats.isNoData(x,y)){
       continue;
+    }
 
     for(int n=1;n<=8;n++){
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
 
-      if(!flats.inGrid(nx,ny))
+      if(!flats.inGrid(nx,ny)){
         continue;
+      }
 
       //If the focal cell has flow, but has a neighbour without flow at the same
       //elevation, then the focal cell is at the edge of a flat containing that
@@ -424,29 +433,33 @@ void GetFlatMask(
   FindFlatEdges(low_edges, high_edges, flats, elevations);
 
   if(low_edges.size()==0){
-    if(high_edges.size()>0)
+    if(high_edges.size()>0){
       RDLOG_WARN<<"There were flats, but none of them had outlets! Quitting flat resolution.";
-    else
+    } else {
       RDLOG_WARN<<"There were no flats! Quitting flat resolution.";
+    }
     return;
   }
 
   RDLOG_PROGRESS<<"Labeling flats...";
   int group_number=1;
   for(const auto &i: low_edges)
-    if(labels(i.x,i.y)==0) //If the cell has not already been labeled
+    if(labels(i.x,i.y)==0){ //If the cell has not already been labeled
       LabelFlat(i.x, i.y, group_number++, labels, elevations);
+    }
 
   RDLOG_MISC<<"Unique flats = "<<group_number;
 
   RDLOG_PROGRESS<<"Removing flats without outlets from the queue...";
   std::deque<GridCell> temp;
   for(const auto &i: high_edges)
-    if(labels(i.x,i.y)!=0)
+    if(labels(i.x,i.y)!=0){
       temp.push_back(i);
+    }
 
-  if(temp.size()<high_edges.size())  //TODO: Prompt for intervention?
+  if(temp.size()<high_edges.size()){  //TODO: Prompt for intervention?
     RDLOG_WARN<<"Not all flats have outlets; the DEM contains sinks/pits/depressions!";
+  }
   high_edges = temp;
   temp.clear();
 
@@ -510,8 +523,9 @@ void ResolveFlatsEpsilon_Barnes2014(
     ++progress;
 
     //This cell is not part of a flat, so it does not need to be considered
-    if(labels(x,y)==0)
+    if(labels(x,y)==0){
       continue;
+    }
 
     //This array holds information about which cells the focal cell was lower
     //than prior to the focal cell being raised. This is used to check to see if
@@ -531,15 +545,18 @@ void ResolveFlatsEpsilon_Barnes2014(
       const int ny = y+d8y[n];
       //This neighbour is part of the flat, so it does not matter if we are
       //higher than it
-      if(labels(nx,ny)==labels(x,y))
+      if(labels(nx,ny)==labels(x,y)){
         continue;
+      }
       //This neighbour is higher than me, so it does not matter
-      if(elevations(x,y)<elevations(nx,ny))
+      if(elevations(x,y)<elevations(nx,ny)){
         continue;
+      }
       //I am higher than or of equal elevation to my neighbour, but I was
       //originally lower than my neighbour. This is a problem.
-      if(lower[n])
+      if(lower[n]){
         raise_warn++;
+      }
     }
   }
   RDLOG_WARN<<"Cells inappropriately raised above surrounding terrain = "<<raise_warn;
@@ -592,8 +609,9 @@ void ResolveFlatsFlowdirs_Barnes2014(
   for(int x=1;x<flat_mask.width()-1;x++){
     ++progress;
 
-    if(flowdirs.isNoData(x,y) || flowdirs(x,y)!=NO_FLOW)
+    if(flowdirs.isNoData(x,y) || flowdirs(x,y)!=NO_FLOW){
       continue;
+    }
 
     int lowest  = flat_mask(x,y);
     int flowdir = NO_FLOW;
@@ -601,8 +619,9 @@ void ResolveFlatsFlowdirs_Barnes2014(
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
 
-      if(labels(nx,ny)!=labels(x,y))
+      if(labels(nx,ny)!=labels(x,y)){
         continue;
+      }
 
       //Prefer cardinal neighbours to diagonal ones
       const bool closer = flat_mask(nx,ny)==lowest && flowdir!=NO_FLOW && n8_diag[flowdir] && !n8_diag[n];

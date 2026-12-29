@@ -75,15 +75,17 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
       }
 
       int n = flowdirs(x,y); //The neighbour this cell flows into
-      if(n==NO_FLOW)         //This cell does not flow into a neighbour
+      if(n==NO_FLOW){         //This cell does not flow into a neighbour
         continue;
+      }
 
       int nx = x+d8x[n];      //x-coordinate of the neighbour
       int ny = y+d8y[n];      //y-coordinate of the neighbour
 
       //Neighbour is not on the grid
-      if(!flowdirs.inGrid(nx,ny))
+      if(!flowdirs.inGrid(nx,ny)){
         continue;
+      }
 
       //Neighbour is valid and is part of the grid. The neighbour depends on this
       //cell, so increment its dependency count. Cells handled by other threads
@@ -98,8 +100,9 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
   RDLOG_PROGRESS<<"Locating source cells...";
   for(int y=0;y<flowdirs.height();y++)
   for(int x=0;x<flowdirs.width();x++)
-    if(dependency(x,y)==0 && !flowdirs.isNoData(x,y))
+    if(dependency(x,y)==0 && !flowdirs.isNoData(x,y)){
       sources.emplace(x,y);
+    }
 
   RDLOG_PROGRESS<<"Calculating flow accumulation areas...";
   progress.start(flowdirs.numDataCells());
@@ -115,22 +118,26 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
 
     int n = flowdirs(c.x,c.y);
 
-    if(n==NO_FLOW)
+    if(n==NO_FLOW){
       continue;
+    }
 
     const int nx=c.x+d8x[n];
     const int ny=c.y+d8y[n];
 
-    if(!flowdirs.inGrid(nx,ny))
+    if(!flowdirs.inGrid(nx,ny)){
       continue;
-    if(flowdirs.isNoData(nx,ny))
+    }
+    if(flowdirs.isNoData(nx,ny)){
       continue;
+    }
 
     area(nx,ny)+=area(c.x,c.y);
     --dependency(nx,ny);
 
-    if(dependency(nx,ny)==0)
+    if(dependency(nx,ny)==0){
       sources.emplace(nx,ny);
+    }
   }
   RDLOG_TIME_USE<<"Flow accumulation calculation time = "<<progress.stop()<<" s";
 
@@ -197,8 +204,9 @@ void d8_upslope_cells(
   float error    = 0;
   float deltaerr = (float)deltay/(float)deltax;
 
-  if (deltaerr<0)
+  if (deltaerr<0) {
     deltaerr = -deltaerr;
+  }
 
   RDLOG_MISC<<"Line slope is "<<deltaerr;
   int y=y0;
@@ -223,13 +231,13 @@ void d8_upslope_cells(
     progress.update(ccount++);
 
     for(int n=1;n<=8;n++)
-      if(!flowdirs.inGrid(c.x+d8x[n],c.y+d8y[n]))
+      if(!flowdirs.inGrid(c.x+d8x[n],c.y+d8y[n])){
         continue;
-      else if(flowdirs(c.x+d8x[n],c.y+d8y[n])==NO_FLOW)
+      } else if(flowdirs(c.x+d8x[n],c.y+d8y[n])==NO_FLOW){
         continue;
-      else if(flowdirs.isNoData(c.x+d8x[n],c.y+d8y[n]))
+      } else if(flowdirs.isNoData(c.x+d8x[n],c.y+d8y[n])){
         continue;
-      else if(upslope_cells.isNoData(c.x+d8x[n],c.y+d8y[n]) && n==d8_inverse[flowdirs(c.x+d8x[n],c.y+d8y[n])]){
+      } else if(upslope_cells.isNoData(c.x+d8x[n],c.y+d8y[n]) && n==d8_inverse[flowdirs(c.x+d8x[n],c.y+d8y[n])]){
         expansion.push(GridCell(c.x+d8x[n],c.y+d8y[n]));
         upslope_cells(c.x+d8x[n],c.y+d8y[n])=1;
       }

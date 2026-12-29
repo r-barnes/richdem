@@ -15,8 +15,9 @@ int PerformAlgorithm(std::string outname, std::string analysis, Raster<T> raster
   for (int y = 0; y < inp.height(); y++)
     for (int x = 0; x < inp.width(); x++)
       if (!inp.isNoData(x, y)) {
-        if (!(0 <= inp(x, y) && inp(x, y) <= 8))
+        if (!(0 <= inp(x, y) && inp(x, y) <= 8)) {
           throw std::runtime_error("Invalid flow direction '" + std::to_string(inp(x, y)) + "' found!");
+        }
         inp(x, y) = taudem_to_richdem[(int)inp(x, y)];
       }
   WriteRaster(outname, inp, raster.meta, analysis);

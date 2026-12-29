@@ -20,10 +20,12 @@ void Master(std::string layoutfile, int cachesize, std::string outputname, std::
   std::cerr << "Loading results..." << std::endl;
   A2Array2D<T> raster(layoutfile, cachesize);
 
-  if (flip_style == "fliph" || flip_style == "fliphv")
+  if (flip_style == "fliph" || flip_style == "fliphv") {
     raster.flipH = true;
-  if (flip_style == "flipv" || flip_style == "fliphv")
+  }
+  if (flip_style == "flipv" || flip_style == "fliphv") {
     raster.flipV = true;
+  }
 
   std::cerr << "Saving results..." << std::endl;
 

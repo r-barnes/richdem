@@ -35,14 +35,18 @@ void ProcessFlat(
       const int nx = c.first +dx[n];
       const int ny = c.second+dy[n];
 
-      if(!dem.in_grid(nx,ny))
+      if(!dem.in_grid(nx,ny)){
         continue;
-      if(dem.isEdgeCell(nx,ny))
+      }
+      if(dem.isEdgeCell(nx,ny)){
         continue;
-      if(fds(nx,ny)!=NO_FLOW)
+      }
+      if(fds(nx,ny)!=NO_FLOW){
         continue;
-      if(dem(nx,ny)!=flat_height)
+      }
+      if(dem(nx,ny)!=flat_height){
         continue;
+      }
 
       if(dem(nx,ny)<flat_height || dem.isNoData(nx,ny)){
         fds(c.first,c.second) = n;
@@ -51,8 +55,9 @@ void ProcessFlat(
 
       fds(nx,ny) = d8_inverse[n];
 
-      if(fds(c.first,c.second)==d8_inverse[fds(nx,ny)])
+      if(fds(c.first,c.second)==d8_inverse[fds(nx,ny)]){
         std::cerr<<"Loop formed in flat resolution at ("<<c.first<<","<<c.second<<")"<<std::endl;
+      }
 
       q.emplace(nx,ny);
     }
@@ -61,24 +66,25 @@ void ProcessFlat(
 
 template<class T>
 static int d8EdgeFlow(const A2Array2D<T> &elevations, const int x, const int y){
-  if(x==0 && y==0)
+  if(x==0 && y==0){
     return 2;
-  else if(x==0 && y==elevations.width()-1)
+  } else if(x==0 && y==elevations.width()-1){
     return 8;
-  else if(x==elevations.width()-1 && y==0)
+  } else if(x==elevations.width()-1 && y==0){
     return 4;
-  else if(x==elevations.width()-1 && y==elevations.height()-1)
+  } else if(x==elevations.width()-1 && y==elevations.height()-1){
     return 6;
-  else if(x==0)
+  } else if(x==0){
     return 1;
-  else if(x==elevations.width()-1)
+  } else if(x==elevations.width()-1){
     return 5;
-  else if(y==0)
+  } else if(y==0){
     return 3;
-  else if(y==elevations.height()-1)
+  } else if(y==elevations.height()-1){
     return 7;
-  else
+  } else {
     std::cerr<<"Should never reach this point!"<<std::endl;
+  }
   throw std::runtime_error("Requested edge direction not on an edge!");
 }
 
@@ -93,10 +99,12 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
 
   A2Array2D<T>          dem(layoutfile,cachesize);
 
-  if(flip_style=="fliph" || flip_style=="fliphv")
+  if(flip_style=="fliph" || flip_style=="fliphv"){
     dem.flipH = true;
-  if(flip_style=="flipv" || flip_style=="fliphv")
+  }
+  if(flip_style=="flipv" || flip_style=="fliphv"){
     dem.flipV = true;
+  }
 
   dem.printStamp(5);
 
@@ -110,8 +118,9 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
 
   for(int32_t ty=0;ty<dem.heightInTiles();ty++)
   for(int32_t tx=0;tx<dem.widthInTiles(); tx++){
-    if(dem.isNullTile(tx,ty))
+    if(dem.isNullTile(tx,ty)){
       continue;
+    }
 
     double est_total_time = (total_time.lap()/(double)processed_tiles)*(double)dem.notNullTiles();
     double time_left      = est_total_time-total_time.lap();
@@ -128,8 +137,9 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
 
       processed_cells++;
 
-      if(fds(tx,ty,px,py)!=NO_FLOW)
+      if(fds(tx,ty,px,py)!=NO_FLOW){
         continue;
+      }
 
       if(dem.isNoData(tx,ty,px,py)){
         fds(tx,ty,px,py) = FLOWDIR_NO_DATA;
@@ -172,11 +182,13 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
         }
       }
 
-      if(dem.isEdgeCell(x,y))
+      if(dem.isEdgeCell(x,y)){
         fds(tx,ty,px,py) = d8EdgeFlow(dem,x,y);
+      }
 
-      if(drains && has_flat)
+      if(drains && has_flat){
         ProcessFlat(dem,fds,x,y);
+      }
     }
   }
 

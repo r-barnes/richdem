@@ -64,22 +64,27 @@ void FM_Dinfinity(
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y))
+    if(elevations.isEdgeCell(x,y)){
       continue;
+    }
 
     int8_t nmax = -1;
     double smax = 0;
     float  rmax = 0;
 
     for(int n=1;n<=8;n++){
-      if(!elevations.inGrid (x+dx_e1[n],y+dy_e1[n]))
+      if(!elevations.inGrid (x+dx_e1[n],y+dy_e1[n])){
         continue;
-      if(elevations.isNoData(x+dx_e1[n],y+dy_e1[n]))
+      }
+      if(elevations.isNoData(x+dx_e1[n],y+dy_e1[n])){
         continue;
-      if(!elevations.inGrid (x+dx_e2[n],y+dy_e2[n]))
+      }
+      if(!elevations.inGrid (x+dx_e2[n],y+dy_e2[n])){
         continue;
-      if(elevations.isNoData(x+dx_e2[n],y+dy_e2[n]))
+      }
+      if(elevations.isNoData(x+dx_e2[n],y+dy_e2[n])){
         continue;
+      }
 
       //Is is assumed that cells with a value of NoData have very negative
       //elevations with the result that they draw flow off of the grid.
@@ -112,8 +117,9 @@ void FM_Dinfinity(
       }
     }
 
-    if(nmax==-1)
+    if(nmax==-1){
       continue;
+    }
 
     props(x,y,0) = HAS_FLOW_GEN;
 

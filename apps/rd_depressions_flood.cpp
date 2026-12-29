@@ -12,10 +12,11 @@ using namespace richdem;
 
 template <class T>
 int PerformAlgorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Raster<T> raster) {
-  if (max_dep_size == 0)
+  if (max_dep_size == 0) {
     PriorityFlood_Zhou2016(raster.grid);
-  else
+  } else {
     PriorityFlood_Barnes2014_max_dep<Topology::D8>(raster.grid, max_dep_size);
+  }
 
   WriteRaster(outputname, raster.grid, raster.meta, analysis);
 

@@ -64,17 +64,19 @@ int main(int argc, char** argv) {
     wtd = rd::Array2D<double>(topo, surface_water_level);
   } else {
     wtd = rd::ReadRaster<double>(surface_water_filename).grid;
-    if (wtd.width() != topo.width() || wtd.height() != topo.height())
+    if (wtd.width() != topo.width() || wtd.height() != topo.height()) {
       throw std::runtime_error("The surface water and topography must have the same dimensions!");
+    }
   }
 
   rd::Array2D<dh::dh_label_t> label(topo.width(), topo.height(), dh::NO_DEP);     // No cells are part of a depression
   rd::Array2D<rd::flowdir_t> flowdirs(topo.width(), topo.height(), rd::NO_FLOW);  // No cells flow anywhere
 
-  if (topo.hasNoData())
+  if (topo.hasNoData()) {
     wtd.setNoData(topo.noData());
-  else
+  } else {
     wtd.clearNoData();
+  }
 
   // Label the ocean cells. This is a precondition for using
   //`GetDepressionHierarchy()`.

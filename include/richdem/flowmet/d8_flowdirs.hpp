@@ -35,36 +35,39 @@ static int d8_FlowDir(const Array2D<T> &elevations, const int x, const int y){
   int flowdir = NO_FLOW;
 
   if (elevations.isEdgeCell(x,y)){
-    if(elevations.isTopLeft(x,y))
+    if(elevations.isTopLeft(x,y)){
       return 2;
-    else if(elevations.isBottomLeft(x,y))
+    } else if(elevations.isBottomLeft(x,y)){
       return 8;
-    else if(elevations.isTopRight(x,y))
+    } else if(elevations.isTopRight(x,y)){
       return 4;
-    else if(elevations.isBottomRight(x,y))
+    } else if(elevations.isBottomRight(x,y)){
       return 6;
-    else if(elevations.isLeftCol(x,y))
+    } else if(elevations.isLeftCol(x,y)){
       return 1;
-    else if(elevations.isRightCol(x,y))
+    } else if(elevations.isRightCol(x,y)){
       return 5;
-    else if(elevations.isTopRow(x,y))
+    } else if(elevations.isTopRow(x,y)){
       return 3;
-    else if(elevations.isBottomRow(x,y))
+    } else if(elevations.isBottomRow(x,y)){
       return 7;
+    }
   }
 
   //The edges of the DEM flow outwards, so all of an interior cell's neighbours are
   //in the grid. Water drains into NoData, so prefer it to any other neighbour.
   //Cardinal neighbours come first since they're closer.
   for(const int n: {1,3,5,7,2,4,6,8})
-    if(elevations.isNoData(x+d8x[n],y+d8y[n]))
+    if(elevations.isNoData(x+d8x[n],y+d8y[n])){
       return n;
+    }
 
   double steepest_slope = 0;
   for(int n=1;n<=8;n++){
     const T ne = elevations(x+d8x[n],y+d8y[n]);
-    if(!(ne<e))
+    if(!(ne<e)){
       continue;
+    }
     //Diagonal neighbours are farther away, so the steepest neighbour isn't
     //always the lowest
     const double slope = ElevationDrop(e,ne)/d8r[n];
@@ -118,10 +121,11 @@ void d8_flow_directions(
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++)
-      if(elevations.isNoData(x,y))
+      if(elevations.isNoData(x,y)){
         flowdirs(x,y) = flowdirs.noData();
-      else
+      } else {
         flowdirs(x,y) = d8_FlowDir(elevations,x,y);
+      }
   }
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";
 }

@@ -25,8 +25,9 @@ void ProcessMemUsage(long &vmpeak, long &vmhwm){
     vmhwm  = 0;
 
     std::ifstream fin("/proc/self/status");
-    if(!fin.good())
+    if(!fin.good()){
       return;
+    }
 
     while (!vmpeak || !vmhwm){
       std::string line;

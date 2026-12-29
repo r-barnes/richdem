@@ -11,13 +11,13 @@ int PerformAlgorithm(std::string flip, Raster<T> raster) {
   bool flipH = false;  // TODO
   bool flipV = false;
 
-  if (flip == "fliph")
+  if (flip == "fliph") {
     flipH = true;
-  else if (flip == "flipv")
+  } else if (flip == "flipv") {
     flipV = true;
-  else if (flip == "fliphv")
+  } else if (flip == "fliphv") {
     flipH = flipV = true;
-  else if (flip != "noflip") {
+  } else if (flip != "noflip") {
     std::cerr << "Unrecognised flip directive." << std::endl;
     return -1;
   }
@@ -30,10 +30,12 @@ int PerformAlgorithm(std::string flip, Raster<T> raster) {
   std::cerr << std::endl;
 
   // Flip tiles if the geotransform demands it
-  if ((gt[1] < 0) ^ flipH)
+  if ((gt[1] < 0) ^ flipH) {
     raster.grid.flipHorz();
-  if ((gt[5] > 0) ^ flipV)
+  }
+  if ((gt[5] > 0) ^ flipV) {
     raster.grid.flipVert();
+  }
 
   raster.grid.printStamp(5);
 

@@ -65,8 +65,9 @@
         std::lock_guard<std::mutex> lock(comm_msg_mutex);
         if(!msgqueue[my_id].empty()){
           for(auto i=msgqueue[my_id].begin();i!=msgqueue[my_id].end();++i){
-            if(i->tag!=tag || i->from!=from)
+            if(i->tag!=tag || i->from!=from){
               continue;
+            }
             msg = i->msg;
             msgqueue[my_id].erase(i);
             return;
@@ -84,8 +85,9 @@ void CommInit(int n, Fn&& fn, int *argc, char ***argv){
     MPI_Init(argc,argv);
     fn(argc,argv);
   #elif COMM_THREAD
-    if(n==-1)
+    if(n==-1){
       n = std::thread::hardware_concurrency();
+    }
 
     //Do this here to be sure that CommSize returns the correct value
     threadpool.resize(n);
@@ -108,8 +110,9 @@ void CommSend(const T* a, const U* b, int dest, int tag){
     ss.unsetf(std::ios_base::skipws);
     cereal::BinaryOutputArchive archive(ss);
     archive(*a);
-    if(b!=nullptr)
+    if(b!=nullptr){
       archive(*b);
+    }
 
     std::copy(std::istream_iterator<char>(ss), std::istream_iterator<char>(), std::back_inserter(omsg));
   }
@@ -211,8 +214,9 @@ void CommRecv(T* a, U* b, int from){
   {
     cereal::BinaryInputArchive archive(ss);
     archive(*a);
-    if(b!=nullptr)
+    if(b!=nullptr){
       archive(*b);
+    }
   }
 }
 

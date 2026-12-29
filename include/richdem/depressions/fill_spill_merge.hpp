@@ -250,10 +250,12 @@ static void MoveWaterIntoPits(
   for(int n=1;n<=8;n++){               //Loop through neighbours
     const int nx = x+d8x[n];           //Identify coordinates of neighbour
     const int ny = y+d8y[n];
-    if(!topo.inGrid(nx,ny))
+    if(!topo.inGrid(nx,ny)){
       continue;
-    if(flowdirs(nx,ny)==d8_inverse[n])  //Does my neighbour flow into me?
+    }
+    if(flowdirs(nx,ny)==d8_inverse[n]){  //Does my neighbour flow into me?
       dependencies(x,y)++;              //Increment my dependencies
+    }
   }
 
   //Find the peaks. These are the cells into which no other cells pass flow (i.e. 0 dependencies). We
@@ -263,8 +265,9 @@ static void MoveWaterIntoPits(
   //each cell to the frontier/queue as its dependency count drops to zero.
   std::queue<flat_c_idx> q;
   for(unsigned int i=0;i<topo.size();i++){
-    if(dependencies(i)==0)// && flowdirs(i)!=NO_FLOW)  //Is it a peak?
+    if(dependencies(i)==0){// && flowdirs(i)!=NO_FLOW)  //Is it a peak?
       q.emplace(i);
+    }
   }  //Yes.
 
   //Starting with the peaks, pass flow downstream
@@ -370,8 +373,9 @@ static void MoveWaterInDepHier(
   DepressionHierarchy<elev_t>                &deps,
   std::unordered_map<dh_label_t, dh_label_t> &jump_table
 ){
-  if(current_depression==NO_VALUE)
+  if(current_depression==NO_VALUE){
     return;
+  }
 
   auto &this_dep = deps.at(current_depression);
 
@@ -392,8 +396,9 @@ static void MoveWaterInDepHier(
   //If the current depression is the ocean then at this point we've visited all
   //of its ocean-linked depressions (the ocean has no children). Since we do not
   //otherwise want to modify the ocean we quit here.
-  if(current_depression==OCEAN)
+  if(current_depression==OCEAN){
     return;
+  }
 
   {
     const auto lchild = this_dep.lchild;
@@ -660,8 +665,9 @@ static SubtreeDepressionInfo FindDepressionsToFill(
   Array2D<wtd_t>                    &wtd                    //Water table depth
 ){
   //Stop when we reach one level below the leaves
-  if(current_depression==NO_VALUE)
+  if(current_depression==NO_VALUE){
     return SubtreeDepressionInfo();
+  }
 
   const auto& this_dep = deps.at(current_depression);
 
@@ -676,8 +682,9 @@ static SubtreeDepressionInfo FindDepressionsToFill(
   //depressions link to the ocean and the ocean has no children, this means we
   //have visited all the depressions and spread their water. Since we don't wish
   //to modify the ocean, we are done.
-  if(current_depression==OCEAN)
+  if(current_depression==OCEAN){
     return SubtreeDepressionInfo();
+  }
 
   //We visit both of the children. We need to keep track of info from these
   //because we may spread water across them.
@@ -690,8 +697,9 @@ static SubtreeDepressionInfo FindDepressionsToFill(
   combined.my_labels.merge(right_info.my_labels);
 
   combined.leaf_label = left_info.leaf_label;  //Choose left because right is not guaranteed to exist
-  if(combined.leaf_label==NO_VALUE)            //If there's no label, then there was no child
+  if(combined.leaf_label==NO_VALUE){            //If there's no label, then there was no child
     combined.leaf_label = current_depression;  //Therefore, this is a leaf depression
+  }
 
   combined.top_label = current_depression;
 
@@ -778,8 +786,9 @@ void FillDepressions(
   Array2D<wtd_t>                       &wtd
 ){
   //Nothing to do if we have no water
-  if(water_vol==0)
+  if(water_vol==0){
     return;
+  }
 
   //Hashset stores the ids of the cells we've visited. We don't want to use a 2D
   //array because the size of the DEM as a whole could be massive and that's a
@@ -847,8 +856,9 @@ void FillDepressions(
     //into the pit cell. Since we may already have filled other depressions
     //their cells are allowed to have wtd>0. Thus, we raise a warning if we are
     //looking at a cell in this unfilled depression with wtd>0.
-    if(dep_labels.count(label(c.x,c.y))==1 && wtd(c.x,c.y)>0)
+    if(dep_labels.count(label(c.x,c.y))==1 && wtd(c.x,c.y)>0){
       throw std::runtime_error("A cell was discovered in an unfilled depression with wtd>0!");
+    }
 
     //There are two possibilities:
     //1. The virtual water level exceeds slightly the height of the cell. The
@@ -901,17 +911,20 @@ void FillDepressions(
     for(int n=1;n<=8;n++){
       const auto nx = c.x + d8x[n];      // Get neighbour's x-coordinate using an offset
       const auto ny = c.y + d8y[n];      // Get neighbour's y-coordinate using an offset
-      if(!topo.inGrid(nx,ny))            // Is this cell in the grid?
+      if(!topo.inGrid(nx,ny)){            // Is this cell in the grid?
         continue;                        // Nope: out of bounds.
+      }
       const auto ni = topo.xyToI(nx,ny); // Get neighbour's flat index
 
       //Don't add cells which are not part of the depression unless the cell in
       //question is the outlet cell.
-      if(dep_labels.count(label(ni))==0 && ni!=out_cell)
+      if(dep_labels.count(label(ni))==0 && ni!=out_cell){
         continue;
+      }
 
-      if(topo(nx,ny) > topo(out_cell))  //We may not add any cells higher than the out_cell. Without this check, we would sometimes look at higher cells before checking out_cell for the second time.
+      if(topo(nx,ny) > topo(out_cell)){  //We may not add any cells higher than the out_cell. Without this check, we would sometimes look at higher cells before checking out_cell for the second time.
         continue;
+      }
       //Ocean cells may be found at the edge of a depression. They might get
       //added to this list even if there are other, lower, cells within the
       //depression which have not yet been explored. This happens when a flat
@@ -1020,8 +1033,9 @@ double DetermineWaterLevel(
   const double current_dep_volume = DepressionVolume(sill_elevation, cells_to_spread_across, total_elevation);
 
   if(water_vol>current_dep_volume){
-    if(fp_eq(water_vol,current_dep_volume))
+    if(fp_eq(water_vol,current_dep_volume)){
       water_vol = current_dep_volume;
+    }
 
     //The volume of water exceeds what we can hold above ground, so we will
     //stash as much as we can in this cell's water table. This is okay
@@ -1050,10 +1064,11 @@ double DetermineWaterLevel(
     //We have that Volume = (Water Level)*(Cell Count)-(Total Elevation)
     //rearranging this gives us:
     const auto nominal_level = (water_vol+total_elevation)/cells_to_spread_across;
-    if(fp_eq(nominal_level, sill_elevation))
+    if(fp_eq(nominal_level, sill_elevation)){
       return sill_elevation;
-    else
+    } else {
       return nominal_level;
+    }
   }
 }
 

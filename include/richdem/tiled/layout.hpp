@@ -26,10 +26,12 @@ struct TileSize {
 
   ///Number of cells in the perimeter
   uint32_t perimeter() const {
-    if(empty())
+    if(empty()){
       return 0;
-    if(width==1 || height==1)
+    }
+    if(width==1 || height==1){
       return width*height;
+    }
     return 2*(width+height)-4;
   }
 
@@ -39,12 +41,15 @@ struct TileSize {
 
   ///Position in the perimeter of a cell which is on the perimeter
   uint32_t index(const int32_t x, const int32_t y) const {
-    if(y==0)
+    if(y==0){
       return x;
-    if(y==height-1)
+    }
+    if(y==height-1){
       return width+x;
-    if(x==0)
+    }
+    if(x==0){
       return 2*width+(y-1);
+    }
     return 2*width+(height-2)+(y-1);
   }
 
@@ -53,14 +58,16 @@ struct TileSize {
   void forPerimeter(const F f) const {
     for(int32_t x=0;x<width;x++)
       f(x, 0);
-    if(height>1)
+    if(height>1){
       for(int32_t x=0;x<width;x++)
         f(x, height-1);
+    }
     for(int32_t y=1;y<height-1;y++)
       f(0, y);
-    if(width>1)
+    if(width>1){
       for(int32_t y=1;y<height-1;y++)
         f(width-1, y);
+    }
   }
 
   ///Mirror a perimeter from left to right (`flip_x`) and/or top to bottom (`flip_y`)
@@ -95,19 +102,26 @@ class TileLayout {
     @param[in] grid_width  Number of tiles in each row
   */
   TileLayout(std::vector<TileSize> sizes, const int grid_width) : sizes(std::move(sizes)), grid_width(grid_width) {
-    if(grid_width<=0 || this->sizes.size()%grid_width!=0)
+    if(grid_width<=0 || this->sizes.size()%grid_width!=0){
       throw std::invalid_argument("The number of tiles must be a multiple of the number in each row!");
+    }
 
     std::vector<int32_t> widths(grid_width), heights(this->sizes.size()/grid_width);
     for(size_t t=0;t<this->sizes.size();t++){
-      if(this->sizes[t].empty())
+      if(this->sizes[t].empty()){
         continue;
+      }
       auto &width  = widths [t%grid_width];
       auto &height = heights[t/grid_width];
-      if(width ==0) width  = this->sizes[t].width;
-      if(height==0) height = this->sizes[t].height;
-      if(width!=this->sizes[t].width || height!=this->sizes[t].height)
+      if(width ==0){
+        width  = this->sizes[t].width;
+      }
+      if(height==0){
+        height = this->sizes[t].height;
+      }
+      if(width!=this->sizes[t].width || height!=this->sizes[t].height){
         throw std::invalid_argument("Tiles in the same row or column must have the same height or width!");
+      }
     }
   }
 
@@ -120,12 +134,14 @@ class TileLayout {
 
     const int64_t tx = static_cast<int64_t>(tile%grid_width)+ox;
     const int64_t ty = static_cast<int64_t>(tile/grid_width)+oy;
-    if(tx<0 || ty<0 || tx>=grid_width || ty>=static_cast<int64_t>(sizes.size()/grid_width))
+    if(tx<0 || ty<0 || tx>=grid_width || ty>=static_cast<int64_t>(sizes.size()/grid_width)){
       return std::nullopt;
+    }
 
     const size_t other = ty*grid_width+tx;
-    if(sizes[other].empty())
+    if(sizes[other].empty()){
       return std::nullopt;
+    }
 
     return Cell{
       other,

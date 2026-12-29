@@ -42,8 +42,9 @@ void FM_OCallaghan(
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y))
+    if(elevations.isEdgeCell(x,y)){
       continue;
+    }
 
     const auto ci = elevations.xyToI(x, y);
     const auto ce = elevations(ci);
@@ -54,13 +55,15 @@ void FM_OCallaghan(
       const int nx = x + dx[n];
       const int ny = y + dy[n];
 
-      if(elevations.isNoData(nx, ny)) //TODO: Don't I want water to drain this way?
+      if(elevations.isNoData(nx, ny)){ //TODO: Don't I want water to drain this way?
         continue;
+      }
 
       const elev_t ne = elevations(nx, ny);
 
-      if(ne>=ce)
+      if(ne>=ce){
         continue;
+      }
 
       //Diagonal neighbours are farther away, so the steepest neighbour isn't
       //always the lowest
@@ -71,8 +74,9 @@ void FM_OCallaghan(
       }
     }
 
-    if(steepest_n==0)
+    if(steepest_n==0){
       continue;
+    }
 
     props(x,y,0) = HAS_FLOW_GEN;
 

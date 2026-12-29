@@ -82,8 +82,9 @@ double dem_surface_area(
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++){
-      if(elevations.isNoData(x,y))
+      if(elevations.isNoData(x,y)){
         continue;
+      }
 
       //We sum into `cell_area` rather than `area` so that our values are larger
       //when we add to `area`. This helps prevent small numbers from being
@@ -94,8 +95,9 @@ double dem_surface_area(
       for(int n=1;n<=8;n++){
         //This is the next neighbour, which forms part of the triangle
         int nn = n+1;
-        if(nn==9) //Wrap around
+        if(nn==9){ //Wrap around
           nn = 1;
+        }
 
         //In each triangle one neighbour is in the diagonal direction and one is
         //in a straight direction.
@@ -105,8 +107,9 @@ double dem_surface_area(
         //As we walk around half of the time we'll misidentify the diagonal
         //neighbour, but we can fix that here by swapping the labels we just
         //gave the neighbours
-        if(!n8_diag[dn])
+        if(!n8_diag[dn]){
           std::swap(dn,ndn);
+        }
 
         const double my_elev = zscale*elevations(x,y);
 
@@ -114,17 +117,19 @@ double dem_surface_area(
         //this case, we pretend that they do exist and are at the same height as
         //the focal cell.
         double dn_elev;
-        if(elevations.inGrid(x+d8x[dn],y+d8y[dn]) && !elevations.isNoData(x+d8x[dn],y+d8y[dn]))
+        if(elevations.inGrid(x+d8x[dn],y+d8y[dn]) && !elevations.isNoData(x+d8x[dn],y+d8y[dn])){
           dn_elev = zscale*elevations(x+d8x[dn],y+d8y[dn]);
-        else
+        } else {
           dn_elev = my_elev;
+        }
 
         //Do the same for the other neighbour
         double ndn_elev;
-        if(elevations.inGrid(x+d8x[ndn],y+d8y[ndn]) && !elevations.isNoData(x+d8x[ndn],y+d8y[ndn]))
+        if(elevations.inGrid(x+d8x[ndn],y+d8y[ndn]) && !elevations.isNoData(x+d8x[ndn],y+d8y[ndn])){
           ndn_elev = zscale*elevations(x+d8x[ndn],y+d8y[ndn]);
-        else
+        } else {
           ndn_elev = my_elev;
+        }
 
         const double planar_dist_dn   = planar_diag_dist;             //Distance focal cell to diagonal neighbour
         const double planar_dist_ndn  = (d8y[ndn] == 0)?xdist:ydist;  //Distance focal cell to non-diagonal neighbour
@@ -150,10 +155,11 @@ double dem_surface_area(
       }
 
       if(cell_area<cell.area()){
-        if(cell_area+fudge_factor>=cell.area())
+        if(cell_area+fudge_factor>=cell.area()){
           cell_area = cell.area();
-        else
+        } else {
           throw std::runtime_error("A cell had a topographic surface area less than its planar surface area!");
+        }
       }
 
       area += cell_area;
@@ -209,8 +215,9 @@ double Perimeter(
   for(int y=0;y<arr.height();y++){
     progress.update( y*arr.width() );
     for(int x=0;x<arr.width();x++){
-      if(arr.isNoData(x,y))
+      if(arr.isNoData(x,y)){
         continue;
+      }
 
       if(perim_type==PerimType::CELL_COUNT){
         for(int n=1;n<=8;n++){
@@ -222,10 +229,11 @@ double Perimeter(
       } else if(perim_type==PerimType::SQUARE_EDGE){
         for(int n=1;n<=8;n++){
           if(!arr.inGrid(x+d8x[n],y+d8y[n]) || arr.isNoData(x+d8x[n],y+d8y[n])){
-            if(d8x[n]==0) //Pointing at a cell above or below, so horizontal edge
+            if(d8x[n]==0){ //Pointing at a cell above or below, so horizontal edge
               horizontal_edges++;
-            else if(d8y[n]==0) //Point at cell left or right, so vertical edge
+            } else if(d8y[n]==0){ //Point at cell left or right, so vertical edge
               vertical_edges++;
+            }
           }
         }
       } else {
@@ -235,12 +243,13 @@ double Perimeter(
   }
   std::cerr<<"p Succeeded in = "<<progress.stop()<<" s"<<std::endl;
 
-  if(perim_type==PerimType::CELL_COUNT)
+  if(perim_type==PerimType::CELL_COUNT){
     return cell_edges;
-  else if(perim_type==PerimType::SQUARE_EDGE)
+  } else if(perim_type==PerimType::SQUARE_EDGE){
     return horizontal_edges*cell.x+vertical_edges*cell.y;
-  else
+  } else {
     throw std::runtime_error("Unrecognised PerimType!");
+  }
 }
 
 
@@ -289,13 +298,15 @@ void BucketFill(
     const auto [cx, cy] = check_raster.iToxy(c);
 
     for(int n=1;n<=nmax;n++){
-      if(!check_raster.inGrid(cx+dx[n],cy+dy[n]))
+      if(!check_raster.inGrid(cx+dx[n],cy+dy[n])){
         continue;
+      }
 
       const auto ni = check_raster.xyToI(cx+dx[n], cy+dy[n]);
 
-      if(check_raster(ni)==check_value && set_raster(ni)!=set_value)
+      if(check_raster(ni)==check_value && set_raster(ni)!=set_value){
         seeds.emplace_back(ni);
+      }
     }
   }
 }

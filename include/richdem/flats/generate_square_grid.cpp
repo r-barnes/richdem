@@ -29,10 +29,11 @@ int PrintDEM(){
 int GenerateDEM(){
 	for(int x=0;x<x_max;x++)
 	for(int y=0;y<y_max;y++)
-		if(EDGE_GRID(x,y))
+		if(EDGE_GRID(x,y)){
 			elevations[x][y]=9;
-		else
+		} else {
 			elevations[x][y]=6;
+		}
 
 	elevations[2][y_max-1]=5;
 }

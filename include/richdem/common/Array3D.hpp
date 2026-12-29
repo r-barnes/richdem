@@ -167,11 +167,13 @@ class Array3D {
            NoData value, and their data
   */
   bool operator==(const Array3D<T> &o) const {
-    if(width()!=o.width() || height()!=o.height())
+    if(width()!=o.width() || height()!=o.height()){
       return false;
+    }
     for(unsigned int i=0;i<o.data.size();i++)
-      if(data[i]!=o.data[i])
+      if(data[i]!=o.data[i]){
         return false;
+      }
     return true;
   }
 

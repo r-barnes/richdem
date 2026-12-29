@@ -64,8 +64,9 @@ template<class T>
 AccumulationSummary SummarizeAccumulation(
   const Array2D<T> &flowdirs, Array2D<double> &accum, const GridView<const double> weights = {}
 ){
-  if(flowdirs.empty())
+  if(flowdirs.empty()){
     throw std::invalid_argument("Tiles must have at least one cell!");
+  }
 
   accum.resize(flowdirs.width(), flowdirs.height());
   accum.setNoData(std::numeric_limits<double>::quiet_NaN());
@@ -102,12 +103,14 @@ AccumulationSummary SummarizeAccumulation(
         break;
       }
       exit = exits(x,y);
-      if(exit!=UNKNOWN)
+      if(exit!=UNKNOWN){
         break;
+      }
       path.push_back(exits.xyToI(x,y));
       const int n = flowdirs(x,y);
-      if(!flowdirs.inGrid(x+d8x[n], y+d8y[n]))
+      if(!flowdirs.inGrid(x+d8x[n], y+d8y[n])){
         exit = ret.size.index(x,y);
+      }
       x += d8x[n];
       y += d8y[n];
     }
@@ -165,20 +168,23 @@ inline std::vector<std::vector<double>> SolveAccumulation(const std::vector<Accu
   uint64_t remaining = 0;
   for(const auto &tile: receivers)
   for(const auto &to: tile){
-    if(to.tile==NOWHERE)
+    if(to.tile==NOWHERE){
       continue;
+    }
     remaining++;
     const auto exit = tiles[to.tile].exits[to.index];
-    if(exit!=AccumulationSummary::STAYS)
+    if(exit!=AccumulationSummary::STAYS){
       dependencies[to.tile][exit]++;
+    }
   }
 
   //Pass flow between tiles once everything upstream is known
   std::vector<Cell> ready;
   for(size_t t=0;t<tiles.size();t++)
   for(uint32_t i=0;i<receivers[t].size();i++)
-    if(receivers[t][i].tile!=NOWHERE && dependencies[t][i]==0)
+    if(receivers[t][i].tile!=NOWHERE && dependencies[t][i]==0){
       ready.push_back({t, i});
+    }
 
   while(!ready.empty()){
     const auto c = ready.back();
@@ -190,15 +196,18 @@ inline std::vector<std::vector<double>> SolveAccumulation(const std::vector<Accu
     entering[to.tile][to.index] += flow;
 
     const auto exit = tiles[to.tile].exits[to.index];
-    if(exit==AccumulationSummary::STAYS)
+    if(exit==AccumulationSummary::STAYS){
       continue;
+    }
     leaving[to.tile][exit] += flow;
-    if(--dependencies[to.tile][exit]==0 && receivers[to.tile][exit].tile!=NOWHERE)
+    if(--dependencies[to.tile][exit]==0 && receivers[to.tile][exit].tile!=NOWHERE){
       ready.push_back({to.tile, exit});
+    }
   }
 
-  if(remaining!=0)
+  if(remaining!=0){
     throw std::invalid_argument("The flow directions contain a loop!");
+  }
 
   return entering;
 }
@@ -215,13 +224,15 @@ void FinishAccumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, cons
   const TileSize size{flowdirs.width(), flowdirs.height()};
   size.forPerimeter([&](int x, int y){
     const auto flow = entering.at(size.index(x,y));
-    if(flow==0)
+    if(flow==0){
       return;
+    }
     while(flowdirs.inGrid(x,y) && !flowdirs.isNoData(x,y)){
       accum(x,y) += flow;
       const int n = flowdirs(x,y);
-      if(n==NO_FLOW)
+      if(n==NO_FLOW){
         break;
+      }
       x += d8x[n];
       y += d8y[n];
     }

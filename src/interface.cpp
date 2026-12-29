@@ -37,39 +37,46 @@ using Work = std::conditional_t<std::is_floating_point_v<T>, T,
 
 template<class W>
 constexpr W work_no_data(){
-  if constexpr(std::is_floating_point_v<W>)
+  if constexpr(std::is_floating_point_v<W>){
     return -std::numeric_limits<W>::infinity();
-  else
+  } else {
     return std::numeric_limits<W>::lowest();
+  }
 }
 
 template<class T>
 bool equals_no_data(const T val, const std::optional<T> &no_data){
-  if(!no_data)
+  if(!no_data){
     return false;
-  if constexpr(std::is_floating_point_v<T>)
+  }
+  if constexpr(std::is_floating_point_v<T>){
     return val==*no_data || (std::isnan(val) && std::isnan(*no_data));
-  else
+  } else {
     return val==*no_data;
+  }
 }
 
 template<class T>
 void check_grid(const GridView<T> &grid, const std::string &name){
-  if(grid.data==nullptr)
+  if(grid.data==nullptr){
     throw std::invalid_argument(name+" has no data!");
-  if(grid.width<1 || grid.height<1)
+  }
+  if(grid.width<1 || grid.height<1){
     throw std::invalid_argument(name+" must have at least one cell!");
+  }
   //The algorithms use 32-bit signed integers for the addresses of cells
   constexpr int64_t max_cells = std::numeric_limits<int32_t>::max();
-  if(grid.width>max_cells/grid.height)
+  if(grid.width>max_cells/grid.height){
     throw std::invalid_argument(name+" has too many cells! At most "+std::to_string(max_cells)+" are supported.");
+  }
 }
 
 template<class T, class U>
 void check_same_size(const GridView<T> &a, const std::string &a_name, const GridView<U> &b, const std::string &b_name){
   check_grid(b, b_name);
-  if(a.width!=b.width || a.height!=b.height)
+  if(a.width!=b.width || a.height!=b.height){
     throw std::invalid_argument(a_name+" and "+b_name+" must have the same dimensions!");
+  }
 }
 
 template<class T>
@@ -106,10 +113,12 @@ Array2D<Work<T>> to_work(const GridView<const T> &grid, const std::optional<T> &
     ret(i) = static_cast<W>(val);
   }
 
-  if(not_finite)
+  if(not_finite){
     throw std::invalid_argument(name+" contains infinite or NaN values which aren't marked as NoData!");
-  if(out_of_range)
+  }
+  if(out_of_range){
     throw std::invalid_argument(name+" contains integers which are too large in magnitude!");
+  }
 
   return ret;
 }
@@ -124,8 +133,9 @@ void from_work(const Array2D<Work<T>> &work, const GridView<T> &out, const std::
 
 void fill_weights(const GridView<double> &accum, const GridView<const double> &weights){
   check_grid(accum, "The accumulation");
-  if(weights.data!=nullptr)
+  if(weights.data!=nullptr){
     check_same_size(weights, "The weights", accum, "the accumulation");
+  }
 
   #pragma omp parallel for
   for(int64_t i=0;i<accum.size();i++)
@@ -138,23 +148,26 @@ void accumulate(const Array3D<float> &props, const GridView<double> &accum){
   FlowAccumulation(props, wrapped);
   #pragma omp parallel for
   for(int64_t i=0;i<accum.size();i++)
-    if(props.isNoData(i))
+    if(props.isNoData(i)){
       accum.data[i] = NaN;
+    }
 }
 
 ///Calculates flow proportions using `metric(elevations, props)`
 template<class T, class F>
 void apportion(const GridView<const T> &dem, float *const props, const std::optional<T> &no_data, const F metric){
-  if(props==nullptr)
+  if(props==nullptr){
     throw std::invalid_argument("The proportions have no data!");
+  }
   const auto work = to_work<T>(dem, no_data, "The DEM");
   Array3D<float> out(props, dem.width, dem.height);
   metric(work, out);
 }
 
 void check_exponent(const double exponent){
-  if(!(exponent>0) || !std::isfinite(exponent))
+  if(!(exponent>0) || !std::isfinite(exponent)){
     throw std::invalid_argument("The exponent must be positive!");
+  }
 }
 
 ///Calculates a terrain attribute using `calculate(elevations, result, cell)`
@@ -162,8 +175,9 @@ template<class T, class F>
 void attribute(
   const GridView<const T> &dem, const GridView<float> &out, const CellSize cell, const std::optional<T> &no_data, const F calculate
 ){
-  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y))
+  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y)){
     throw std::invalid_argument("Cell dimensions must be positive!");
+  }
   const auto work = to_work<T>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
   auto result = wrap(out);
@@ -294,8 +308,9 @@ void flow_proportions_freeman(GridView<const T> dem, float *props, double expone
 
 
 void flow_accumulation(const float *props, GridView<double> accum, GridView<const double> weights){
-  if(props==nullptr)
+  if(props==nullptr){
     throw std::invalid_argument("The proportions have no data!");
+  }
   fill_weights(accum, weights);
 
   Array3D<float> props_in(const_cast<float*>(props), accum.width, accum.height);
@@ -305,14 +320,16 @@ void flow_accumulation(const float *props, GridView<double> accum, GridView<cons
   //they don't send flow off of the grid
   bool leaves_grid = false;
   const auto check = [&](const int x, const int y){
-    if(!props_in.isNoData(x,y))
+    if(!props_in.isNoData(x,y)){
       for(int n=1;n<=8;n++)
         leaves_grid = leaves_grid || props_in(x,y,n)>0;
+    }
   };
   for(int x=0;x<accum.width;x++){  check(x,0); check(x,accum.height-1); }
   for(int y=0;y<accum.height;y++){ check(0,y); check(accum.width-1,y);  }
-  if(leaves_grid)
+  if(leaves_grid){
     throw std::invalid_argument("Cells on the edge of the grid must not direct flow anywhere!");
+  }
 
   accumulate(props_in, accum);
 }
@@ -340,17 +357,21 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
   for(int64_t y=0,i=0;y<height;y++)
   for(int64_t x=0;x<width;x++,i++){
     const T val = flowdirs.data[i];
-    if(equals_no_data<T>(val, nd))
+    if(equals_no_data<T>(val, nd)){
       continue;
-    if(!(val>=T(0) && val<=T(8)) || static_cast<T>(static_cast<int>(val))!=val)
+    }
+    if(!(val>=T(0) && val<=T(8)) || static_cast<T>(static_cast<int>(val))!=val){
       throw std::invalid_argument("Flow directions must be in the range 0-8!");
+    }
     const int n      = static_cast<int>(val);
     const int64_t nx = x+d8x[n];
     const int64_t ny = y+d8y[n];
-    if(n==NO_FLOW || nx<0 || ny<0 || nx>=width || ny>=height)
+    if(n==NO_FLOW || nx<0 || ny<0 || nx>=width || ny>=height){
       continue;
-    if(equals_no_data<T>(flowdirs.data[i+offsets[n]], nd))
+    }
+    if(equals_no_data<T>(flowdirs.data[i+offsets[n]], nd)){
       continue;
+    }
     directions[i] = n;
     dependencies[i+offsets[n]]++;
   }
@@ -366,8 +387,9 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
     while(dependencies[c]==0){
       dependencies[c] = DONE;
       processed++;
-      if(directions[c]==NO_FLOW)
+      if(directions[c]==NO_FLOW){
         break;
+      }
       const auto ni = c+offsets[directions[c]];
       accum.data[ni] += accum.data[c];
       dependencies[ni]--;
@@ -375,12 +397,14 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
     }
   }
 
-  if(processed!=flowdirs.size())
+  if(processed!=flowdirs.size()){
     throw std::invalid_argument("The flow directions contain a loop!");
+  }
 
   for(int64_t i=0;i<flowdirs.size();i++)
-    if(equals_no_data<T>(flowdirs.data[i], nd))
+    if(equals_no_data<T>(flowdirs.data[i], nd)){
       accum.data[i] = NaN;
+    }
 }
 
 
@@ -416,8 +440,9 @@ void ocean_from_edge(GridView<const double> dem, GridView<uint8_t> ocean, double
   //NoData is lower than every level, so it's treated like any other ocean
   const auto work = to_work<double>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", ocean, "the ocean");
-  if(std::isnan(level))
+  if(std::isnan(level)){
     throw std::invalid_argument("The level of the ocean must not be NaN!");
+  }
 
   std::vector<int64_t> frontier;
   const auto visit = [&](const int64_t x, const int64_t y){
@@ -431,8 +456,9 @@ void ocean_from_edge(GridView<const double> dem, GridView<uint8_t> ocean, double
   for(int64_t i=0;i<dem.size();i++)
     ocean.data[i] = work.isNoData(i);
   for(int64_t i=0;i<dem.size();i++)
-    if(ocean.data[i])
+    if(ocean.data[i]){
       frontier.push_back(i);
+    }
 
   for(int64_t x=0;x<dem.width;x++){  visit(x,0); visit(x,dem.height-1); }
   for(int64_t y=0;y<dem.height;y++){ visit(0,y); visit(dem.width-1,y);  }
@@ -443,8 +469,9 @@ void ocean_from_edge(GridView<const double> dem, GridView<uint8_t> ocean, double
     const auto cx = c%dem.width;
     const auto cy = c/dem.width;
     for(int n=1;n<=8;n++)
-      if(work.inGrid(cx+d8x[n], cy+d8y[n]))
+      if(work.inGrid(cx+d8x[n], cy+d8y[n])){
         visit(cx+d8x[n], cy+d8y[n]);
+      }
   }
 }
 
@@ -469,8 +496,9 @@ dephier::DepressionHierarchy<double> depression_hierarchy(
     flowdirs.data[i]    = NO_FLOW;
     ocean_cells        += is_ocean;
   }
-  if(ocean_cells==0)
+  if(ocean_cells==0){
     throw std::invalid_argument("At least one cell must be ocean!");
+  }
 
   if(ocean_cells==dem.size()){ //There is nothing but ocean
     dephier::DepressionHierarchy<double> ret(1);
@@ -497,14 +525,17 @@ void fill_spill_merge(
   check_same_size(dem, "The DEM", flowdirs, "the flow directions");
   check_same_size(dem, "The DEM", wtd,      "the water table depth");
   for(int64_t i=0;i<dem.size();i++){
-    if(labels.data[i]>=hierarchy.size())
+    if(labels.data[i]>=hierarchy.size()){
       throw std::invalid_argument("The labels don't belong to this depression hierarchy!");
-    if(flowdirs.data[i]<0 || flowdirs.data[i]>8)
+    }
+    if(flowdirs.data[i]<0 || flowdirs.data[i]>8){
       throw std::invalid_argument("Flow directions must be in the range 0-8!");
-    if(labels.data[i]==dephier::OCEAN && flowdirs.data[i]==NO_FLOW)
+    }
+    if(labels.data[i]==dephier::OCEAN && flowdirs.data[i]==NO_FLOW){
       wtd.data[i] = 0;
-    else if(!std::isfinite(wtd.data[i]))
+    } else if(!std::isfinite(wtd.data[i])){
       throw std::invalid_argument("The water table depth contains infinite or NaN values!");
+    }
   }
 
   const Array2D<double>              dem_in     (const_cast<double*>(dem.data),                   dem.width, dem.height);

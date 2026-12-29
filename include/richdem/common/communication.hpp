@@ -47,8 +47,9 @@ class Communicator {
     //The processes already keep all of the cores busy. If each also started a thread
     //per core, they'd slow each other down. An explicit OMP_NUM_THREADS is respected.
     #ifdef _OPENMP
-    if(std::getenv("OMP_NUM_THREADS")==nullptr)
+    if(std::getenv("OMP_NUM_THREADS")==nullptr){
       omp_set_num_threads(1);
+    }
     #endif
   }
 
@@ -90,8 +91,9 @@ class Communicator {
   */
   template<class T>
   std::vector<T> gather(std::vector<T> mine, const size_t count){
-    if(mine.size()!=myItems(count).size())
+    if(mine.size()!=myItems(count).size()){
       throw std::invalid_argument("Tried to gather the wrong number of items!");
+    }
 
     std::vector<T> all;
     if(my_rank==0){
@@ -115,16 +117,18 @@ class Communicator {
   */
   template<class T>
   std::vector<T> scatter(std::vector<T> all, const size_t count){
-    if(my_rank==0 && all.size()!=count)
+    if(my_rank==0 && all.size()!=count){
       throw std::invalid_argument("Tried to scatter the wrong number of items!");
+    }
 
     std::vector<T> mine;
     if(my_rank==0){
       for(size_t i=0;i<count;i++){
-        if(owner(i)==0)
+        if(owner(i)==0){
           mine.push_back(std::move(all[i]));
-        else
+        } else {
           send(all[i], owner(i));
+        }
       }
     } else {
       for(size_t i=0;i<myItems(count).size();i++)

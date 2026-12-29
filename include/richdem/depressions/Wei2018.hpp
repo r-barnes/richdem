@@ -21,7 +21,9 @@ static void InitPriorityQue(
   // push border cells into the PQ
   for(int y = 0; y < dem.height(); y++)
   for(int x = 0; x < dem.width(); x++){
-    if (flag(x,y)) continue;
+    if (flag(x,y)) {
+      continue;
+    }
 
     if (dem.isNoData(x,y)) {
       flag(x,y)=true;
@@ -29,11 +31,13 @@ static void InitPriorityQue(
         const auto nx = x+d8x[n];
         const auto ny = y+d8y[n];
 
-        if(!dem.inGrid(nx,ny))
+        if(!dem.inGrid(nx,ny)){
           continue;
+        }
 
-        if (flag(nx,ny))
+        if (flag(nx,ny)) {
           continue;
+        }
 
         if (!dem.isNoData(nx, ny)){
           priorityQueue.emplace(nx,ny,dem(nx, ny));
@@ -66,8 +70,9 @@ static void ProcessTraceQue(
     for (int n=1;n<=8; n++){
       const auto nx = node.x+d8x[n];
       const auto ny = node.y+d8y[n];
-      if(flag(nx,ny))
+      if(flag(nx,ny)){
         continue;
+      }
 
       if (dem(nx,ny)>node.z){
         traceQueue.emplace(nx,ny, dem(nx,ny));
@@ -89,9 +94,11 @@ static void ProcessTraceQue(
         }
 
         if(!have_spill_path_or_lower_spill_outlet){
-          if (n<indexThreshold) potentialQueue.push(node);
-          else
+          if (n<indexThreshold) {
+            potentialQueue.push(node);
+          } else {
             priorityQueue.push(node);
+          }
           break; // make sure node is not pushed twice into PQ
         }
       }
@@ -106,8 +113,9 @@ static void ProcessTraceQue(
     for (int n=1;n<=8; n++){
       const auto nx = node.x+d8x[n];
       const auto ny = node.y+d8y[n];
-      if(flag(nx,ny))
+      if(flag(nx,ny)){
         continue;
+      }
 
       priorityQueue.push(node);
       break;
@@ -130,8 +138,9 @@ static void ProcessPit(
     for (int n=1;n<=8; n++){
       const auto nx = node.x+d8x[n];
       const auto ny = node.y+d8y[n];
-      if (flag(nx,ny))
+      if (flag(nx,ny)) {
         continue;
+      }
 
       const auto iSpill = dem(nx,ny);
       if (iSpill > node.z){ //slope cell
@@ -174,11 +183,13 @@ void PriorityFlood_Wei2018(Array2D<T> &dem){
       auto ny = tmpNode.y+d8y[n];
       auto nx = tmpNode.x+d8x[n];
 
-      if(!dem.inGrid(nx,ny))
+      if(!dem.inGrid(nx,ny)){
         continue;
+      }
 
-      if(flag(nx,ny))
+      if(flag(nx,ny)){
         continue;
+      }
 
       auto iSpill = dem(nx,ny);
       if (iSpill <= tmpNode.z){

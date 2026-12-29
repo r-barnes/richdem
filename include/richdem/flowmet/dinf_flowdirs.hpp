@@ -45,22 +45,23 @@ template <class T>
 static float dinf_FlowDir(const Array2D<T> &elevations, const int x, const int y){
   //Ensure that flow is pulled off the edge of the grid
   if (elevations.isEdgeCell(x,y)){
-    if(x==0 && y==0)
+    if(x==0 && y==0){
       return 3*M_PI/4;  //D8: 2
-    else if(x==0 && y==elevations.height()-1)
+    } else if(x==0 && y==elevations.height()-1){
       return 5*M_PI/4;  //D8: 8
-    else if(x==elevations.width()-1 && y==0)
+    } else if(x==elevations.width()-1 && y==0){
       return 1*M_PI/4;  //D8: 4
-    else if(x==elevations.width()-1 && y==elevations.height()-1)
+    } else if(x==elevations.width()-1 && y==elevations.height()-1){
       return 7*M_PI/4;  //D8: 6
-    else if(x==0)
+    } else if(x==0){
       return 4*M_PI/4;  //D8: 1
-    else if(x==elevations.width()-1)
+    } else if(x==elevations.width()-1){
       return 0*M_PI/4;  //D8: 5
-    else if(y==0)
+    } else if(y==0){
       return 2*M_PI/4;  //D8: 3
-    else if(y==elevations.height()-1)
+    } else if(y==elevations.height()-1){
       return 6*M_PI/4;  //D8: 7
+    }
   }
 
   int    nmax = -1;
@@ -107,8 +108,9 @@ static float dinf_FlowDir(const Array2D<T> &elevations, const int x, const int y
   }
 
   double rg = NO_FLOW;
-  if(nmax!=-1)
+  if(nmax!=-1){
     rg = (af[nmax]*rmax+ac[nmax]*M_PI/2);
+  }
 
   return rg;
 }
@@ -142,10 +144,11 @@ void dinf_flow_directions(const Array2D<T> &elevations, Array2D<float> &flowdirs
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++)
-      if(elevations.isNoData(x,y))
+      if(elevations.isNoData(x,y)){
         flowdirs(x,y) = flowdirs.noData();
-      else
+      } else {
         flowdirs(x,y) = dinf_FlowDir(elevations,x,y);
+      }
   }
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";
 }

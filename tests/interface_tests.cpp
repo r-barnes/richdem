@@ -126,8 +126,9 @@ TEST_CASE_TEMPLATE("Breaching", T, double, int16_t, uint8_t){
     selective = dem;
     SelectiveBreaching_Lindsay2016<Topology::D8>(selective, width*height, 3);
     for(int i=0;i<width*height;i++)
-      if(!dem.isNoData(i))
+      if(!dem.isNoData(i)){
         CHECK(dem(i)-selective(i)<=3);
+      }
   }
 }
 
@@ -149,12 +150,14 @@ TEST_CASE("Flow directions drain flats regardless of the value of NoData"){
       auto filled = dem;
       filled.setNoData(no_data);
       for(int i=0;i<width*height;i++)
-        if(dem.isNoData(i))
+        if(dem.isNoData(i)){
           filled(i) = no_data;
+        }
       Array2D<d8_flowdir_t> flowdirs;
       ResolveFlatsFlowdirs(filled, flowdirs);
-      if(no_data==-9999)
+      if(no_data==-9999){
         expected = flowdirs;
+      }
       CHECK(flowdirs==expected);
       for(int y=0;y<height;y++)
       for(int x=0;x<width;x++){
@@ -278,8 +281,9 @@ TEST_CASE("Every filling algorithm agrees regardless of the value of NoData"){
         }
         INFO(name);
         CHECK(no_data_intact);
-        if(reference.empty())
+        if(reference.empty()){
           reference = result;
+        }
         CHECK((result==reference));
         CHECK(!HasDepressions<Topology::D8>(dem));
       };

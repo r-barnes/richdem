@@ -18,14 +18,16 @@ inline GDALDataType peekLayoutType(const std::string &layout_filename) {
   LayoutfileReader lf(layout_filename);
 
   while(lf.next()){
-    if(lf.getFilename().size()==0)
+    if(lf.getFilename().size()==0){
       continue;
+    }
 
     GDALAllRegister();
     std::string tile_path = lf.getPath()+lf.getFilename();
     GDALDataset *fin = (GDALDataset*)GDALOpen(tile_path.c_str(), GA_ReadOnly);
-    if(fin==NULL)
+    if(fin==NULL){
       throw std::runtime_error("Could not open '"+(lf.getPath()+lf.getFilename())+"' to determine layout type.");
+    }
 
     GDALRasterBand *band   = fin->GetRasterBand(1);
     GDALDataType data_type = band->GetRasterDataType();
@@ -43,8 +45,9 @@ inline int peekLayoutTileSize(const std::string &layout_filename) {
 
   GDALAllRegister();
   while(lf.next()){
-    if(lf.getFilename().size()==0)
+    if(lf.getFilename().size()==0){
       continue;
+    }
 
     int height;
     int width;
@@ -101,8 +104,9 @@ class A2Array2D {
   bool readonly = true;
 
   void _LoadTile(int tile_x, int tile_y){
-    if(isNullTile(tile_x,tile_y))
+    if(isNullTile(tile_x,tile_y)){
       return;
+    }
 
     auto& tile = data[tile_y][tile_x];
 
@@ -115,10 +119,11 @@ class A2Array2D {
     if(lru.full()){
       auto tile_to_unload = lru.back();
 
-      if(readonly)
+      if(readonly){
         tile_to_unload->clear();
-      else
+      } else {
         tile_to_unload->dumpData();
+      }
 
       evictions++;
 
@@ -130,17 +135,20 @@ class A2Array2D {
       tile.loadData();
       tile.printStamp(5,"Tile load, before reorientating"); //Print stamp before reorientating since this must match parallel_pf.exe
       if(readonly){
-        if((tile.geotransform[1]<0) ^ flipH)
+        if((tile.geotransform[1]<0) ^ flipH){
           tile.flipHorz();
-        if((tile.geotransform[5]>0) ^ flipV)
+        }
+        if((tile.geotransform[5]>0) ^ flipV){
           tile.flipVert();
+        }
       }
       tile.printStamp(5,"Tile load, after reorientating"); //Print stamp before reorientating since this must match parallel_pf.exe
     } else {
-      if(tile.create_with_width!=-1 && tile.create_with_height!=-1)
+      if(tile.create_with_width!=-1 && tile.create_with_height!=-1){
         tile.resize(tile.create_with_width,tile.create_with_height);
-      else
+      } else {
         tile.resize(per_tile_width,per_tile_height);
+      }
       tile.created = true;
     }
     tile.loaded = true;
@@ -157,8 +165,9 @@ class A2Array2D {
 
     LayoutfileReader lf(layoutfile);
     while(lf.next()){
-      if(lf.newRow()) //Add a row to the grid of chunks
+      if(lf.newRow()){ //Add a row to the grid of chunks
         data.emplace_back();
+      }
 
       if(lf.isNullTile()){
         data.back().emplace_back();
@@ -197,8 +206,9 @@ class A2Array2D {
     for(int32_t ty=0;ty<heightInTiles();ty++)
     for(int32_t tx=0;tx<widthInTiles();tx++){
       null_tile_quick[ty*quick_width_in_tiles+tx] = data[ty][tx].null_tile;
-      if(data[ty][tx].null_tile)
+      if(data[ty][tx].null_tile){
         continue;
+      }
       if(data[ty][tx].width()!=per_tile_width){
         RDLOG_WARN<<data[ty][tx].filename<<" has a non-standard width. Found "<<data[ty][tx].width()<<" expected "<<per_tile_width<<".";
         good = false;
@@ -212,8 +222,9 @@ class A2Array2D {
     total_width_in_cells  = widthInTiles()*stdTileWidth();
     total_height_in_cells = heightInTiles()*stdTileHeight();
 
-    if(!good)
+    if(!good){
       throw std::runtime_error("Not all tiles had the same dimensions!");
+    }
 
     RDLOG_MISC<<"Total width = " <<total_width_in_cells;
     RDLOG_MISC<<"Total height = "<<total_height_in_cells;
@@ -443,8 +454,9 @@ class A2Array2D {
     x              = x%per_tile_width;
     y              = y%per_tile_height;
 
-    if(isNullTile(tile_x,tile_y))
+    if(isNullTile(tile_x,tile_y)){
       return true;
+    }
 
     _LoadTile(tile_x, tile_y);
 
@@ -462,8 +474,9 @@ class A2Array2D {
     assert(px<data[ty][tx].width() );
     assert(py<data[ty][tx].height());
 
-    if(isNullTile(tx,ty))
+    if(isNullTile(tx,ty)){
       return true;
+    }
 
     _LoadTile(tx, ty);
 
@@ -503,10 +516,12 @@ class A2Array2D {
 
         tile.printStamp(5,"Saving, before reorientation");
 
-        if((tile.geotransform[1]<0) ^ flipH)
+        if((tile.geotransform[1]<0) ^ flipH){
           tile.flipHorz();
-        if((tile.geotransform[5]>0) ^ flipV)
+        }
+        if((tile.geotransform[5]>0) ^ flipV){
           tile.flipVert();
+        }
 
         tile.printStamp(5,"Saving, after reorientation");
 
@@ -525,22 +540,26 @@ class A2Array2D {
 
   void saveUnifiedGDAL(const std::string outputname){
     GDALDriver *poDriver = GetGDALDriverManager()->GetDriverByName("GTiff");
-    if(poDriver==NULL)
+    if(poDriver==NULL){
       throw std::runtime_error("Could not open GDAL driver!");
+    }
     GDALDataset *fout    = poDriver->Create(outputname.c_str(), width(), height(), 1, myGDALType(), NULL);
-    if(fout==NULL)
+    if(fout==NULL){
       throw std::runtime_error("Could not open file '"+outputname+"' for GDAL save!");
+    }
 
     auto no_data = data[0][0].noData();
     for(int32_t ty=0;ty<heightInTiles();ty++)
     for(int32_t tx=0;tx<widthInTiles();tx++)
-      if(data[ty][tx].noData()!=no_data)
+      if(data[ty][tx].noData()!=no_data){
         throw std::runtime_error("Files had differing NoData values :-(");
+      }
 
     auto out_geotransform = data[0][0].geotransform;
 
-    if(out_geotransform.size()!=6)
+    if(out_geotransform.size()!=6){
       throw std::runtime_error("Geotransform of output is not the right size. Found "+std::to_string(out_geotransform.size())+" expected 6.");
+    }
 
     fout->SetGeoTransform(out_geotransform.data());
     fout->SetProjection(data[0][0].projection.c_str());
@@ -553,14 +572,16 @@ class A2Array2D {
     for(int32_t tx=0;tx<widthInTiles();tx++){
       auto& tile = data[ty][tx];
 
-      if(tile.null_tile)
+      if(tile.null_tile){
         continue;
+      }
 
       _LoadTile(tx,ty);
 
       auto temp = oband->RasterIO(GF_Write, tx*stdTileWidth(), ty*stdTileHeight(), tileWidth(tx,ty), tileHeight(tx,ty), data[ty][tx].data(), tileWidth(tx,ty), tileHeight(tx,ty), myGDALType(), 0, 0);
-      if(temp!=CE_None)
+      if(temp!=CE_None){
         throw std::runtime_error("Error writing file!");
+      }
     }
 
     GDALClose(fout);
@@ -569,8 +590,9 @@ class A2Array2D {
   void setNoData(const T &ndval){
     for(auto &row: data)
     for(auto &tile: row)
-      if(!tile.null_tile)
+      if(!tile.null_tile){
         tile.setNoData(ndval);
+      }
   }
 
   int32_t getEvictions() const {
@@ -596,8 +618,9 @@ class A2Array2D {
   void printStamp(int size){
     for(int32_t ty=0;ty<heightInTiles();ty++)
     for(int32_t tx=0;tx<widthInTiles();tx++){
-      if(isNullTile(tx,ty))
+      if(isNullTile(tx,ty)){
         continue;
+      }
 
       _LoadTile(tx, ty);
 

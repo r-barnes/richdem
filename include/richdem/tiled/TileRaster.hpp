@@ -72,8 +72,9 @@ class TileRaster : public Array2D<T> {
     for(int i=0;tags!=nullptr && tags[i]!=nullptr;i++){
       const std::string tag = tags[i];
       const auto equals     = tag.find('=');
-      if(equals!=std::string::npos)
+      if(equals!=std::string::npos){
         ret[tag.substr(0,equals)] = tag.substr(equals+1);
+      }
     }
     return ret;
   }
@@ -89,8 +90,9 @@ class TileRaster : public Array2D<T> {
     RDLOG_PROGRESS<<"Trying to open file '"<<filename<<"'...";
 
     GDALDataset *fin = (GDALDataset*)GDALOpen(filename.c_str(), GA_ReadOnly);
-    if(fin==NULL)
+    if(fin==NULL){
       throw std::runtime_error("Could not open file '"+filename+"' with GDAL!");
+    }
 
     geotransform.resize(6);
     if(fin->GetGeoTransform(geotransform.data())!=CE_None){
@@ -109,22 +111,27 @@ class TileRaster : public Array2D<T> {
     xy_t total_height = band->GetYSize();         //Returns an int
     this->setNoData(band->GetNoDataValue());
 
-    if(exact && (total_width-xOffset!=part_width || total_height-yOffset!=part_height))
+    if(exact && (total_width-xOffset!=part_width || total_height-yOffset!=part_height)){
       throw std::runtime_error("Tile dimensions did not match expectations!");
+    }
 
     //TODO: What's going on here?
 
-    if(xOffset+part_width>=total_width)
+    if(xOffset+part_width>=total_width){
       part_width  = total_width-xOffset;
-    if(yOffset+part_height>=total_height)
+    }
+    if(yOffset+part_height>=total_height){
       part_height = total_height-yOffset;
+    }
 
-    if(part_width==0)
+    if(part_width==0){
       part_width = total_width;
+    }
     view_width = part_width;
 
-    if(part_height==0)
+    if(part_height==0){
       part_height = total_height;
+    }
     view_height = part_height;
 
     view_xoff = xOffset;
@@ -132,8 +139,9 @@ class TileRaster : public Array2D<T> {
 
     GDALClose(fin);
 
-    if(load_data)
+    if(load_data){
       loadData();
+    }
   }
   #endif
 
@@ -141,8 +149,9 @@ class TileRaster : public Array2D<T> {
   void loadNative(const std::string &input_filename, bool load_data=true){
     std::ifstream fin(input_filename, std::ios::in | std::ios::binary);
 
-    if(!fin.good())
+    if(!fin.good()){
       throw std::runtime_error("Failed to load native file '" + input_filename +"!");
+    }
 
     this->filename = input_filename;
     from_cache    = true;
@@ -259,8 +268,9 @@ class TileRaster : public Array2D<T> {
     out.write(reinterpret_cast<const char*>(&view_yoff),      sizeof(xy_t));
     out.write(reinterpret_cast<const char*>(&no_data),        sizeof(T  ));
 
-    if(geotransform.empty())
+    if(geotransform.empty()){
       geotransform = {{1000., 1., 0., 1000., 0., -1.}};
+    }
     out.write(reinterpret_cast<const char*>(geotransform.data()), 6*sizeof(double));
     std::string::size_type projection_size = projection.size();
     out.write(reinterpret_cast<const char*>(&projection_size), sizeof(std::string::size_type));
@@ -293,23 +303,26 @@ class TileRaster : public Array2D<T> {
     already present in RAM.
   */
   void loadData() {
-    if(!_data.empty())
+    if(!_data.empty()){
       throw std::runtime_error("Data already loaded!");
+    }
 
     if(from_cache){
       loadNative(filename, true);
     } else {
       #ifdef USEGDAL
       GDALDataset *fin = (GDALDataset*)GDALOpen(filename.c_str(), GA_ReadOnly);
-        if(fin==NULL)
+        if(fin==NULL){
           throw std::runtime_error("Failed to loadData() into tile from '"+filename+"'");
+        }
 
       GDALRasterBand *band = fin->GetRasterBand(1);
 
       resize(view_width,view_height);
       auto temp = band->RasterIO( GF_Read, view_xoff, view_yoff, view_width, view_height, _data.data(), view_width, view_height, myGDALType(), 0, 0 );
-      if(temp!=CE_None)
+      if(temp!=CE_None){
         throw std::runtime_error("An error occured while trying to read '"+filename+"' into RAM with GDAL.");
+      }
 
       GDALClose(fin);
       #else
@@ -329,11 +342,13 @@ class TileRaster : public Array2D<T> {
     }
 
     GDALDriver *poDriver = GetGDALDriverManager()->GetDriverByName("GTiff");
-    if(poDriver==NULL)
+    if(poDriver==NULL){
       throw std::runtime_error("Could not open GDAL driver!");
+    }
     GDALDataset *fout    = poDriver->Create(output_filename.c_str(), width(), height(), 1, myGDALType(), papszOptions);
-    if(fout==NULL)
+    if(fout==NULL){
       throw std::runtime_error("Could not open file '"+output_filename+"' for GDAL save!");
+    }
 
     GDALRasterBand *oband = fout->GetRasterBand(1);
     oband->SetNoDataValue(no_data);
@@ -348,8 +363,9 @@ class TileRaster : public Array2D<T> {
       fout->SetMetadataItem("TIFFTAG_SOFTWARE",   program_identifier.c_str());
 
       auto &history = metadata["PROCESSING_HISTORY"];
-      if(!history.empty())
+      if(!history.empty()){
         history += "\n";
+      }
       history += std::string(time_str) + " | " + program_identifier + " | " + (metadata_str.empty() ? "Unspecified Operation" : metadata_str);
     }
 
@@ -367,8 +383,9 @@ class TileRaster : public Array2D<T> {
     if(!geotransform.empty()){
       auto out_geotransform = geotransform;
 
-      if(out_geotransform.size()!=6)
+      if(out_geotransform.size()!=6){
         throw std::runtime_error("Geotransform of output is not the right size. Found "+std::to_string(out_geotransform.size())+" expected 6.");
+      }
 
       //We shift the top-left pixel of hte image eastward to the appropriate
       //coordinate
@@ -381,12 +398,14 @@ class TileRaster : public Array2D<T> {
       fout->SetGeoTransform(out_geotransform.data());
     }
 
-    if(!projection.empty())
+    if(!projection.empty()){
       fout->SetProjection(projection.c_str());
+    }
 
     auto temp = oband->RasterIO(GF_Write, 0, 0, view_width, view_height, _data.data(), view_width, view_height, myGDALType(), 0, 0);
-    if(temp!=CE_None)
+    if(temp!=CE_None){
       throw std::runtime_error("Error writing file with saveGDAL()!");
+    }
 
     GDALClose(fout);
   }

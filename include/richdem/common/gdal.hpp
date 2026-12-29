@@ -38,8 +38,9 @@ void getGDALHeader(
 ){
   GDALAllRegister();
   GDALDataset *fin = (GDALDataset*)GDALOpen(filename.c_str(), GA_ReadOnly);
-  if(fin==NULL)
+  if(fin==NULL){
     throw std::runtime_error("Could not get GDAL header: file '" + filename + "'' did not open!");
+  }
 
   GDALRasterBand *band   = fin->GetRasterBand(1);
 
@@ -82,22 +83,23 @@ void getGDALDimensions(
 */
 template<class T>
 GDALDataType NativeTypeToGDAL() {
-  if(typeid(T)==typeid(uint8_t))
+  if(typeid(T)==typeid(uint8_t)){
     return GDT_Byte;
-  else if(typeid(T)==typeid(uint16_t))
+  } else if(typeid(T)==typeid(uint16_t)){
     return GDT_UInt16;
-  else if(typeid(T)==typeid(int16_t))
+  } else if(typeid(T)==typeid(int16_t)){
     return GDT_Int16;
-  else if(typeid(T)==typeid(uint32_t))
+  } else if(typeid(T)==typeid(uint32_t)){
     return GDT_UInt32;
-  else if(typeid(T)==typeid(int32_t))
+  } else if(typeid(T)==typeid(int32_t)){
     return GDT_Int32;
-  else if(typeid(T)==typeid(float))
+  } else if(typeid(T)==typeid(float)){
     return GDT_Float32;
-  else if(typeid(T)==typeid(double))
+  } else if(typeid(T)==typeid(double)){
     return GDT_Float64;
-  else
+  } else {
     throw std::runtime_error("Could not map native type '"+std::string(typeid(T).name())+"' to GDAL type! (Use `c++filt -t` to decode.)");
+  }
   return GDT_Unknown;
 }
 

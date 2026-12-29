@@ -74,9 +74,12 @@ bool HasDepressions(const Array2D<elev_t> &elevations){
     for(int n=1;n<=nmax;n++){
       int nx = c.x+dx[n];
       int ny = c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+      if(closed(nx,ny)){
+        continue;
+      }
 
       closed(nx,ny) = true;
       if(elevations(nx,ny)<elevations(c.x,c.y)){
@@ -158,13 +161,17 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
     for(int n=1;n<=nmax;n++){
       int nx = c.x+dx[n];
       int ny = c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+      if(closed(nx,ny)){
+        continue;
+      }
 
       closed(nx,ny) = true;
-      if(elevations(nx,ny)<elevations(c.x,c.y))
+      if(elevations(nx,ny)<elevations(c.x,c.y)){
         ++pitc;
+      }
       elevations(nx,ny) = std::max(elevations(nx,ny),elevations(c.x,c.y));
       open.emplace(nx,ny,elevations(nx,ny));
     }
@@ -249,9 +256,12 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+      if(closed(nx,ny)){
+        continue;
+      }
 
       closed(nx,ny)=true;
       if(elevations(nx,ny)<=c.z){
@@ -260,8 +270,9 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
           elevations(nx,ny)=c.z;
         }
         pit.push(GridCellZ<elev_t>(nx,ny,c.z));
-      } else
+      } else {
         open.emplace(nx,ny,elevations(nx,ny));
+      }
     }
     progress.update(processed_cells);
   }
@@ -351,28 +362,34 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
 
-      if(!elevations.inGrid(nx,ny)) continue;
-
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+
+      if(closed(nx,ny)){
+        continue;
+      }
       closed(nx,ny)=true;
 
       if(elevations(nx,ny)<=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())){
-        if(have_pit_top && PitTop<elevations(nx,ny) && std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())>=elevations(nx,ny))
+        if(have_pit_top && PitTop<elevations(nx,ny) && std::nextafter(c.z,std::numeric_limits<elev_t>::infinity())>=elevations(nx,ny)){
           ++false_pit_cells;
+        }
         ++pitc;
         elevations(nx,ny)=std::nextafter(c.z,std::numeric_limits<elev_t>::infinity());
         pit.emplace(nx,ny,elevations(nx,ny));
-      } else
+      } else {
         open.emplace(nx,ny,elevations(nx,ny));
+      }
     }
     progress.update(processed_cells);
   }
   RDLOG_TIME_USE<<"succeeded in "<<progress.stop()<<" s";
   RDLOG_MISC<<"Cells processed = "<<processed_cells;
   RDLOG_MISC<<"Cells in pits = "  <<pitc           ;
-  if(false_pit_cells)
+  if(false_pit_cells){
     RDLOG_WARN<<"\033[91mW In assigning negligible gradients to depressions, some depressions rose above the surrounding cells. This implies that a larger storage type should be used. The problem occured for "<<false_pit_cells<<" of "<<elevations.numDataCells()<<".\033[39m";
+  }
 }
 
 
@@ -490,17 +507,20 @@ void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D
       int n=d8_order[no];
       int nx=c.x+d8x[n];
       int ny=c.y+d8y[n];
-      if(!elevations.inGrid(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
-      if(closed(nx,ny))
+      }
+      if(closed(nx,ny)){
         continue;
+      }
 
       closed(nx,ny)=true;
 
-      if(elevations.isNoData(nx,ny))
+      if(elevations.isNoData(nx,ny)){
         flowdirs(nx,ny)=flowdirs.noData();
-      else
+      } else {
         flowdirs(nx,ny)=d8_inverse[n];
+      }
 
       open.emplace(nx,ny,elevations(nx,ny));
     }
@@ -595,9 +615,12 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
     for(int n=1;n<=nmax;n++){
       int nx = c.x+dx[n];
       int ny = c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+      if(closed(nx,ny)){
+        continue;
+      }
 
       closed(nx,ny)=true;
       if(elevations(nx,ny)<=c.z){
@@ -707,15 +730,19 @@ void PriorityFloodWatersheds_Barnes2014(
     //been processed, the following line identifies only the edge cells of the
     //DEM. Each edge cell seeds its own watershed/basin. The result of this will
     //be many small watersheds/basins around the edge of the DEM.
-    if(labels.isNoData(c.x,c.y) && !elevations.isNoData(c.x,c.y))  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
+    if(labels.isNoData(c.x,c.y) && !elevations.isNoData(c.x,c.y)){  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
       labels(c.x,c.y)=clabel++;
+    }
 
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+      if(closed(nx,ny)){
+        continue;
+      }
 
       //Since the neighbouring cell is not closed, its flow is directed to this
       //cell. Therefore, it is part of the same watershed/basin as this cell.
@@ -723,11 +750,13 @@ void PriorityFloodWatersheds_Barnes2014(
 
       closed(nx,ny)=true;
       if(elevations(nx,ny)<=c.z){
-        if(alter_elevations)
+        if(alter_elevations){
           elevations(nx,ny)=c.z;
+        }
         pit.push(GridCellZ<elev_t>(nx,ny,c.z));
-      } else
+      } else {
         open.push(GridCellZ<elev_t>(nx,ny,elevations(nx,ny)));
+      }
     }
     progress.update(processed_cells);
   }
@@ -832,9 +861,12 @@ void PriorityFlood_Barnes2014_max_dep(
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)) continue;
-      if(closed(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
+      }
+      if(closed(nx,ny)){
+        continue;
+      }
 
       closed(nx,ny)=true;
       if(elevations(nx,ny)<c.z){                //Cell <= current elev can be processed quickly with a queue

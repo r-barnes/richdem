@@ -48,8 +48,9 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y))
+    if(elevations.isEdgeCell(x,y)){
       continue;
+    }
 
     const elev_t e    = elevations(x,y);
 
@@ -59,21 +60,25 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
       const int nx = x+dx[n];
       const int ny = y+dy[n];
 
-      if(!elevations.inGrid(nx,ny))
+      if(!elevations.inGrid(nx,ny)){
         continue;
-      if(elevations.isNoData(nx,ny)) //TODO: Don't I want water to drain this way?
+      }
+      if(elevations.isNoData(nx,ny)){ //TODO: Don't I want water to drain this way?
         continue;
+      }
 
       const elev_t ne = elevations(nx,ny);
 
-      if(ne>=e)
+      if(ne>=e){
         continue;
+      }
 
       double rho_slope = (e-ne);
-      if(topo==Topology::D8 && n8_diag[n])
+      if(topo==Topology::D8 && n8_diag[n]){
         rho_slope *= 1/(2-fairfield_random(seed, elevations.xyToI(x,y), n));
-      else if(topo==Topology::D4 && (n==D4_NORTH || n==D4_SOUTH))
+      } else if(topo==Topology::D4 && (n==D4_NORTH || n==D4_SOUTH)){
         rho_slope *= 1/(1/fairfield_random(seed, elevations.xyToI(x,y), n)-1);
+      }
 
       //rho_slope is zero if the drop is tiny enough to underflow
       if(greatest_n==0 || rho_slope>greatest_slope){
@@ -82,8 +87,9 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
       }
     }
 
-    if(greatest_n==0)
+    if(greatest_n==0){
       continue;
+    }
 
     props(x,y,0)          = HAS_FLOW_GEN;
     props(x,y,topo==Topology::D4 ? d4_to_d8[greatest_n] : greatest_n) = 1;

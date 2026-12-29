@@ -36,11 +36,13 @@ void ProcessTraceQue_onepass(
     bool bInPQ = false;
     for(int n=1;n<=8;n++){
       const int ni = dem.nToI(c, d8x[n], d8y[n]);
-      if(ni==-1)
+      if(ni==-1){
         continue;
+      }
 
-      if(labels(ni)!=0)
+      if(labels(ni)!=0){
         continue;
+      }
 
       //The neighbour is unprocessed and higher than the central cell
       if(dem(c)<dem(ni)){
@@ -54,8 +56,9 @@ void ProcessTraceQue_onepass(
         bool isBoundary = true;
         for(int nn=1;nn<=8;nn++){
           int nni = dem.nToI(ni, d8x[n], d8y[n]);
-          if(nni==-1)
+          if(nni==-1){
             continue;
+          }
 
           if (labels(nni)!=0 && dem(nni)<dem(ni)){
             isBoundary = false;
@@ -85,11 +88,13 @@ void ProcessPit_onepass(
 
     for(int n=1;n<=8;n++){
       const int ni = dem.nToI(c, d8x[n], d8y[n]);
-      if(ni==-1)
+      if(ni==-1){
         continue;
+      }
 
-      if(labels(ni)!=0)
+      if(labels(ni)!=0){
         continue;
+      }
 
       labels(ni) = labels(c);
 
@@ -156,11 +161,13 @@ void PriorityFlood_Zhou2016(
 
     for(int n=1;n<=8;n++){
       const int ni = dem.nToI(c.second, d8x[n], d8y[n]);
-      if(ni==-1)
+      if(ni==-1){
         continue;
+      }
 
-      if(labels(ni)!=0)
+      if(labels(ni)!=0){
         continue;
+      }
 
       labels(ni) = labels(c.second);
 
