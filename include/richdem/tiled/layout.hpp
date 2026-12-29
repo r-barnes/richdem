@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace richdem::tiled {
@@ -51,6 +52,22 @@ struct TileSize {
       return 2*width+(y-1);
     }
     return 2*width+(height-2)+(y-1);
+  }
+
+  ///Coordinates of a cell of the perimeter. The inverse of index().
+  std::pair<int32_t,int32_t> coordinates(const uint32_t index) const {
+    const int64_t i = index;
+    if(i<width){
+      return {i, 0};
+    }
+    if(i<2*static_cast<int64_t>(width)){
+      return {i-width, height-1};
+    }
+    const int64_t side = i-2*static_cast<int64_t>(width);
+    if(side<height-2){
+      return {0, side+1};
+    }
+    return {width-1, side-(height-2)+1};
   }
 
   ///Call `f(x, y)` for each cell of the perimeter, in order
