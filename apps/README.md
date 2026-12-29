@@ -38,6 +38,16 @@ The apps are as follows:
 **rd_terrain_property**: Calculate terrain properties such as slope, aspect, and
                          curvature.
 
+**rd_wetness_index**: Calculate the topographic wetness index from the outputs of
+                      rd_flow_accumulation and rd_terrain_property.
+
+**rd_stream_power_index**: Calculate the stream power index from the same inputs.
+
+**rd_least_cost_flowdirs**: Determine D8 flow directions without filling or
+                            breaching depressions.
+
+**rd_watersheds**: Label the cells which drain to the same place.
+
 **rd_surface_area**: Calculate surface area of a digital elevation model 
                      accounting for topography.
 

@@ -176,3 +176,64 @@ Python            `richdem.curvature(dem)`
 C++               `richdem::curvature(...)`
 Command line      `rd_terrain_attribute --attrib curvature`
 ================= ==================================================
+
+
+
+Topographic Wetness Index
+--------------------------------------
+
+    Beven, K.J., Kirkby, M.J., 1979. A physically based, variable contributing area model of basin hydrology. Hydrological Sciences Bulletin 24, 43–69. doi:10.1080/02626667909491834
+
+The topographic wetness index, or compound topographic index, shows where water tends to
+gather: cells which receive a lot of flow and aren't steep enough to shed it quickly. It
+is :math:`\ln(a/\text{slope})`, where :math:`a` is the *specific catchment area*: the area
+upstream of a cell divided by the cell's width. Lesser slopes are raised to `min_slope`
+since the index of flat cells would otherwise be infinite.
+
+Use the slopes of the original terrain rather than those of filled depressions.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    slope    = rd.slope(beau, nodata=-9999)
+    flowdirs = rd.flow_directions_least_cost(beau, nodata=-9999)
+    accum    = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+    wetness  = rd.topographic_wetness_index(accum, slope)
+    rd.show(wetness, axes=False, cmap='jet', figsize=(8,5.5))
+
+================= ==================================================
+Language          Command
+================= ==================================================
+Python            `richdem.topographic_wetness_index(accum, slope)`
+C++               `richdem::topographic_wetness_index(...)`
+Command line      `rd_wetness_index`
+================= ==================================================
+
+
+
+Stream Power Index
+--------------------------------------
+
+    Moore, I.D., Grayson, R.B., Ladson, A.R., 1991. Digital terrain modelling: A review of hydrological, geomorphological, and biological applications. Hydrological Processes 5, 3–30. doi:10.1002/hyp.3360050103
+
+The stream power index shows where flowing water is able to erode the terrain. It is
+:math:`a\cdot\text{slope}`, where :math:`a` is the specific catchment area, as above. Some
+authors use its logarithm.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    power = rd.stream_power_index(accum, slope)
+    rd.show(np.log1p(power), axes=False, cmap='jet', figsize=(8,5.5))
+
+================= ==================================================
+Language          Command
+================= ==================================================
+Python            `richdem.stream_power_index(accum, slope)`
+C++               `richdem::stream_power_index(...)`
+Command line      `rd_stream_power_index`
+================= ==================================================

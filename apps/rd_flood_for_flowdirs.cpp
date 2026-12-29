@@ -29,13 +29,9 @@ int perform_algorithm(std::string outputname, std::string analysis, Raster<T> ra
 
   fill_depressions<T>(view(elevations), view(elevations), no_data(elevations));
 
-  elevations.print_stamp(5);
-
   Array2D<uint8_t> flowdirs(elevations.width(), elevations.height());
   flowdirs.set_no_data(FLOWDIR_NO_DATA);
   flow_directions_d8<T>(view(elevations), view(flowdirs), no_data(elevations));
-
-  flowdirs.print_stamp(5);
 
   // Restore the original orientation
   if (flipH) {
@@ -44,8 +40,6 @@ int perform_algorithm(std::string outputname, std::string analysis, Raster<T> ra
   if (flipV) {
     flowdirs.flip_vert();
   }
-
-  flowdirs.print_stamp(5);
 
   write_raster(outputname, flowdirs, raster.meta, analysis);
 

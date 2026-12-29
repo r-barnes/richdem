@@ -26,3 +26,11 @@ Updating the Version
 
 The version is defined only in `include/richdem/common/version.hpp`. CMake and the
 Python package read it from there. Describe the release in `CHANGELOG.md`.
+
+
+Publishing
+--------------------------------------------------
+
+`Publish a GitHub release <https://github.com/r-barnes/richdem/releases/new>`_ whose tag
+is the version preceded by a `v`, such as `v3.0.0`. The ``Publish`` workflow
+(``.github/workflows/publish.yml``) then builds the Python package and uploads it to PyPI.

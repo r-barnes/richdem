@@ -12,6 +12,7 @@
 
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
+#include <richdem/common/logger.hpp>
 #include <richdem/common/progress_bar.hpp>
 #include <richdem/flowmet/elevation_drop.hpp>
 
@@ -47,8 +48,8 @@ double dem_surface_area(
 ){
   ProgressBar progress;
 
-  std::cerr<<"\nA DEM Surface Elevation"<<std::endl;
-  std::cerr<<"C Jenness, J.S., 2004. Calculating landscape surface area from digital elevation models. Wildlife Society Bulletin 32, 829--839. doi:10.2193/0091-7648(2004)032[0829:CLSAFD]2.0.CO;2"<<std::endl;
+  RDLOG_ALG_NAME<<"DEM Surface Area";
+  RDLOG_CITATION<<"Jenness, J.S., 2004. Calculating landscape surface area from digital elevation models. Wildlife Society Bulletin 32, 829--839. doi:10.2193/0091-7648(2004)032[0829:CLSAFD]2.0.CO;2";
 
   //Using double as an accumulator here is important! Testing this algorithm
   //using the Boost Numeric Interval library should data such as follows:
@@ -136,7 +137,7 @@ double dem_surface_area(
       area += cell_area;
     }
   }
-  std::cerr<<"p Succeeded in = "<<progress.stop()<<" s"<<std::endl;
+  RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";
 
   if(!std::isfinite(area)){
     throw std::invalid_argument("The differences in elevation are too large to calculate the surface area!");
@@ -149,78 +150,53 @@ double dem_surface_area(
 
 
 
-enum class PerimType {
-  CELL_COUNT,    ///< Counts # of cells bordering DEM edges or NoData cells
-  SQUARE_EDGE,   ///< Adds all cell edges bordering DEM edges or NoData cells
-};
-
 /**
   @brief  Calculates the perimeter of a digital elevation model
   @author Richard Barnes (rbarnes@umn.edu)
 
+  This is the total length of the sides of cells which are shared with a NoData cell or
+  the edge of the grid.
+
   @param[in]  &arr
   @param[in]  cell        Dimensions of a cell
-  @param[in]  perim_type  A `PerimType` value indicating how to calculate the
-                          perimeter.
 
   @return The perimeter of the digital elevation model
 */
 template <class T>
-double perimeter(
-  const Array2D<T> &arr,
-  const CellSize cell,
-  const PerimType perim_type
-){
+double dem_perimeter(const Array2D<T> &arr, const CellSize cell){
   ProgressBar progress;
 
-  std::cerr<<"\nA DEM Perimeter"<<std::endl;
-  std::cerr<<"C TODO"<<std::endl;
+  RDLOG_ALG_NAME<<"DEM Perimeter";
 
-  unsigned int vertical_edges   = 0;
-  unsigned int horizontal_edges = 0;
-  unsigned int cell_edges       = 0;
+  uint64_t vertical_edges   = 0;
+  uint64_t horizontal_edges = 0;
 
   //TODO: This algorithm would benefit from GPU integration
   progress.start(arr.size());
-  #pragma omp parallel for reduction(+:cell_edges) reduction(+:vertical_edges) reduction(+:horizontal_edges)
+  #pragma omp parallel for reduction(+:vertical_edges) reduction(+:horizontal_edges)
   for(int y=0;y<arr.height();y++){
     progress.update( y*arr.width() );
     for(int x=0;x<arr.width();x++){
       if(arr.is_no_data(x,y)){
         continue;
       }
-
-      if(perim_type==PerimType::CELL_COUNT){
-        for(int n=1;n<=8;n++){
-          if(!arr.in_grid(x+d8x[n],y+d8y[n])){
-            cell_edges++;
-            break;
-          }
+      for(int n=1;n<=4;n++){
+        const int nx = x+d4x[n];
+        const int ny = y+d4y[n];
+        if(arr.in_grid(nx,ny) && !arr.is_no_data(nx,ny)){
+          continue;
         }
-      } else if(perim_type==PerimType::SQUARE_EDGE){
-        for(int n=1;n<=8;n++){
-          if(!arr.in_grid(x+d8x[n],y+d8y[n]) || arr.is_no_data(x+d8x[n],y+d8y[n])){
-            if(d8x[n]==0){ //Pointing at a cell above or below, so horizontal edge
-              horizontal_edges++;
-            } else if(d8y[n]==0){ //Point at cell left or right, so vertical edge
-              vertical_edges++;
-            }
-          }
+        if(d4x[n]==0){ //The neighbour is above or below, so the side is horizontal
+          horizontal_edges++;
+        } else {
+          vertical_edges++;
         }
-      } else {
-        throw std::runtime_error("Unrecognised PerimType!");
       }
     }
   }
-  std::cerr<<"p Succeeded in = "<<progress.stop()<<" s"<<std::endl;
+  RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";
 
-  if(perim_type==PerimType::CELL_COUNT){
-    return cell_edges;
-  } else if(perim_type==PerimType::SQUARE_EDGE){
-    return horizontal_edges*cell.x+vertical_edges*cell.y;
-  } else {
-    throw std::runtime_error("Unrecognised PerimType!");
-  }
+  return horizontal_edges*cell.x+vertical_edges*cell.y;
 }
 
 

@@ -308,6 +308,41 @@ template<class T>
 void flow_directions_d8(GridView<const T> dem, GridView<uint8_t> flowdirs, NoData<T> no_data = std::nullopt);
 
 /**
+  @brief Determine the direction in which each cell drains without altering the terrain
+
+  Water leaves depressions along the lowest path out of them, so there's no need to fill
+  or breach them. This works for every type of elevation. Metz et al. (2011).
+
+  Every cell drains and no directions form a loop. Cells drain to the neighbour which is
+  on the lowest path. This is usually, but not always, the steepest neighbour.
+
+  @param[in]  dem      Elevations
+  @param[out] flowdirs Directions. 1-8 indicate flow to the corresponding neighbour
+                       (see constants.hpp). Cells on the edge of the grid direct flow
+                       off of it. `FLOWDIR_NO_DATA` (255) indicates NoData.
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+template<class T>
+void flow_directions_least_cost(GridView<const T> dem, GridView<uint8_t> flowdirs, NoData<T> no_data = std::nullopt);
+
+/**
+  @brief Label the cells which drain to the same place
+
+  Each cell from which water leaves the terrain, on the edge of the grid or next to
+  NoData, has its own watershed. Water moves as in flow_directions_least_cost(), so
+  there's no need to fill or breach depressions. Barnes et al. (2014).
+
+  @param[in]  dem      Elevations
+  @param[out] labels   Labels, which count up from 1. `WATERSHED_NO_DATA` (-1) where
+                       there is no data.
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+
+  @return The number of watersheds
+*/
+template<class T>
+int32_t watersheds(GridView<const T> dem, GridView<int32_t> labels, NoData<T> no_data = std::nullopt);
+
+/**
   @brief Accumulate flow using D8 flow directions
 
   @param[in]  flowdirs Directions. 0 indicates no flow and 1-8 indicate flow to
@@ -374,6 +409,43 @@ void planform_curvature(GridView<const T> dem, GridView<float> out, double cell 
 ///See curvature() for the arguments.
 template<class T>
 void profile_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
+
+/**
+  @brief Calculate where water tends to gather. Beven and Kirkby (1979)
+
+  This is `ln(a/slope)`, where `a` is the specific catchment area: the area upstream of a
+  cell divided by the cell's width. If cells aren't square, their width is taken to be
+  that of a square of the same area.
+
+  @param[in]  accum     Number of cells upstream, from flow_accumulation().
+                        `ACCUM_NO_DATA` (-1) where there is no data.
+  @param[in]  slope     Rise over run, from slope(). NaN where there is no data. Prefer
+                        slopes of the original terrain, not those of filled depressions.
+  @param[out] out       The index, or NaN where there is no data
+  @param[in]  cell      Dimensions of a cell
+  @param[in]  min_slope Lesser slopes are raised to this, since the index of flat cells
+                        would otherwise be infinite
+*/
+void topographic_wetness_index(
+  GridView<const double> accum,
+  GridView<const float> slope,
+  GridView<float> out,
+  CellSize cell    = {},
+  double min_slope = 0.001
+);
+
+/**
+  @brief Calculate the erosive power of flowing water. Moore et al. (1991)
+
+  This is `a*slope`, where `a` is the specific catchment area. Some authors use its
+  logarithm. See topographic_wetness_index() for the arguments.
+*/
+void stream_power_index(
+  GridView<const double> accum,
+  GridView<const float> slope,
+  GridView<float> out,
+  CellSize cell = {}
+);
 
 /**
   @brief Calculate the surface area of the terrain. Jenness (2004)

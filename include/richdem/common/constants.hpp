@@ -96,6 +96,9 @@ constexpr float NO_DATA_GEN  = -2;
 ///negative unless weights are and, unlike NaN, integers can represent this.
 constexpr int32_t ACCUM_NO_DATA = -1;
 
+///Marks NoData cells in grids of watershed labels, which are otherwise positive
+constexpr int32_t WATERSHED_NO_DATA = -1;
+
 //These are used predominantly by the parallel algorithms/programs for working
 //on tiled datasets.
 constexpr uint8_t GRID_LEFT   = 1; ///< Indicates a tile is on the LHS of a DEM

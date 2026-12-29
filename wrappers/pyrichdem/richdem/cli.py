@@ -11,7 +11,7 @@ import argparse
 import datetime
 import sys
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 
@@ -65,6 +65,13 @@ class Raster:
         t = self.transform
         # The off-diagonal terms are zero unless the raster is rotated
         return (float(np.hypot(t.a, t.d)), float(np.hypot(t.b, t.e)))
+
+    @property
+    def is_nodata(self) -> np.ndarray:
+        ret = np.isnan(self.cells)
+        if self.nodata is not None:
+            ret |= self.cells == self.nodata
+        return ret
 
 
 def read_raster(filename: str) -> Raster:
@@ -224,6 +231,76 @@ def terrain_attribute() -> None:
     write_raster(args.outname, out, np.nan, like=dem)
 
 
+def least_cost_flowdirs() -> None:
+    parser = _parser(
+        "Determine D8 flow directions. Water leaves depressions along the lowest path, so "
+        "don't fill or breach them."
+    )
+    _add_files(parser)
+    args = parser.parse_args()
+
+    dem = read_raster(args.dem)
+    out = rd.flow_directions_least_cost(dem.cells, nodata=dem.nodata)
+    write_raster(args.outname, out, 255, like=dem)
+
+
+def watersheds() -> None:
+    parser = _parser(
+        "Label the cells which drain to the same place on the edge of the DEM or next to "
+        "NoData. Water leaves depressions along the lowest path, so don't fill or breach them."
+    )
+    _add_files(parser)
+    args = parser.parse_args()
+
+    dem = read_raster(args.dem)
+    out = rd.watersheds(dem.cells, nodata=dem.nodata)
+    write_raster(args.outname, out, -1, like=dem)
+
+
+def _add_index_files(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("accumulation", help="Number of cells upstream, from rd_flow_accumulation")
+    parser.add_argument("slope", help="From rd_terrain_attribute --attrib slope_riserun")
+    parser.add_argument("outname", help="Name of output file")
+
+
+def _write_index(args: argparse.Namespace, function: Callable, **options: float) -> None:
+    accum = read_raster(args.accumulation)
+    slope = read_raster(args.slope)
+    out = function(
+        np.where(accum.is_nodata, -1, accum.cells),
+        np.where(slope.is_nodata, np.nan, slope.cells),
+        cell_size=accum.cell_size,
+        **options,
+    )
+    write_raster(args.outname, out, np.nan, like=accum)
+
+
+def wetness_index() -> None:
+    parser = _parser(
+        "Calculate the topographic wetness index, which shows where water tends to gather"
+    )
+    _add_index_files(parser)
+    parser.add_argument(
+        "-m",
+        "--min-slope",
+        type=float,
+        default=0.001,
+        help="Lesser slopes are raised to this (Default: 0.001)",
+    )
+    args = parser.parse_args()
+    if not 0 < args.min_slope < np.inf:
+        parser.error("--min-slope must be positive")
+    _write_index(args, rd.topographic_wetness_index, min_slope=args.min_slope)
+
+
+def stream_power_index() -> None:
+    parser = _parser(
+        "Calculate the stream power index, which is the erosive power of flowing water"
+    )
+    _add_index_files(parser)
+    _write_index(parser.parse_args(), rd.stream_power_index)
+
+
 def info() -> None:
     parser = _parser("Display information about a raster")
     parser.add_argument("raster", help="Raster to inspect")
@@ -266,12 +343,6 @@ def compare() -> None:
     b = read_raster(args.raster2)
     differs = False
 
-    def is_nodata(raster: Raster) -> np.ndarray:
-        ret = np.isnan(raster.cells)
-        if raster.nodata is not None:
-            ret |= raster.cells == raster.nodata
-        return ret
-
     def parts(cells: np.ndarray) -> tuple:
         """Two float64 arrays whose sum is exactly equal to the cells"""
         if cells.dtype not in (np.int64, np.uint64):
@@ -297,7 +368,7 @@ def compare() -> None:
         report("Dimensions differ")
         sys.exit(1)
 
-    nodata_a, nodata_b = is_nodata(a), is_nodata(b)
+    nodata_a, nodata_b = a.is_nodata, b.is_nodata
     if np.any(nodata_a != nodata_b):
         report("Locations of NoData cells differ")
     both = ~nodata_a & ~nodata_b

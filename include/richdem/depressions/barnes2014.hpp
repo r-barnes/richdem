@@ -433,243 +433,63 @@ void priority_flood_epsilon_barnes2014(Array2D<int32_t>& /*elevations*/){
 
 
 /**
-  @brief  Determines D8 flow directions and implicitly fills pits.
+  @brief  Route water out of depressions along the lowest path, without filling them
   @author Richard Barnes (rbarnes@umn.edu)
 
-    This version of Priority-Flood starts on the edges of the DEM and then
-    works its way inwards using a priority queue to determine the lowest cell
-    which has a path to the edge. The neighbours of this cell are given D8 flow
-    directions which point to it. All depressions are implicitly filled and
-    digital dams removed.
+    Priority-Flood starts from the cells from which water can leave the DEM and works
+    its way inwards using a priority queue. Each cell drains to the cell from which it
+    was reached. The highest elevation on a cell's path out of the DEM is the lowest
+    possible: it's the level to which the cell would've been raised by filling
+    depressions.
 
-    Based on Metz 2011.
+    This combines the flow directions of Metz et al. (2011) with the watershed labels
+    of Barnes et al. (2014).
 
-  @param[in]   &elevations  A grid of cell elevations
-  @param[out]  &flowdirs    A grid of D8 flow directions
-
-  @pre
-    1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Note that the _NoData_ value is assumed to
-       be a negative number less than any actual data value.
-
-  @post
-    1. **flowdirs** contains a D8 flow direction of each cell or a value
-       _NO_FLOW_ for those cells which are not part of the DEM.
-    2. **flowdirs** has no cells which are not part of a continuous flow
-       path leading to the edge of the DEM.
-
-  @correctness
-    The correctness of this command is determined by inspection. (TODO)
+  @param[in]  &elevations  A grid of cell elevations
+  @param[in]  leaves       Called as `leaves(x,y)` for each cell from which water leaves
+                           the DEM: those on its edge and those next to NoData
+  @param[in]  drains       Called as `drains(x,y,n)` for every other cell. The cell's
+                           nth neighbour, to which it drains, has already been passed
+                           to one of these functions.
 */
-template <class elev_t>
-void priority_flood_flowdirs_barnes2014(const Array2D<elev_t> &elevations, Array2D<d8_flowdir_t> &flowdirs){
+template <class elev_t, class L, class D>
+void priority_flood_least_cost(const Array2D<elev_t> &elevations, const L leaves, const D drains){
   GridCellZk_low_pq<elev_t> open;
   uint64_t processed_cells = 0;
   ProgressBar progress;
 
-  RDLOG_ALG_NAME<<"Priority-Flood+Flow Directions";
+  RDLOG_ALG_NAME<<"Priority-Flood (Least Cost)";
+  RDLOG_CITATION<<"Metz, M., Mitasova, H., Harmon, R.S., 2011. Efficient extraction of drainage networks from massive, radar-based elevation models with least cost path search. Hydrology and Earth System Sciences 15, 667–678. doi:10.5194/hess-15-667-2011";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_PROGRESS<<"Setting up boolean flood array matrix...";
+
   Array2D<int8_t> closed(elevations.width(),elevations.height(),false);
 
-  RDLOG_PROGRESS<<"Setting up the flowdirs matrix...";
-  flowdirs.resize(elevations.width(),elevations.height());
-  flowdirs.set_no_data(NO_FLOW);
+  seed_priority_flood<Topology::D8>(elevations, closed, [&](const int x, const int y){
+    open.emplace(x,y,elevations(x,y));
+    leaves(x,y);
+  });
 
-  RDLOG_PROGRESS<<"The priority queue will require approximately "
-           <<(elevations.width()*2+elevations.height()*2)*((long)sizeof(GridCellZ<elev_t>))/1024/1024
-                <<"MB of RAM.";
-
-  RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  for(int x=0;x<elevations.width();x++){
-    open.emplace(x,0,elevations(x,0));
-    open.emplace(x,elevations.height()-1,elevations(x,elevations.height()-1));
-    flowdirs(x,0)=3;
-    flowdirs(x,elevations.height()-1)=7;
-    closed(x,0)=true;
-    closed(x,elevations.height()-1)=true;
-  }
-  for(int y=1;y<elevations.height()-1;y++){
-    open.emplace(0,y,elevations(0,y) );
-    open.emplace(elevations.width()-1,y,elevations(elevations.width()-1,y) );
-    flowdirs(0,y)=1;
-    flowdirs(elevations.width()-1,y)=5;
-    closed(0,y)=true;
-    closed(elevations.width()-1,y)=true;
-  }
-
-  flowdirs(0,0)=2;
-  flowdirs(flowdirs.width()-1,0)=4;
-  flowdirs(0,flowdirs.height()-1)=8;
-  flowdirs(flowdirs.width()-1,flowdirs.height()-1)=6;
-
-  const int d8_order[9]={0,1,3,5,7,2,4,6,8};
-  RDLOG_PROGRESS<<"Performing Priority-Flood+Flow Directions...";
   progress.start( elevations.size() );
-  while(open.size()>0){
-    auto c=open.top();
+  while(!open.empty()){
+    const auto c = open.top();
     open.pop();
     processed_cells++;
 
-    for(int no=1;no<=8;no++){
-      int n=d8_order[no];
-      int nx=c.x+d8x[n];
-      int ny=c.y+d8y[n];
-      if(!elevations.in_grid(nx,ny)){
+    //Cardinal neighbours come first since they're closer
+    for(const int n: {1,3,5,7,2,4,6,8}){
+      const int nx = c.x+d8x[n];
+      const int ny = c.y+d8y[n];
+      if(!elevations.in_grid(nx,ny) || closed(nx,ny)){
         continue;
       }
-      if(closed(nx,ny)){
-        continue;
-      }
-
-      closed(nx,ny)=true;
-
-      if(elevations.is_no_data(nx,ny)){
-        flowdirs(nx,ny)=flowdirs.no_data();
-      } else {
-        flowdirs(nx,ny)=d8_inverse[n];
-      }
-
+      closed(nx,ny) = true;
+      drains(nx,ny,d8_inverse[n]);
       open.emplace(nx,ny,elevations(nx,ny));
     }
     progress.update(processed_cells);
   }
   RDLOG_TIME_USE<<"succeeded in "<<progress.stop()<<" s";
   RDLOG_MISC<<"Cells processed = "<<processed_cells;
-}
-
-
-
-
-
-
-
-
-
-
-
-/**
-  @brief  Gives a common label to all cells which drain to a common point
-  @author Richard Barnes (rbarnes@umn.edu)
-
-    All the edge cells of the DEM are given unique labels. This version of
-    Priority-Flood starts on the edges of the DEM and then works its way
-    inwards using a priority queue to determine the lowest cell which has a
-    path to the edge. The neighbours of this cell are then given its label. All
-    depressions are implicitly filled and digital dams removed. The result is
-    a grid of cells where all cells with a common label drain to a common
-    point.
-
-  @param[in,out] elevations        A grid of cell elevations
-  @param[out]    labels            A grid to hold the watershed labels
-  @param[in]     alter_elevations
-    If true, then **elevations** is altered as though priority_flood_barnes2014()
-    had been applied. The result is that all cells drain to the edges of the
-    DEM. Otherwise, **elevations** is not altered.
-
-  @pre
-    1. **elevations** contains the elevations of every cell or a value _NoData_
-       for cells not part of the DEM. Water can drain into
-       these.
-
-  @post
-    1. **elevations** contains no depressions or digital dams, if
-       **alter_elevations** was set.
-    2. **labels** contains a label for each cell indicating its membership in a
-       given watershed. Cells bearing common labels drain to common points.
-
-  @correctness
-    The correctness of this command is determined by inspection. (TODO)
-*/
-template <Topology topo, class elev_t>
-void priority_flood_watersheds_barnes2014(
-  Array2D<elev_t> &elevations, Array2D<int32_t> &labels, bool alter_elevations
-){
-  GridCellZ_pq<elev_t> open;
-  std::queue<GridCellZ<elev_t> > pit;
-  unsigned long processed_cells=0;
-  unsigned long pitc=0,openc=0;
-  int clabel=1;  //TODO: Thought this was more clear than zero in the results.
-  ProgressBar progress;
-
-  RDLOG_ALG_NAME<<"Priority-Flood+Watershed Labels";
-  RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
-
-  static_assert(topo==Topology::D8 || topo==Topology::D4);
-  constexpr auto dx = get_dx_for_topology<topo>();
-  constexpr auto dy = get_dy_for_topology<topo>();
-  constexpr auto nmax = get_nmax_for_topology<topo>();
-
-  RDLOG_PROGRESS<<"Setting up boolean flood array matrix...";
-  Array2D<int8_t> closed(elevations.width(),elevations.height(),false);
-
-  RDLOG_PROGRESS<<"Setting up watershed label matrix...";
-  labels.resize(elevations.width(),elevations.height(),-1);
-  labels.set_no_data(-1);
-
-  RDLOG_MEM_USE<<"The priority queue will require approximately "
-           <<(elevations.width()*2+elevations.height()*2)*((long)sizeof(GridCellZ<elev_t>))/1024/1024
-               <<"MB of RAM.";
-
-  RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
-
-  RDLOG_PROGRESS<<"Performing Priority-Flood+Watershed Labels...";
-  progress.start( elevations.size() );
-  while(open.size()>0 || pit.size()>0){
-    GridCellZ<elev_t> c;
-    if(pit.size()>0){
-      c=pit.front();
-      pit.pop();
-      pitc++;
-    } else {
-      c=open.top();
-      open.pop();
-      openc++;
-    }
-    processed_cells++;
-
-    //Since all interior cells will be flowing into a cell which has already
-    //been processed, the following line identifies only the edge cells of the
-    //DEM. Each edge cell seeds its own watershed/basin. The result of this will
-    //be many small watersheds/basins around the edge of the DEM.
-    if(labels.is_no_data(c.x,c.y) && !elevations.is_no_data(c.x,c.y)){  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
-      labels(c.x,c.y)=clabel++;
-    }
-
-    for(int n=1;n<=nmax;n++){
-      int nx=c.x+dx[n];
-      int ny=c.y+dy[n];
-      if(!elevations.in_grid(nx,ny)){
-        continue;
-      }
-      if(closed(nx,ny)){
-        continue;
-      }
-
-      //Since the neighbouring cell is not closed, its flow is directed to this
-      //cell. Therefore, it is part of the same watershed/basin as this cell.
-      labels(nx,ny)=labels(c.x,c.y);
-
-      closed(nx,ny)=true;
-      if(elevations(nx,ny)<=c.z){
-        if(alter_elevations){
-          elevations(nx,ny)=c.z;
-        }
-        pit.push(GridCellZ<elev_t>(nx,ny,c.z));
-      } else {
-        open.push(GridCellZ<elev_t>(nx,ny,elevations(nx,ny)));
-      }
-    }
-    progress.update(processed_cells);
-  }
-
-  RDLOG_TIME_USE<<"succeeded in "<<progress.stop()<<" s";
-
-  RDLOG_MISC<<"Cells processed   = "  <<processed_cells;
-  RDLOG_MISC<<"Cells in pits     = "  <<pitc;
-  RDLOG_MISC<<"Cells not in pits = "  <<openc;
 }
 
 

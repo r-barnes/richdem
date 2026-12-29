@@ -327,6 +327,56 @@ TEST_CASE("Epsilon gradients never produce infinity"){
 
 
 
+TEST_CASE("Interface: Least-cost flow directions and watersheds"){
+  const uint8_t ND = 77;
+  const std::vector<uint8_t> dem = {
+    9, 9, 9, 9, ND,
+    9, 1, 9, 9, 9,
+    9, 9, 3, 2, 0,
+    9, 9, 9, 9, 9
+  };
+  std::vector<uint8_t> flowdirs(dem.size());
+  flow_directions_least_cost<uint8_t>(cview(dem, 5), view(flowdirs, 5), ND);
+  CHECK(flowdirs[4]==FLOWDIR_NO_DATA);
+  CHECK(flowdirs[6]==6);  //Climbs out of the pit
+  CHECK(flowdirs[8]==4);  //Into NoData
+  CHECK(flowdirs[12]==5);
+  CHECK(flowdirs[14]==5); //Off of the grid
+
+  std::vector<int32_t> labels(dem.size());
+  const auto count = watersheds<uint8_t>(cview(dem, 5), view(labels, 5), ND);
+  CHECK(labels[4]==WATERSHED_NO_DATA);
+  CHECK(labels[6]==labels[14]);
+  CHECK(count==*std::max_element(labels.begin(), labels.end()));
+  CHECK(count==14); //13 cells on the edge and the one beside NoData
+}
+
+
+
+TEST_CASE("Interface: Perimeter"){
+  const std::vector<int> dem = {
+    1,  1, 1,
+    1, -1, 1,
+    1,  1, 1,
+    1,  1, 1
+  };
+  CHECK(perimeter(cview(dem, 3), {2, 5})==2*(3*2+4*5));
+  CHECK(perimeter(cview(dem, 3), {2, 5}, -1)==2*(3*2+4*5)+2*(2+5));
+}
+
+
+
+TEST_CASE("Interface: Wetness and stream power can be written over the slopes"){
+  const std::vector<double> accum = {4, ACCUM_NO_DATA, 4};
+  std::vector<float> slopes = {0.5, 1, 0};
+  stream_power_index(cview(accum, 3), cview(slopes, 3), view(slopes, 3), {3, 3});
+  CHECK(slopes[0]==6);
+  CHECK(std::isnan(slopes[1]));
+  CHECK(slopes[2]==0);
+}
+
+
+
 TEST_CASE("Interface: Fill-Spill-Merge"){
   std::vector<double> dem = {
     0, 0, 0, 0, 0,
@@ -618,7 +668,6 @@ TEST_CASE("Every filling algorithm agrees regardless of the value of NoData"){
       run("Zhou",     [](auto &dem){ priority_flood_zhou2016(dem); });
       run("Wei",      [](auto &dem){ priority_flood_wei2018 (dem); });
       run("Limited",  [](auto &dem){ priority_flood_barnes2014_max_dep<Topology::D8>(dem, 1000000); });
-      run("Labels",   [](auto &dem){ Array2D<int32_t> labels; priority_flood_watersheds_barnes2014<Topology::D8>(dem, labels, true); });
     }
   }
 }

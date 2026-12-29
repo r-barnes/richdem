@@ -6,6 +6,7 @@
     - -1, by flow accumulation, since integers can hold this too
     - -2, as the first value of flow proportions
     - 255, by D8 flow directions
+    - -1, by watershed labels
     - NaN, by everything else, since any number might be a genuine result
 - The type of the output doesn't depend on that of the input, except that functions
   which return elevations return the type they were given.
@@ -45,6 +46,8 @@ FUNCTIONS = {
         -1,
         np.float64,
     ),
+    "flow_directions_least_cost": (rd.flow_directions_least_cost, 255, np.uint8),
+    "watersheds": (rd.watersheds, -1, np.int32),
     "ocean_from_edge": (lambda d, nd: rd.ocean_from_edge(d, 3, nd), True, bool),
     "depression_hierarchy": (
         lambda d, nd: rd.depression_hierarchy(d, rd.ocean_from_edge(d, 3, nd), nd).labels,

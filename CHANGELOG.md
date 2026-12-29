@@ -26,8 +26,7 @@ Results which differ from those of previous versions:
 * D∞ and terrain attributes no longer lose small differences between large integers.
 * Flow accumulation raises an error if flow goes in a loop, as do epsilon filling and
   flat resolution if elevations are too high to be raised.
-* Terrain attributes use NaN for NoData. Flat cells have an aspect of -1. The stream power and
-  topographic wetness indices also use NaN, since -1 is a possible value of theirs.
+* Terrain attributes use NaN for NoData. Flat cells have an aspect of -1.
 * Files with 32-bit cells and a NoData value which isn't exactly representable, such as
   -9999.9, had their NoData cells treated as terrain if they were read as doubles.
 * Flow accumulation raises an error if the weight of any cell with data is negative or NaN.
@@ -36,6 +35,11 @@ Results which differ from those of previous versions:
   last to be found.
 * Surface area is accurate for very steep terrain, which previously crashed the program, and
   for large integers.
+* The stream power and topographic wetness indices use the specific catchment area, which is
+  the upstream area divided by a cell's width. Previously, it was divided by a cell's area.
+  The stream power index is no longer a logarithm. The wetness index raises slopes below
+  0.001 to that value rather than adding it to every slope. NoData is NaN.
+* Least-cost flow directions and watershed labels respect NoData, whatever its value.
 * Accumulating flow in integers lost precision for accumulations above 2^24.
 * `rd_no_data.exe` rejects values which the cells can't hold. Previously, it altered them: 300
   became 44 for 8-bit cells. `rd_hist.exe` and `rd_raster_display.exe` print 8-bit integers,
@@ -59,6 +63,12 @@ C++:
   `conversion.hpp`. Use `flow_accumulation_from_d8()` in place of `d8_flow_accum()`.
 * The interface has gained `fill_small_depressions()`, `breach_depressions_selective()`,
   `flow_directions_d8()`, `surface_area()`, and `perimeter()`.
+* `flow_directions_least_cost()` and `watersheds()` replace
+  `priority_flood_flowdirs_barnes2014()` and `priority_flood_watersheds_barnes2014()`.
+  `topographic_wetness_index()` and `stream_power_index()` replace `ta_cti()` and `ta_spi()`.
+  All four are available in Python and as command-line tools.
+* `Array2D` has lost its functions for printing and for copying rows and columns. Surface area
+  and perimeter no longer print messages.
 * The command-line apps use the interface, except for `rd_depression_hierarchy.exe` and
   `rd_fill_spill_merge.exe`. They report errors, including non-finite elevations which
   aren't marked as NoData, instead of crashing or claiming success. Curvatures require

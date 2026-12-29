@@ -551,8 +551,6 @@ TEST_CASE("PQ Issue"){
 
   auto deps = get_depression_hierarchy<double, Topology::D8>(topo, labels, flowdirs);
 
-  flowdirs.print_all("Flowdirs", 1, 0);
-
   Array2D<double> wtd(topo.width(), topo.height(), 0);
 
   wtd(5,5) = 17;

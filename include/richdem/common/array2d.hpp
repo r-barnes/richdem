@@ -26,8 +26,6 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <iomanip>
-#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -168,28 +166,12 @@ class Array2D {
     @brief Create a raster with the same dimensions as another
            raster. No data is copied between the two.
 
-    @deprecated Use make_from_template instead.
-
     @param[in] other   Raster whose dimensions should be copied
     @param[in] val     Initial value of all the raster's cells.
   */
   template<class U>
   Array2D(const Array2D<U> &other, const T& val=T()) : Array2D() {
     resize(other.width(), other.height(), val);
-  }
-
-  /**
-    @brief Create a raster with the same dimensions as another
-           raster. No data is copied between the two.
-
-    @param[in] other   Raster whose dimensions should be copied
-    @param[in] val     Initial value of all the raster's cells.
-  */
-  template<class U>
-  static Array2D<T> make_from_template(const Array2D<U> &other, const T& val=T()){
-    Array2D newarr;
-    newarr.resize(other.width(), other.height(), val);
-    return newarr;
   }
 
   ///Returns a pointer to the internal data array
@@ -334,25 +316,6 @@ class Array2D {
   i_t n_to_i(i_t i, xy_t dx, xy_t dy) const {
     int32_t x=i%view_width+dx;
     int32_t y=i/view_width+dy;
-    if(x<0 || y<0 || x>=view_width || y>=view_height){
-      return NO_I;
-    }
-    return xy_to_i(x,y);
-  }
-
-  /**
-    @brief Given a cell identified by an i-coordinate, return the i-coordinate
-           of the neighbour identified by n
-
-    @param[in]  i   i-coordinate of cell whose neighbour needs to be identified
-    @param[in]  n   Neighbour to be identified (D8 system)
-
-    @return i-coordinate of the neighbour. Usually referred to as 'ni'
-  */
-  i_t get_n(i_t i, uint8_t n) const {
-    assert(0<=n && n<=8);
-    xy_t x = i%view_width+(xy_t)d8x[n];
-    xy_t y = i/view_width+(xy_t)d8y[n];
     if(x<0 || y<0 || x>=view_width || y>=view_height){
       return NO_I;
     }
@@ -718,46 +681,6 @@ class Array2D {
   }
 
   /**
-    @brief Returns a copy of the top row of the raster
-
-    @return A vector containing a copy of the top row of the raster
-  */
-  std::vector<T> top_row() const {
-    return get_row_data(0);
-  }
-
-  /**
-    @brief Returns a copy of the bottom row of the raster
-
-    @return A vector containing a copy of the bottom row of the raster
-  */
-  std::vector<T> bottom_row() const {
-    return get_row_data(view_height-1);
-  }
-
-  /**
-    @brief Returns a copy of the left column of the raster
-
-    Top to bottom is reoriented as left to right.
-
-    @return A vector containing a copy of the left column of the raster
-  */
-  std::vector<T> left_column() const {
-    return get_col_data(0);
-  }
-
-  /**
-    @brief Returns a copy of the right column of the raster
-
-    Top to bottom is reoriented as left to right.
-
-    @return A vector containing a copy of the right column of the raster
-  */
-  std::vector<T> right_column() const {
-    return get_col_data(view_width-1);
-  }
-
-  /**
     @brief Sets an entire row of a raster to a given value.
 
     @param[in]   y    The row to be set
@@ -791,218 +714,9 @@ class Array2D {
     set_col(width()-1,  val);
   }
 
-  /**
-    @brief Returns a copy of an arbitrary row of the raster
-
-    @param[in]   y    The row to retrieve
-
-    @return A vector containing a copy of the selected row
-  */
-  std::vector<T> get_row_data(xy_t y) const {
-    return std::vector<T>(_data.data()+xy_to_i(0,y),_data.data()+xy_to_i(0,y)+view_width);
-  }
-
-  /**
-    @brief Returns a copy of an arbitrary column of the raster
-
-    @param[in]   x    The column to retrieve
-
-    @return A vector containing a copy of the selected column
-  */
-  std::vector<T> get_col_data(xy_t x) const {
-    std::vector<T> temp(view_height);
-    for(xy_t y=0;y<view_height;y++)
-      temp[y]=_data[xy_to_i(x,y)];
-    return temp;
-  }
-
   ///Clears all raster data from RAM
   void clear(){
     _data = ManagedVector<T>();
-  }
-
-  /**
-    @brief Output a square of cells useful for determining raster orientation.
-
-    This method prints out a square block of cells whose upper-left corner is
-    the (integer-division) center of the raster.
-
-    Stamps are only shown if the SHOW_STAMPS preprocessor variable is set.
-
-    Since algorithms may have to flip rasters horizontally or vertically before
-    manipulating them, it is important that all algorithms work on data in the
-    same orientation. This method, used in testing, helps a user ensure that
-    their algorithm is orientating data correctly.
-
-    @param[in]  size   Output stamp will be size x size
-    @param[in]  msg    Message to print prior to the stamp
-
-  */
-  void print_stamp(int size, std::string msg="") const {
-    (void)size; // Suppress unused variable warning
-    (void)msg; // Suppress unused variable warning
-    #ifdef SHOW_STAMPS
-      const xy_t sx = width()/2;
-      const xy_t sy = height()/2;
-
-      if(msg.size()>0){
-        std::cout<<msg<<std::endl;
-      }
-      std::cout<<"Stamp at "<<sx<<","<<sy<<"\n";
-
-      const xy_t sxmax = std::min(width(), sx+size);
-      const xy_t symax = std::min(height(),sy+size);
-
-      for(xy_t y=sy;y<symax;y++){
-        for(xy_t x=sx;x<sxmax;x++)
-          std::cout<<std::setw(5)<<std::setprecision(3)<<(int)_data[xy_to_i(x,y)]<<" ";
-        std::cout<<"\n";
-      }
-    #endif
-  }
-
-
-  /**
-    @brief Prints a square of cells centered at x,y. Useful for debugging.
-
-    @param[in]    radius   Output stamp will be 2*radius x 2*radius
-    @param[in]        x0   X-coordinate of block center
-    @param[in]        y0   Y-coordinate of block center
-    @param[in]     color   Print the (x,y) cell in colour?
-    @param[in]       msg   Optional message to print above the block
-    @param[in]    fwidth   Field width in which to print each array value
-    @param[in] precision   Number of decimal digits to display
-  */
-  void print_block(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5, const int precision=0) const {
-    if(msg.size()!=0){
-      std::cout<<msg<<std::endl;
-    }
-
-    xy_t xmin = std::max(0,x0-radius);
-    xy_t ymin = std::max(0,y0-radius);
-    xy_t xmax = std::min(width(),x0+radius);
-    xy_t ymax = std::min(height(),y0+radius);
-
-    for(xy_t y=ymin;y<ymax;y++){
-      for(xy_t x=xmin;x<xmax;x++){
-        if(color && x==x0 && y==y0){
-          std::cout<<"\033[92m";
-        }
-        std::cout<<std::setw(fwidth)<<std::setprecision(precision)<<std::fixed;
-        if(std::is_same<T, flowdir_t>::value){
-          std::cout<<(int)_data[xy_to_i(x,y)]<<" ";
-        } else {
-          std::cout<<_data[xy_to_i(x,y)]<<" ";
-        }
-        if(color && x==x0 && y==y0){
-          std::cout<<"\033[39m";
-        }
-      }
-      std::cout<<std::endl;
-    }
-  }
-
-  /**
-    @brief Prints the entire array
-
-    @param[in] msg       Optional message to print above the block
-    @param[in] fwidth    Field width to print to
-    @param[in] precision Precision (number of decimal digits) to print
-  */
-  void print_all(const std::string msg="", const int fwidth=5, const int precision=0) const {
-    if(!msg.empty()){
-      std::cerr<<msg<<std::endl;
-    }
-
-    for(xy_t y=0;y<height();y++){
-      for(xy_t x=0;x<width();x++){
-        std::cout<<std::setw(fwidth)<<std::setprecision(precision)<<std::fixed;
-        if(std::is_same<T, flowdir_t>::value){
-          std::cout<<(int)_data[xy_to_i(x,y)]<<" ";
-        } else {
-          std::cout<<_data[xy_to_i(x,y)]<<" ";
-        }
-      }
-      std::cout<<std::endl;
-    }
-  }
-
-  /**
-    @brief Prints the entire array as flow directions
-
-    @param[in] msg       Optional message to print above the block
-    @param[in] fwidth    Field width to print to
-    @param[in] precision Precision (number of decimal digits) to print
-  */
-  void print_all_flows(const std::string msg="", const int fwidth=5) const {
-    if(!msg.empty()){
-      std::cerr<<msg<<std::endl;
-    }
-
-    for(xy_t y=0;y<height();y++){
-      for(xy_t x=0;x<width();x++){
-        const auto dir = _data[xy_to_i(x,y)];
-        std::cout<<std::setw(fwidth);
-        if(0<=dir && dir<=8){
-          std::cout<<(int)dir;
-        } else {
-          std::cout<<"?";
-        }
-      }
-      std::cout<<std::endl;
-    }
-  }
-
-
-  /**
-    @brief Prints a square of cells centered at x,y indicating the index of each
-
-    @param[in]    radius   Output stamp will be 2*radius x 2*radius
-    @param[in]        x0   X-coordinate of block center
-    @param[in]        y0   Y-coordinate of block center
-    @param[in]     color   Print the (x,y) cell in colour?
-    @param[in]       msg   Optional message to print above the block
-    @param[in]    fwidth   Field width in which to print each array value
-  */
-  void print_block_indices(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5) const {
-    if(msg.size()!=0){
-      std::cout<<msg<<std::endl;
-    }
-
-    xy_t xmin = std::max(0,x0-radius);
-    xy_t ymin = std::max(0,y0-radius);
-    xy_t xmax = std::min(width(),x0+radius);
-    xy_t ymax = std::min(height(),y0+radius);
-
-    for(xy_t y=ymin;y<ymax;y++){
-      for(xy_t x=xmin;x<xmax;x++){
-        if(color && x==x0 && y==y0){
-          std::cout<<"\033[92m";
-        }
-        std::cout<<std::setw(fwidth)<<xy_to_i(x,y)<<" ";
-        if(color && x==x0 && y==y0){
-          std::cout<<"\033[39m";
-        }
-      }
-      std::cout<<std::endl;
-    }
-  }
-
-  /**
-    @brief Prints the flat indices of the entire array
-
-    @param[in]     msg   Optional message to print above the block
-  */
-  void print_all_indices(const std::string msg="") const {
-    if(!msg.empty()){
-      std::cout<<msg<<std::endl;
-    }
-
-    for(xy_t y=0;y<height();y++){
-      for(xy_t x=0;x<width();x++)
-        std::cout<<std::setw(5)<<xy_to_i(x,y)<<" ";
-      std::cout<<std::endl;
-    }
   }
 
   /**

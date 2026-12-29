@@ -176,6 +176,34 @@ void attribute(
   calculate(work, result, cell);
 }
 
+///Calculates an index using `calculate(specific catchment area, slope)`
+template<class F>
+void topographic_index(
+  const GridView<const double> &accum, const GridView<const float> &slope, const GridView<float> &out, const CellSize cell, const F calculate
+){
+  check_cell_size(cell);
+  check_grid(accum, "The accumulation");
+  check_same_size(accum, "The accumulation", slope, "the slopes");
+  check_same_size(accum, "The accumulation", out, "the output");
+
+  //The upstream area divided by the width of a cell
+  const double width = std::sqrt(cell.area());
+
+  bool negative = false;
+  #pragma omp parallel for reduction(||:negative)
+  for(int64_t i=0;i<accum.size();i++){
+    if(accum.data[i]==ACCUM_NO_DATA || std::isnan(slope.data[i])){
+      out.data[i] = std::numeric_limits<float>::quiet_NaN();
+      continue;
+    }
+    negative    = negative || !(accum.data[i]>=0) || slope.data[i]<0; //True if the accumulation is NaN
+    out.data[i] = calculate(accum.data[i]*width, slope.data[i]);
+  }
+  if(negative){
+    throw std::invalid_argument("The accumulation and slopes must not be negative, except where there is no data!");
+  }
+}
+
 [[noreturn]] void bad_enum(const std::string &name){
   throw std::invalid_argument("Unrecognised "+name+"!");
 }
@@ -404,6 +432,36 @@ void flow_directions_d8(GridView<const T> dem, GridView<uint8_t> flowdirs, NoDat
 
 
 template<class T>
+void flow_directions_least_cost(GridView<const T> dem, GridView<uint8_t> flowdirs, NoData<T> no_data){
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", flowdirs, "the flow directions");
+  auto out = wrap(flowdirs);
+  out.set_all(FLOWDIR_NO_DATA);
+  priority_flood_least_cost(work,
+    [&](const int x, const int y){ out(x,y) = d8_flow_dir(work, x, y); }, //Off of the grid or into NoData
+    [&](const int x, const int y, const int n){ out(x,y) = n; }
+  );
+}
+
+
+
+template<class T>
+int32_t watersheds(GridView<const T> dem, GridView<int32_t> labels, NoData<T> no_data){
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", labels, "the labels");
+  auto out = wrap(labels);
+  out.set_all(WATERSHED_NO_DATA);
+  int32_t count = 0;
+  priority_flood_least_cost(work,
+    [&](const int x, const int y){ out(x,y) = ++count; },
+    [&](const int x, const int y, const int n){ out(x,y) = out(x+d8x[n], y+d8y[n]); }
+  );
+  return count;
+}
+
+
+
+template<class T>
 void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accum, NoData<T> no_data, GridView<const double> weights){
   check_grid(flowdirs, "The flow directions");
   check_same_size(flowdirs, "The flow directions", accum, "the accumulation");
@@ -527,7 +585,24 @@ double surface_area(GridView<const T> dem, CellSize cell, double z_scale, NoData
 template<class T>
 double perimeter(GridView<const T> dem, CellSize cell, NoData<T> no_data){
   check_cell_size(cell);
-  return perimeter(to_work<T>(dem, no_data, "The DEM"), cell, PerimType::SQUARE_EDGE);
+  return dem_perimeter(to_work<T>(dem, no_data, "The DEM"), cell);
+}
+
+
+
+void topographic_wetness_index(
+  GridView<const double> accum, GridView<const float> slope, GridView<float> out, CellSize cell, double min_slope
+){
+  if(!(min_slope>0) || !std::isfinite(min_slope)){
+    throw std::invalid_argument("The minimum slope must be positive!");
+  }
+  topographic_index(accum, slope, out, cell, [&](const double area, const double gradient){
+    return std::log(area/std::max(gradient, min_slope));
+  });
+}
+
+void stream_power_index(GridView<const double> accum, GridView<const float> slope, GridView<float> out, CellSize cell){
+  topographic_index(accum, slope, out, cell, [](const double area, const double gradient){ return area*gradient; });
 }
 
 
@@ -658,6 +733,8 @@ void fill_spill_merge(
   template void   flow_proportions_holmgren   <T>(GridView<const T>, float*, double, NoData<T>);                           \
   template void   flow_proportions_freeman    <T>(GridView<const T>, float*, double, NoData<T>);                           \
   template void   flow_directions_d8          <T>(GridView<const T>, GridView<uint8_t>, NoData<T>);                        \
+  template void   flow_directions_least_cost  <T>(GridView<const T>, GridView<uint8_t>, NoData<T>);                        \
+  template int32_t watersheds                 <T>(GridView<const T>, GridView<int32_t>, NoData<T>);                        \
   template void   flow_accumulation_from_d8   <T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>); \
   template void   slope                       <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                \
   template void   aspect                      <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                \

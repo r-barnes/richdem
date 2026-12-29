@@ -80,8 +80,6 @@ accum = rd.FlowAccumGeneric(ts, flow_proportions)
 #option 2
 accum = rd.FlowAccumulation(dem, method='D8')
 
-Topographic Wetness Index
-Catchment Delineation
 
 
 
@@ -113,7 +111,5 @@ Profile curvature
 Slope (percent rise)
 Aspect
 Flow accumulation
-SPI
-CTI
 
 Do with D8 & Dinf, Pit-filled & ~Pit-filled

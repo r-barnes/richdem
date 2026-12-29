@@ -44,6 +44,12 @@ def run(monkeypatch, tool, *args):
             lambda d: rd.flow_accumulation(rd.flow_proportions_holmgren(d, 4, -9999)),
         ),
         (
+            cli.least_cost_flowdirs,
+            [],
+            lambda d: rd.flow_directions_least_cost(d, -9999),
+        ),
+        (cli.watersheds, [], lambda d: rd.watersheds(d, -9999)),
+        (
             cli.terrain_attribute,
             ["-a", "slope_degrees", "-z", 2],
             lambda d: np.degrees(np.arctan(rd.slope(d, 30, -9999) * 2)),
@@ -90,6 +96,25 @@ def test_terrain_attribute_scales_elevations(monkeypatch, tmp_path, dem, attribu
         result = src.read(1)
     expected = expected if convert is None else convert(expected)
     np.testing.assert_allclose(result, expected, rtol=1e-3, atol=1e-3)
+
+
+def test_indices(monkeypatch, tmp_path, dem):
+    path, cells = dem
+    accum_file, slope_file, out = (tmp_path / f"{x}.tif" for x in ("accum", "slope", "out"))
+    run(monkeypatch, cli.flow_accumulation, path, accum_file, "-m", "Quinn")
+    run(monkeypatch, cli.terrain_attribute, path, slope_file, "-a", "slope_riserun", "-z", 2)
+    accum = rd.flow_accumulation(rd.flow_proportions_quinn(cells, -9999))
+    slope = rd.slope(cells, 30, -9999) * 2
+    for tool, args, expected in (
+        (cli.wetness_index, [], rd.topographic_wetness_index(accum, slope, 30)),
+        (cli.wetness_index, ["-m", 0.5], rd.topographic_wetness_index(accum, slope, 30, 0.5)),
+        (cli.stream_power_index, [], rd.stream_power_index(accum, slope, 30)),
+    ):
+        run(monkeypatch, tool, accum_file, slope_file, out, *args)
+        with rasterio.open(out) as src:
+            np.testing.assert_array_equal(src.read(1), expected)
+            assert np.isnan(src.nodata)
+            assert src.transform == TRANSFORM
 
 
 def test_history_grows(monkeypatch, tmp_path, dem, capsys):

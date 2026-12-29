@@ -26,8 +26,6 @@ int perform_algorithm(bool flipH, bool flipV, Raster<T> raster) {
     raster.grid.flip_vert();
   }
 
-  raster.grid.print_stamp(5);
-
   for (int y = 0; y < raster.grid.height(); y++) {
     for (int x = 0; x < raster.grid.width(); x++)
       // Unary plus causes 8-bit integers to be printed as numbers, rather than characters

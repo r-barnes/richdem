@@ -11,7 +11,7 @@ Every function in this module takes and returns ordinary NumPy arrays.
   ``9999`` work equally well.
 * Functions which return elevations leave NoData cells as they were. Functions
   which return other quantities mark them with NaN, except that flow
-  accumulation uses ``-1``.
+  accumulation and watershed labels use ``-1`` and flow directions use ``255``.
 
 RichDEM doesn't read files or track projections. Use a library such as
 `rasterio <https://rasterio.readthedocs.io>`_ for this.
@@ -48,6 +48,7 @@ __all__ = [
     "fill_spill_merge",
     "flow_accumulation",
     "flow_accumulation_from_d8",
+    "flow_directions_least_cost",
     "flow_proportions_d4",
     "flow_proportions_d8",
     "flow_proportions_dinf",
@@ -64,6 +65,9 @@ __all__ = [
     "resolve_flats",
     "show",
     "slope",
+    "stream_power_index",
+    "topographic_wetness_index",
+    "watersheds",
 ]
 
 #: Label of the ocean in a :py:class:`DepressionHierarchy`
@@ -443,6 +447,51 @@ def flow_accumulation_from_d8(
     )
 
 
+def flow_directions_least_cost(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Determine where each cell drains without altering the terrain.
+
+    Water leaves depressions along the lowest path out of them, so there's no need to
+    fill or breach them. From Metz et al. (2011).
+
+    Every cell drains and no directions form a loop. Cells drain to the neighbour which
+    is on the lowest path. This is usually, but not always, the steepest neighbour.
+
+    For instance::
+
+        flowdirs = rd.flow_directions_least_cost(dem, nodata=-9999)
+        accumulation = rd.flow_accumulation_from_d8(flowdirs, nodata=255)
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``uint8`` array in which 1-8 indicate flow to the corresponding neighbour.
+        Cells on the edge of the grid direct flow off of it. NoData cells are ``255``.
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_directions_least_cost(dem, _nodata(nodata, dem.dtype))
+
+
+def watersheds(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Label the cells which drain to the same place.
+
+    Each cell from which water leaves the terrain, on the edge of the grid or next to
+    NoData, has its own watershed, so many are tiny. Water moves as in
+    :py:func:`flow_directions_least_cost`, so there's no need to fill or breach
+    depressions. From Barnes et al. (2014).
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        An ``int32`` array of labels, which count up from 1. NoData cells are ``-1``.
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.watersheds(dem, _nodata(nodata, dem.dtype))
+
+
 def d8_from_arcgis(flowdirs: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
     """Convert D8 flow directions from the ArcGIS convention to RichDEM's.
 
@@ -582,6 +631,64 @@ def profile_curvature(
     """
     dem = _grid(dem, "DEM")
     return _richdem.profile_curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
+
+
+def topographic_wetness_index(
+    accumulation: np.ndarray,
+    slope: np.ndarray,
+    cell_size: Union[float, Sequence[float]] = 1,
+    min_slope: float = 0.001,
+) -> np.ndarray:
+    """Calculate where water tends to gather. Also called the compound topographic index.
+
+    From Beven and Kirkby (1979). This is ``ln(a / slope)``, where ``a`` is the specific
+    catchment area: the area upstream of a cell divided by the cell's width.
+
+    Args:
+        accumulation: Number of cells upstream of each cell, from
+            :py:func:`flow_accumulation` or :py:func:`flow_accumulation_from_d8`.
+            NoData cells are ``-1``.
+        slope: Rise over run, from :py:func:`slope`. NoData cells are NaN. Prefer
+            slopes of the original terrain, not those of filled depressions.
+        cell_size: Length of a cell's side, or its ``(width, height)``
+        min_slope: Lesser slopes are raised to this, since the index of flat cells would
+            otherwise be infinite
+
+    Returns:
+        A ``float32`` array in which NoData cells are NaN
+    """
+    accumulation = _grid(accumulation, "accumulation", dtype=np.float64)
+    slope = _grid(slope, "slope", dtype=np.float32)
+    return _richdem.topographic_wetness_index(
+        accumulation, slope, *_cell_size(cell_size), float(min_slope)
+    )
+
+
+def stream_power_index(
+    accumulation: np.ndarray,
+    slope: np.ndarray,
+    cell_size: Union[float, Sequence[float]] = 1,
+) -> np.ndarray:
+    """Calculate the erosive power of flowing water.
+
+    From Moore et al. (1991). This is ``a * slope``, where ``a`` is the specific
+    catchment area: the area upstream of a cell divided by the cell's width. Some authors
+    use its logarithm.
+
+    Args:
+        accumulation: Number of cells upstream of each cell, from
+            :py:func:`flow_accumulation` or :py:func:`flow_accumulation_from_d8`.
+            NoData cells are ``-1``.
+        slope: Rise over run, from :py:func:`slope`. NoData cells are NaN. Prefer
+            slopes of the original terrain, not those of filled depressions.
+        cell_size: Length of a cell's side, or its ``(width, height)``
+
+    Returns:
+        A ``float32`` array in which NoData cells are NaN
+    """
+    accumulation = _grid(accumulation, "accumulation", dtype=np.float64)
+    slope = _grid(slope, "slope", dtype=np.float32)
+    return _richdem.stream_power_index(accumulation, slope, *_cell_size(cell_size))
 
 
 @dataclass(frozen=True)

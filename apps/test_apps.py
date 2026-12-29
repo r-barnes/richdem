@@ -253,6 +253,44 @@ def test_terrain_properties(tmp_path):
         np.testing.assert_allclose(read(out)[1:-1, 1:-1], expected, rtol=1e-6)
 
 
+def test_least_cost_flowdirs_and_watersheds(tmp_path):
+    cells = np.full((4, 5), 9)
+    cells[1, 1] = 1
+    cells[2, 2:] = [3, 2, 0]
+    cells[0, 4] = 200
+    dem = write(tmp_path / "dem.tif", cells, nodata=200, dtype="uint8")
+    out = tmp_path / "out.tif"
+    run("rd_least_cost_flowdirs", dem, out)
+    flowdirs = read(out)
+    assert np.isnan(flowdirs[0, 4]) and np.isnan(flowdirs).sum() == 1
+    assert flowdirs[1, 1] == 6
+    assert (flowdirs[2, 2:] == 5).all()
+    assert "Watersheds = " in run("rd_watersheds", dem, out)
+    labels = read(out)
+    assert np.isnan(labels[0, 4]) and np.isnan(labels).sum() == 1
+    assert labels[1, 1] == labels[2, 2] == labels[2, 4] != labels[0, 0]
+
+
+@pytest.mark.parametrize("nodata", (-9999, np.nan))
+def test_flow_indices(tmp_path, nodata):
+    """Files can use any value of NoData. Areas are in square units, not cells."""
+    area = write(tmp_path / "area.tif", [[8, 16, nodata, 8]], nodata=nodata, cell=(2, 4))
+    slope = write(tmp_path / "slope.tif", [[0.5, 0, 1, nodata]], nodata=nodata, cell=(2, 4))
+    out = tmp_path / "out.tif"
+    width = np.sqrt(8)
+    none = np.nan
+    run("rd_wetness_index", area, slope, out)
+    expected = [[np.log(8 / width / 0.5), np.log(16 / width / 0.001), none, none]]
+    np.testing.assert_allclose(read(out), expected, rtol=1e-6)
+    run("rd_wetness_index", area, slope, out, "-m", 0.1)
+    expected[0][1] = np.log(16 / width / 0.1)
+    np.testing.assert_allclose(read(out), expected, rtol=1e-6)
+    run("rd_stream_power_index", area, slope, out)
+    np.testing.assert_allclose(read(out), [[8 / width * 0.5, 0, none, none]], rtol=1e-6)
+    wide = write(tmp_path / "wide.tif", [[1, 2, 3, 4, 5]])
+    assert "dimensions" in run("rd_wetness_index", area, wide, out, fails=True)
+
+
 def test_surface_area(tmp_path):
     dem = write(tmp_path / "dem.tif", [[5, 5, 5], [5, N, 5]], cell=(2, 3))
     out = run("rd_surface_area", dem)

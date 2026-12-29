@@ -65,6 +65,7 @@ Elevations                   Unchanged
 Flow accumulation            -1. Unlike NaN, integers can hold this
 Flow proportions             The first of the cell's nine values is -2
 D8 flow directions           255
+Watershed labels             -1. Other labels are positive
 Slope, aspect, and curvature NaN, since other numbers could be genuine results
 ============================ ==================================================
 

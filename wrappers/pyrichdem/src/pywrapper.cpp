@@ -278,6 +278,44 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
+  m.def("flow_directions_least_cost", [](const py::array &dem, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      auto flowdirs = new_grid<uint8_t>(in);
+      const auto iv = view(in);
+      const auto fv = mutable_view(flowdirs);
+      { py::gil_scoped_release release; flow_directions_least_cost(iv, fv, nd); }
+      return flowdirs;
+    });
+  });
+
+  m.def("watersheds", [](const py::array &dem, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      auto labels = new_grid<int32_t>(in);
+      const auto iv = view(in);
+      const auto lv = mutable_view(labels);
+      { py::gil_scoped_release release; watersheds(iv, lv, nd); }
+      return labels;
+    });
+  });
+
+  m.def("topographic_wetness_index", [](const CArray<double> &accum, const CArray<float> &slope, double cell_x, double cell_y, double min_slope){
+    auto out = new_grid<float>(accum);
+    const auto av = view(accum);
+    const auto sv = view(slope);
+    const auto ov = mutable_view(out);
+    { py::gil_scoped_release release; topographic_wetness_index(av, sv, ov, CellSize{cell_x, cell_y}, min_slope); }
+    return out;
+  });
+
+  m.def("stream_power_index", [](const CArray<double> &accum, const CArray<float> &slope, double cell_x, double cell_y){
+    auto out = new_grid<float>(accum);
+    const auto av = view(accum);
+    const auto sv = view(slope);
+    const auto ov = mutable_view(out);
+    { py::gil_scoped_release release; stream_power_index(av, sv, ov, CellSize{cell_x, cell_y}); }
+    return out;
+  });
+
   m.def("slope", [](const py::array &dem, double cell_x, double cell_y, const py::object &no_data){
     return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ slope(iv, ov, CellSize{cell_x, cell_y}, nd); });
   });

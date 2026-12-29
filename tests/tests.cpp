@@ -260,25 +260,6 @@ TEST_CASE_TEMPLATE("Flow accumulation is the same for every type", T, int32_t, i
 
 
 
-TEST_CASE("Topographic indices can be negative"){
-  //Both logarithms are -1 for the first cell, so this must not be the NoData value
-  Array2D<double> accum = {{1, -1}};
-  accum.set_no_data(-1);
-  const Array2D<double> spi_slope = {{std::exp(-1.)-0.001, 1}};
-  const Array2D<double> cti_slope = {{std::exp( 1.)-0.001, 1}};
-  Array2D<double> result;
-  ta_spi(accum, spi_slope, result, 1);
-  CHECK(result(0)==doctest::Approx(-1));
-  CHECK(!result.is_no_data(0));
-  CHECK(result.is_no_data(1));
-  ta_cti(accum, cti_slope, result, 1);
-  CHECK(result(0)==doctest::Approx(-1));
-  CHECK(!result.is_no_data(0));
-  CHECK(result.is_no_data(1));
-}
-
-
-
 TEST_CASE("Flipping and transposing"){
   Array2D<int> odd  = {{1,2,3},{4,5,6}};
   Array2D<int> even = {{1,2,3,4},{5,6,7,8}};
@@ -522,7 +503,6 @@ TEST_CASE("Checking depression filling") {
   SUBCASE("priority_flood_barnes2014_max_dep"){
     auto elevation = elevation_orig;
     priority_flood_barnes2014_max_dep<Topology::D8>(elevation,1);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("depressions/testdem1.1.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -530,7 +510,6 @@ TEST_CASE("Checking depression filling") {
   SUBCASE("priority_flood_barnes2014_max_dep"){
     auto elevation = elevation_orig;
     priority_flood_barnes2014_max_dep<Topology::D8>(elevation,2);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("depressions/testdem1.2.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -547,7 +526,6 @@ TEST_CASE("Checking depression breaching") {
   SUBCASE("Lindsay2016 Complete Breaching"){
     auto elevation = elevation_orig;
     complete_breaching_lindsay2016<Topology::D8>(elevation);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("breaching/testdem1.complete.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -555,7 +533,6 @@ TEST_CASE("Checking depression breaching") {
   SUBCASE("Lindsay2016 Selective Breaching (Length=2, Depth=9e99)"){
     auto elevation = elevation_orig;
     selective_breaching_lindsay2016<Topology::D8>(elevation,2,9999);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len2-depth9999.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -563,7 +540,6 @@ TEST_CASE("Checking depression breaching") {
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=9e99)"){
     auto elevation = elevation_orig;
     selective_breaching_lindsay2016<Topology::D8>(elevation,4,9999);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth9999.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -571,7 +547,6 @@ TEST_CASE("Checking depression breaching") {
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=2)"){
     auto elevation = elevation_orig;
     selective_breaching_lindsay2016<Topology::D8>(elevation,4,2);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth2.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -580,7 +555,6 @@ TEST_CASE("Checking depression breaching") {
     auto elevation = elevation_orig;
     selective_breaching_lindsay2016<Topology::D8>(elevation,4,2);
     fill_depressions_in_place<Topology::D8>(elevation);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth2-filldep.out");
     REQUIRE(elevation==manually_flooded);
   }
@@ -588,7 +562,6 @@ TEST_CASE("Checking depression breaching") {
   SUBCASE("Lindsay2016 Selective Breaching (Length=4, Depth=8)"){
     auto elevation = elevation_orig;
     selective_breaching_lindsay2016<Topology::D8>(elevation,4,8);
-    elevation.print_all();
     auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth8.out");
     REQUIRE(elevation==manually_flooded);
   }
