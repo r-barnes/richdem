@@ -13,12 +13,13 @@ from setuptools.command.build_ext import build_ext as _build_ext
 RICHDEM = "lib/richdem"
 
 COMPILE_ARGS = {
-    "msvc": ["/std:c++17", "/O2", "/openmp"],
+    "msvc": ["/std:c++17", "/O2"],
     "unix": ["-std=c++17", "-O3", "-fvisibility=hidden", "-Wno-unknown-pragmas"],
 }
 LINK_ARGS = {"msvc": [], "unix": []}
 
-# Apple's compiler doesn't come with OpenMP. RichDEM works without it.
+# Apple's compiler doesn't come with OpenMP and Microsoft's supports only an old version.
+# RichDEM works without it.
 if sys.platform.startswith("linux"):
     COMPILE_ARGS["unix"].append("-fopenmp")
     LINK_ARGS["unix"].append("-fopenmp")

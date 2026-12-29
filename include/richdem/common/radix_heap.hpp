@@ -12,29 +12,38 @@
 #include <vector>
 #include <tuple>
 
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
+
 namespace radix_heap {
 namespace internal {
-template<bool Is64bit> class find_bucket_impl;
 
-template<>
-class find_bucket_impl<false> {
- public:
-  static inline constexpr size_t find_bucket(uint32_t x, uint32_t last) {
-    return x == last ? 0 : 32 - __builtin_clz(x ^ last);
-  }
-};
+///Position of the highest set bit, counting from 1. `x` must not be 0.
+inline size_t highest_bit(uint64_t x) {
+#ifdef _MSC_VER
+  unsigned long i;
+  _BitScanReverse64(&i, x);
+  return i + 1;
+#else
+  return 64 - __builtin_clzll(x);
+#endif
+}
 
-template<>
-class find_bucket_impl<true> {
- public:
-  static inline constexpr size_t find_bucket(uint64_t x, uint64_t last) {
-    return x == last ? 0 : 64 - __builtin_clzll(x ^ last);
-  }
-};
+///Position of the lowest set bit, counting from 1, or 0 if no bits are set
+inline int lowest_bit(uint64_t x) {
+#ifdef _MSC_VER
+  unsigned long i;
+  return _BitScanForward64(&i, x) ? static_cast<int>(i) + 1 : 0;
+#else
+  return __builtin_ffsll(x);
+#endif
+}
 
 template<typename T>
-inline constexpr size_t find_bucket(T x, T last) {
-  return find_bucket_impl<sizeof(T) == 8>::find_bucket(x, last);
+inline size_t find_bucket(T x, T last) {
+  static_assert(std::is_unsigned_v<T>);
+  return x == last ? 0 : highest_bit(x ^ last);
 }
 
 template<typename KeyType, bool IsSigned> class encoder_impl_integer;
@@ -133,10 +142,7 @@ class bucket_flags {
   }
 
   size_t find_first_non_empty() const {
-    if (sizeof(flags_) == 8)
-      return __builtin_ffsll(flags_);
-
-    return __builtin_ffs(flags_);
+    return lowest_bit(flags_);
   }
 
   void swap(bucket_flags& a) {
