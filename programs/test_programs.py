@@ -35,6 +35,7 @@ def mpirun(processes, *args, fails=False):
         # Open MPI refuses to use more processes than there are cores, or to run as
         # root (which containers do), unless told otherwise
         "OMPI_MCA_rmaps_base_oversubscribe": "1",
+        "PRTE_MCA_rmaps_default_mapping_policy": ":oversubscribe",  # Open MPI 5
         "OMPI_ALLOW_RUN_AS_ROOT": "1",
         "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1",
     }
