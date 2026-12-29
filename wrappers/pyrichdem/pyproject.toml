@@ -1,15 +1,16 @@
 [build-system]
-requires = ["pybind11>=2.9.1", "setuptools>=61"]
+requires = ["pybind11>=2.9.1", "setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "richdem"
 description = "High-Performance Terrain Analysis"
 readme = "README.md"
-license = { text = "GPLv3" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE.txt"]
 authors = [{ name = "Richard Barnes", email = "rbarnes@umn.edu" }]
 keywords = ["GIS", "terrain", "hydrology", "geomorphology", "raster"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["numpy>=1.20"]
 dynamic = ["version"]
 classifiers = [
@@ -19,7 +20,6 @@ classifiers = [
   "Intended Audience :: Education",
   "Intended Audience :: End Users/Desktop",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: GIS",
   "Topic :: Scientific/Engineering :: Information Analysis",
@@ -42,6 +42,18 @@ rd_compare = "richdem.cli:compare"
 Homepage = "https://github.com/r-barnes/richdem"
 Documentation = "https://richdem.com"
 
+# Wheels are built by .github/workflows/publish.yml
+[tool.cibuildwheel]
+# 32-bit systems, Alpine Linux, and free-threaded Python can build from source
+skip = ["*-musllinux_*", "*-win32", "*_i686", "cp3??t-*"]
+# The tests of plots and the command-line tools, which need more packages, are skipped here
+# but are run by .github/workflows/tests.yml
+test-requires = ["pytest"]
+test-command = "pytest {package}/tests"
+
+[tool.cibuildwheel.macos]
+archs = ["x86_64", "arm64"]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-norecursedirs = ["lib"]

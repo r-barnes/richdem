@@ -1,1 +1,6 @@
-recursive-include lib *
+# The parts of RichDEM which the extension is compiled from
+recursive-include lib/richdem/include/richdem *.hpp
+recursive-include lib/richdem/include/cereal *
+recursive-include lib/richdem/src *.cpp *.h
+
+recursive-include tests *.py

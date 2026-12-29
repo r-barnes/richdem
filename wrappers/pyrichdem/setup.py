@@ -8,7 +8,8 @@ import setuptools
 from pybind11.setup_helpers import Pybind11Extension
 from setuptools.command.build_ext import build_ext as _build_ext
 
-# `lib/richdem` is a link to the root of the RichDEM repository
+# This directory links to the parts of RichDEM which are needed. Don't link to the root of
+# the repository: it contains this directory, so the package would contain itself.
 RICHDEM = "lib/richdem"
 
 COMPILE_ARGS = {
