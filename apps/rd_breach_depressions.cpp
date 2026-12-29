@@ -15,8 +15,9 @@
 using namespace richdem;
 
 struct Limits {
-  uint32_t length = std::numeric_limits<uint32_t>::max();
-  double depth    = std::numeric_limits<double>::infinity();
+  uint32_t length  = std::numeric_limits<uint32_t>::max();
+  double depth     = std::numeric_limits<double>::infinity();
+  bool constrained = false;
 };
 
 template <class T>
@@ -24,14 +25,19 @@ int perform_algorithm(
     std::string outputname,
     std::optional<Limits> limits,
     Topology topology,
+    double gradient,
     std::string analysis,
     Raster<T> raster) {
   auto& dem = raster.grid;
 
-  if (limits) {
-    breach_depressions_selective<T>(view(dem), view(dem), limits->length, limits->depth, no_data(dem), topology);
+  if (limits && limits->constrained) {
+    breach_depressions_constrained<T>(
+        view(dem), view(dem), limits->length, limits->depth, no_data(dem), topology, gradient);
+  } else if (limits) {
+    breach_depressions_selective<T>(
+        view(dem), view(dem), limits->length, limits->depth, no_data(dem), topology, gradient);
   } else {
-    breach_depressions<T>(view(dem), view(dem), no_data(dem), topology);
+    breach_depressions<T>(view(dem), view(dem), no_data(dem), topology, gradient);
   }
 
   write_raster(outputname, dem, raster.meta, analysis);
@@ -54,16 +60,33 @@ int main(int argc, char** argv) {
   const auto max_depth =
       app.add_option("-d,--max-depth", limits.depth, "Greatest amount by which a cell can be lowered")
           ->check(CLI::NonNegativeNumber);
+  const auto constrained = app.add_flag(
+      "-c,--constrained",
+      limits.constrained,
+      "Breach depressions which would exceed the limits as far as the limits permit");
+  double gradient = 0;
+  app.add_option(
+         "-g,--gradient",
+         gradient,
+         "How far channels fall with each cell. Requires floating-point elevations. By default, channels are flat.")
+      ->check(CLI::Range(0., std::numeric_limits<double>::max()));
   Topology topology = Topology::D8;
   add_topology(app, topology);
   app.footer(
-      "If limits are given, depressions which would exceed them aren't breached.\n"
+      "If limits are given, depressions which would exceed them aren't breached unless --constrained is used.\n"
       "Use rd_fill_depressions.exe on the output to fill them.");
+
+  app.callback([&]() {
+    if (*constrained && !*max_length && !*max_depth) {
+      throw CLI::ValidationError("--constrained", "This requires --max-length or --max-depth");
+    }
+  });
 
   CLI11_PARSE(app, argc, argv);
 
   const std::string analysis = print_richdem_header(argc, argv);
 
   const bool limited = *max_length || *max_depth;
-  return perform_algorithm(input, output, limited ? std::make_optional(limits) : std::nullopt, topology, analysis);
+  return perform_algorithm(
+      input, output, limited ? std::make_optional(limits) : std::nullopt, topology, gradient, analysis);
 }

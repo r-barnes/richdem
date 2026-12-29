@@ -126,6 +126,17 @@ Array2D<Work<T>> to_work(const GridView<const T> &grid, const std::optional<T> &
 ///Copy the result of an algorithm to the output, leaving NoData cells alone
 template<class T>
 void from_work(const Array2D<Work<T>> &work, const GridView<T> &out, const std::optional<T> &no_data){
+  if(no_data){
+    //Algorithms can make new elevations. Check these first since the output might be the input.
+    bool collides = false;
+    #pragma omp parallel for reduction(||:collides)
+    for(int64_t i=0;i<out.size();i++)
+      collides = collides || (!work.is_no_data(i) && equals_no_data(static_cast<T>(work(i)), no_data));
+    if(collides){
+      throw std::invalid_argument("The result has an elevation which is the same as NoData! Use a different NoData value.");
+    }
+  }
+
   #pragma omp parallel for
   for(int64_t i=0;i<out.size();i++)
     out.data[i] = work.is_no_data(i) ? *no_data : static_cast<T>(work(i));
@@ -302,13 +313,13 @@ void fill_small_depressions(GridView<const T> dem, GridView<T> out, uint64_t max
 
 
 template<class T>
-void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
+void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology, double gradient){
   auto work = to_work<T>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
 
   switch(topology){
-    case Topology::D8: breach_depressions_in_place<Topology::D8>(work); break;
-    case Topology::D4: breach_depressions_in_place<Topology::D4>(work); break;
+    case Topology::D8: breach_depressions_in_place<Topology::D8>(work, gradient); break;
+    case Topology::D4: breach_depressions_in_place<Topology::D4>(work, gradient); break;
     default: bad_enum("topology");
   }
 
@@ -319,7 +330,8 @@ void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_dat
 
 template<class T>
 void breach_depressions_selective(
-  GridView<const T> dem, GridView<T> out, uint32_t max_length, double max_depth, NoData<T> no_data, Topology topology
+  GridView<const T> dem, GridView<T> out, uint32_t max_length, double max_depth, NoData<T> no_data, Topology topology,
+  double gradient
 ){
   if(!(max_depth>=0)){
     throw std::invalid_argument("The maximum depth must not be negative!");
@@ -328,8 +340,30 @@ void breach_depressions_selective(
   check_same_size(dem, "The DEM", out, "the output");
 
   switch(topology){
-    case Topology::D8: selective_breaching_lindsay2016<Topology::D8>(work, max_length, max_depth); break;
-    case Topology::D4: selective_breaching_lindsay2016<Topology::D4>(work, max_length, max_depth); break;
+    case Topology::D8: selective_breaching_lindsay2016<Topology::D8>(work, max_length, max_depth, gradient); break;
+    case Topology::D4: selective_breaching_lindsay2016<Topology::D4>(work, max_length, max_depth, gradient); break;
+    default: bad_enum("topology");
+  }
+
+  from_work<T>(work, out, no_data);
+}
+
+
+
+template<class T>
+void breach_depressions_constrained(
+  GridView<const T> dem, GridView<T> out, uint32_t max_length, double max_depth, NoData<T> no_data, Topology topology,
+  double gradient
+){
+  if(!(max_depth>=0)){
+    throw std::invalid_argument("The maximum depth must not be negative!");
+  }
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+
+  switch(topology){
+    case Topology::D8: constrained_breaching_lindsay2016<Topology::D8>(work, max_length, max_depth, gradient); break;
+    case Topology::D4: constrained_breaching_lindsay2016<Topology::D4>(work, max_length, max_depth, gradient); break;
     default: bad_enum("topology");
   }
 
@@ -791,8 +825,9 @@ void fill_spill_merge(
 #define RICHDEM_INSTANTIATE(T)                                                                                             \
   template void   fill_depressions            <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                    \
   template void   fill_small_depressions      <T>(GridView<const T>, GridView<T>, uint64_t, NoData<T>, Topology);          \
-  template void   breach_depressions          <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                    \
-  template void   breach_depressions_selective<T>(GridView<const T>, GridView<T>, uint32_t, double, NoData<T>, Topology);  \
+  template void   breach_depressions            <T>(GridView<const T>, GridView<T>, NoData<T>, Topology, double); \
+  template void   breach_depressions_selective  <T>(GridView<const T>, GridView<T>, uint32_t, double, NoData<T>, Topology, double); \
+  template void   breach_depressions_constrained<T>(GridView<const T>, GridView<T>, uint32_t, double, NoData<T>, Topology, double); \
   template bool   has_depressions             <T>(GridView<const T>, NoData<T>, Topology);                                 \
   template void   flow_proportions_d8         <T>(GridView<const T>, float*, NoData<T>);                                   \
   template void   flow_proportions_d4         <T>(GridView<const T>, float*, NoData<T>);                                   \

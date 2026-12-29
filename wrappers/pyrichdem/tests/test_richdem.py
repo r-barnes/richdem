@@ -1,4 +1,5 @@
 import numpy as np
+import functools
 import pytest
 
 import reference as ref
@@ -417,6 +418,116 @@ def test_small_depressions():
     np.testing.assert_array_equal(rd.fill_small_depressions(dem, 2), rd.fill_depressions(dem))
     with pytest.raises(ValueError, match="negative"):
         rd.fill_small_depressions(dem, -1)
+
+
+def breach_functions(max_length=2**32, max_depth=np.inf):
+    yield rd.breach_depressions
+    for function in (rd.breach_depressions_selective, rd.breach_depressions_constrained):
+        yield functools.partial(function, max_length=max_length, max_depth=max_depth)
+
+
+@pytest.mark.parametrize("topology", ("D8", "D4"))
+def test_breaching_with_a_gradient(case, topology):
+    dem, valid = case
+    dem = with_nodata(dem, valid, -9999).astype(float)
+    options = {"nodata": -9999, "topology": topology}
+    results = [breach(dem, gradient=0.25, **options) for breach in breach_functions()]
+    for result in results:
+        assert not rd.has_depressions(result, **options)
+        np.testing.assert_array_equal(result, results[0])
+    # Every cell of a channel has a neighbour to which water falls, or is on the edge
+    lowered = results[0] < dem
+    lowest = np.min(
+        [
+            ref.shift(np.where(valid, results[0], -np.inf), n, -np.inf)
+            for n in ref.NEIGHBOURS[topology]
+        ],
+        axis=0,
+    )
+    assert (results[0] - lowest)[lowered].min(initial=np.inf) >= 0.25
+    # Channels are at least as deep as they'd be without a gradient
+    assert (results[0] <= rd.breach_depressions(dem, **options)).all()
+    for breach in breach_functions(6, 3.0):
+        if breach is not rd.breach_depressions:
+            assert (dem - breach(dem, gradient=0.25, **options)).max() <= 3
+
+
+def test_gradients_of_channels():
+    dem = np.full((3, 6), 9.0)
+    dem[1] = [9, 2, 2, 5, 4, 0]
+    for breach in breach_functions():
+        # The bottom of the depression stays flat
+        np.testing.assert_array_equal(breach(dem, gradient=0.5)[1], [9, 2, 2, 1.5, 1, 0])
+        np.testing.assert_array_equal(breach(dem)[1], [9, 2, 2, 2, 2, 0])
+        for gradient in (-1, np.nan, np.inf):
+            with pytest.raises(ValueError, match="gradient"):
+                breach(dem, gradient=gradient)
+        with pytest.raises(ValueError, match="floating-point"):
+            breach(dem.astype(int), gradient=1)
+        with pytest.raises(ValueError, match="precise"):
+            breach((dem + 5000).astype(np.float32), gradient=1e-5)
+    # The gradient counts towards the depth
+    for depth, selective, constrained in (
+        (3.5, [9, 2, 2, 1.5, 1, 0], [9, 2, 2, 1.5, 1, 0]),
+        (3, dem[1], [9, 2, 2, 2, 1.5, 0]),
+    ):
+        _, a, b = breach_functions(max_depth=depth)
+        np.testing.assert_array_equal(a(dem, gradient=0.5)[1], selective)
+        np.testing.assert_array_equal(b(dem, gradient=0.5)[1], constrained)
+
+
+def test_channels_which_cannot_be_represented():
+    def valley(wall, cells, dtype):
+        dem = np.full((3, len(cells)), wall, dtype)
+        dem[1] = cells
+        return dem
+
+    # Channels fall to where 32-bit elevations aren't precise enough
+    cells = [-1048570, -1048575.9375, -1048575.9375, -1048574, -1048574, -1048576]
+    dem = valley(-1048570, cells, np.float32)
+    for breach in breach_functions(max_depth=2.1875):
+        if breach is rd.breach_depressions or breach.func is rd.breach_depressions_selective:
+            with pytest.raises(ValueError, match="precise"):
+                breach(dem, topology="D4", gradient=0.125)
+        assert np.isfinite(breach(dem.astype(float), topology="D4", gradient=0.125)).all()
+
+    dem = valley(100, [100, 2, 2, 5, 4, 0], float)
+    for breach in breach_functions():
+        with pytest.raises(ValueError, match="too large"):
+            breach(dem, gradient=1e308)
+
+    # Channels must not become NoData
+    dem = valley(9, [9, 2, 2, 6, 4, 0], int)
+    with pytest.raises(ValueError, match="NoData"):
+        rd.breach_depressions_constrained(dem, 100, 3, nodata=3, topology="D4")
+    for breach in breach_functions():
+        with pytest.raises(ValueError, match="NoData"):
+            breach(dem.astype(float), nodata=1.5, gradient=0.5)
+    for function in (rd.fill_depressions_epsilon, rd.resolve_flats):
+        flat = valley(9, [9, 2, 2, 2, 2, 9], float)
+        result = function(flat)
+        raised = result[result != flat]
+        if raised.size:
+            with pytest.raises(ValueError, match="NoData"):
+                function(flat, nodata=raised[0])
+
+
+def test_constrained_breaching():
+    dem = np.full((3, 6), 9)
+    dem[1] = [9, 2, 6, 5, 4, 0]
+    for limits, expected in (
+        ((9, np.inf), [9, 2, 2, 2, 2, 0]),
+        ((0, np.inf), dem[1]),
+        ((1, np.inf), [9, 2, 5, 5, 4, 0]),
+        ((9, 2), [9, 2, 4, 4, 4, 0]),
+    ):
+        # Pits are raised first, but this one has a flat bottom
+        flat = np.insert(dem, 1, dem[:, 1], axis=1)
+        result = rd.breach_depressions_constrained(flat, *limits)
+        np.testing.assert_array_equal(result[1], np.insert(expected, 1, 2))
+    for limits in ((-1, 5), (3, -1), (3, np.nan)):
+        with pytest.raises(ValueError):
+            rd.breach_depressions_constrained(dem, *limits)
 
 
 def test_selective_breaching():

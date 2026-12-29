@@ -95,6 +95,7 @@ def test_options(tool):
         ("rd_breach_depressions", ["-l", 4, "-d", 9, "-t", "D4"]),
         ("rd_breach_depressions", ["-l", 4]),
         ("rd_breach_depressions", ["-d", 9]),
+        ("rd_breach_depressions", ["-c", "-l", 4, "-d", 9]),
         ("rd_flow_directions_least_cost", []),
         ("rd_watersheds", []),
         *(
@@ -132,6 +133,8 @@ def test_results(tmp_path, dem, tool, args):
 def test_gradient(tmp_path, dem):
     if "uint8" not in rasterio.open(dem).dtypes:
         check(*both(tmp_path, "rd_fill_depressions", "-g", dem))
+        check(*both(tmp_path, "rd_breach_depressions", "-g", 0.5, dem))
+        check(*both(tmp_path, "rd_breach_depressions", "-g", 0.5, "-c", "-d", 9, dem))
         return
     for program in (APPS / "rd_fill_depressions.exe", SCRIPTS / "rd_fill_depressions"):
         ret = subprocess.run([program, "-g", dem, tmp_path / "out.tif"], capture_output=True)

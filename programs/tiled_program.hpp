@@ -24,12 +24,26 @@
         template<class F> void for_grids(F f);
       };
 
+  Some algorithms need to consult the other tiles several times. These also have
+
+        //How many times solve() is needed. This may depend on the program's options, but
+        //must be the same for all tiles.
+        static int rounds();
+
+        //Use the solution of a round (0 is the first) to make the summary for the next
+        Summary proceed(int round, const Solution &solution);
+
+        //As above, but for a particular round
+        static std::vector<Solution> solve(int round, const std::vector<Summary> &tiles, int grid_width);
+
+  finish() is given the solution of the last round.
+
       int main(int argc, char **argv){
         return run_tiled_program<Algorithm>(argc, argv, "Name of algorithm", "Citation");
       }
 
   Each process summarizes its own tiles, process 0 solves, and then each process
-  finishes its own tiles.
+  finishes its own tiles. If there are several rounds, this happens repeatedly.
 */
 #pragma once
 
@@ -51,6 +65,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -68,6 +83,20 @@ namespace tiled_program {
 struct UsageError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
+
+///An option which only one of the programs has
+struct Flag {
+  std::string name;       ///< Including the leading dashes
+  std::string value;      ///< What to call the flag's value in the help; empty if it doesn't take one
+  std::string help;
+  std::function<void(const std::string&)> set; ///< Called with the value. Throws UsageError if it's invalid.
+};
+
+///Whether an algorithm needs more than one round
+template<class A, class = void>
+struct HasRounds : std::false_type {};
+template<class A>
+struct HasRounds<A, std::void_t<decltype(A::rounds())>> : std::true_type {};
 
 struct Options {
   bool help        = false;
@@ -101,7 +130,7 @@ inline bool contains(const std::string &s, const std::string &part){
   return s.find(part)!=std::string::npos;
 }
 
-inline Options parse_options(const int argc, char **argv){
+inline Options parse_options(const int argc, char **argv, const std::vector<Flag> &flags){
   Options ret;
   std::vector<std::string> positional;
 
@@ -122,7 +151,13 @@ inline Options parse_options(const int argc, char **argv){
 
   for(int i=1;i<argc;i++){
     const std::string arg = argv[i];
-    if(arg=="--help"){
+    const auto flag = std::find_if(flags.begin(), flags.end(), [&](const Flag &f){ return f.name==arg; });
+    if(flag!=flags.end()){
+      if(!flag->value.empty() && ++i>=argc){
+        throw UsageError("'"+arg+"' must be followed by a value.");
+      }
+      flag->set(argv[i]);
+    } else if(arg=="--help"){
       ret.help = true;
     } else if(arg=="--bwidth" || arg=="-w"){
       ret.tile_width = size(++i);
@@ -353,6 +388,7 @@ void run(Communicator &comm, const Options &options, const TileGrid &grid, const
     bool flip_x = false;
     bool flip_y = false;
     Algorithm algorithm;
+    std::vector<typename Algorithm::Solution> solutions; //From each round so far
   };
   std::vector<Work> work;
 
@@ -376,14 +412,10 @@ void run(Communicator &comm, const Options &options, const TileGrid &grid, const
     return summary;
   };
 
-  //Summarize tiles
-  std::vector<typename Algorithm::Summary> summaries;
-  for(const auto i: comm.my_items(grid.tiles.size())){
-    work.push_back({grid.tiles[i]});
-    auto &w = work.back();
-    summaries.push_back(summarize(w));
+  //Set aside or recover what an algorithm holds on to while other tiles are processed
+  const auto put_away = [&](Work &w){
     if(options.retention=="@retain"){
-      continue;
+      return;
     }
     if(options.retention!="@evict"){
       io.start();
@@ -391,37 +423,90 @@ void run(Communicator &comm, const Options &options, const TileGrid &grid, const
       io.stop();
     }
     w.algorithm = Algorithm(); //Free its memory
-  }
-  report("First stage");
-
-  //Solve for the effects of tiles on each other
-  summaries = comm.gather(std::move(summaries), grid.tiles.size());
-  std::vector<typename Algorithm::Solution> solutions;
-  if(comm.rank()==0){
-    calc.start();
-    std::vector<typename Algorithm::Summary> all(static_cast<size_t>(grid.grid_width)*grid.grid_height);
-    for(size_t i=0;i<summaries.size();i++)
-      all[grid.tiles[i].position] = std::move(summaries[i]);
-    auto solved = Algorithm::solve(all, grid.grid_width);
-    for(const auto &tile: grid.tiles)
-      solutions.push_back(std::move(solved.at(tile.position)));
-    calc.stop();
-  }
-  report("Solver");
-  solutions = comm.scatter(std::move(solutions), grid.tiles.size());
-
-  //Finish tiles
-  for(size_t i=0;i<work.size();i++){
-    auto &w = work[i];
+  };
+  const auto proceed = [&](Work &w, const int round){
+    if constexpr(HasRounds<Algorithm>::value){
+      calc.start();
+      auto summary = w.algorithm.proceed(round, w.solutions[round]);
+      calc.stop();
+      return summary;
+    } else {
+      (void)w; (void)round;
+      return typename Algorithm::Summary();
+    }
+  };
+  const auto take_out = [&](Work &w){
     if(options.retention=="@evict"){
       summarize(w);
+      for(int round=0;round+1<static_cast<int>(w.solutions.size());round++)
+        proceed(w, round);
     } else if(options.retention!="@retain"){
       io.start();
       for_caches(w.tile, w.algorithm, [](const std::string &filename, auto &g){ load_cache(filename, g); });
       io.stop();
     }
+  };
+
+  int rounds = 1;
+  if constexpr(HasRounds<Algorithm>::value){
+    rounds = Algorithm::rounds();
+  }
+
+  //Summarize tiles
+  std::vector<typename Algorithm::Summary> summaries;
+  for(const auto i: comm.my_items(grid.tiles.size())){
+    work.push_back({grid.tiles[i]});
+    summaries.push_back(summarize(work.back()));
+    put_away(work.back());
+  }
+  report("First stage");
+
+  for(int round=0;round<rounds;round++){
+    if(round>0){
+      summaries.clear();
+      for(auto &w: work){
+        take_out(w);
+        summaries.push_back(proceed(w, round-1));
+        put_away(w);
+      }
+      report("Round "+std::to_string(round+1));
+    }
+
+    //Solve for the effects of tiles on each other
+    summaries = comm.gather(std::move(summaries), grid.tiles.size());
+    std::vector<typename Algorithm::Solution> solutions;
+    if(comm.rank()==0){
+      calc.start();
+      std::vector<typename Algorithm::Summary> all(static_cast<size_t>(grid.grid_width)*grid.grid_height);
+      for(size_t i=0;i<summaries.size();i++)
+        all[grid.tiles[i].position] = std::move(summaries[i]);
+      std::vector<typename Algorithm::Solution> solved;
+      if constexpr(HasRounds<Algorithm>::value){
+        solved = Algorithm::solve(round, all, grid.grid_width);
+      } else {
+        solved = Algorithm::solve(all, grid.grid_width);
+      }
+      for(const auto &tile: grid.tiles)
+        solutions.push_back(std::move(solved.at(tile.position)));
+      calc.stop();
+    }
+    report("Solver");
+    solutions = comm.scatter(std::move(solutions), grid.tiles.size());
+
+    for(size_t i=0;i<work.size();i++){
+      //Only evicted tiles need to repeat earlier rounds
+      if(options.retention!="@evict" && round>0){
+        work[i].solutions.back() = typename Algorithm::Solution();
+      }
+      work[i].solutions.push_back(std::move(solutions[i]));
+    }
+  }
+
+  //Finish tiles
+  for(auto &w: work){
+    take_out(w);
     calc.start();
-    auto result = w.algorithm.finish(solutions[i]);
+    auto result = w.algorithm.finish(w.solutions.back());
     calc.stop();
     io.start();
     flip(result, w.flip_x, w.flip_y);
@@ -457,7 +542,9 @@ inline const char *HELP =
 }
 
 template<template<class> class Algorithm>
-int run_tiled_program(int argc, char **argv, const std::string &name, const std::string &citation){
+int run_tiled_program(
+  int argc, char **argv, const std::string &name, const std::string &citation, const std::vector<tiled_program::Flag> &flags = {}
+){
   using namespace tiled_program;
 
   Communicator comm(argc, argv);
@@ -466,7 +553,7 @@ int run_tiled_program(int argc, char **argv, const std::string &name, const std:
   //All of the processes get the same arguments, so they all come to the same conclusion
   Options options;
   try {
-    options = parse_options(argc, argv);
+    options = parse_options(argc, argv, flags);
   } catch (const UsageError &e){
     if(is_main){
       std::cerr<<"E "<<e.what()<<"\nUse '--help' to show help."<<std::endl;
@@ -476,6 +563,11 @@ int run_tiled_program(int argc, char **argv, const std::string &name, const std:
   if(options.help){
     if(is_main){
       std::cout<<name<<"\n"<<citation<<"\n\n"<<HELP<<std::endl;
+      if(!flags.empty()){
+        std::cout<<"Options for this program:\n";
+      }
+      for(const auto &f: flags)
+        std::cout<<"  "<<f.name<<(f.value.empty() ? "" : " <"+f.value+">")<<"\n      "<<f.help<<"\n";
     }
     return 0;
   }

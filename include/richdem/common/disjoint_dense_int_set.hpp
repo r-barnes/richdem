@@ -1,6 +1,10 @@
 #pragma once
 
 #include <cassert>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 
@@ -21,24 +25,24 @@ class DisjointDenseIntSet {
   //When a set value X is passed to the data structure, this checks to see if
   //the set exists. If not, the set is created, along with all the sets between
   //the old maximum set id and X.
-  void check_size(const uint32_t newN){
-    if(newN < rank.size()) {             // Does the set exist?
+  void check_size(const uint32_t new_n){
+    if(new_n < rank.size()) {             // Does the set exist?
       return;                            // Yup.
     }
 
     // The set didn't exist. Let's expand the dense set
     const auto old_size = rank.size(); //Get old maximum set value
 
-    // Resize so that `newN` is a valid value. None of the new sets have
+    // Resize so that `new_n` is a valid value. None of the new sets have
     // children.
-    rank.resize(newN + 1, 0);
+    rank.resize(new_n + 1, 0);
 
-    // Resize so that `newN` is a valid value
-    parent.resize(newN+1);
+    // Resize so that `new_n` is a valid value
+    parent.resize(new_n+1);
 
     //Ensure that each new set is its own parent since they have not yet been
     //merged.
-    for(auto i = old_size; i < newN+1; i++) {
+    for(auto i = old_size; i < new_n+1; i++) {
       parent[i] = i;
     }
   }
@@ -123,7 +127,7 @@ class DisjointDenseIntSet {
 
     parent[roota] = rootb;
     if(rank[roota] == rank[rootb]){
-      rank[roota]++;
+      rank[rootb]++;
     }
   }
 

@@ -131,6 +131,28 @@ TEST_CASE_TEMPLATE("Breaching", T, double, int16_t, uint8_t){
       if(!dem.is_no_data(i)){
         CHECK(dem(i)-selective(i)<=3);
       }
+
+    //The same goes for constrained breaching
+    auto constrained = dem;
+    constrained_breaching_lindsay2016<Topology::D8>(constrained, width*height, 20);
+    CHECK(constrained==complete);
+    constrained = dem;
+    constrained_breaching_lindsay2016<Topology::D8>(constrained, 1+gen()%5, 3);
+    for(int i=0;i<width*height;i++){
+      if(!dem.is_no_data(i)){
+        CHECK(dem(i)-constrained(i)<=3);
+      }
+    }
+
+    //Filling what remains never raises cells above where filling alone would
+    auto filled = dem;
+    fill_depressions_in_place<Topology::D8>(filled);
+    fill_depressions_in_place<Topology::D8>(constrained);
+    for(int i=0;i<width*height;i++){
+      if(!dem.is_no_data(i)){
+        CHECK(constrained(i)<=filled(i));
+      }
+    }
   }
 }
 

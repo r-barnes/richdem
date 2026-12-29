@@ -565,6 +565,13 @@ TEST_CASE("Checking depression breaching") {
     auto manually_flooded = load_grid<int>("breaching/testdem1.selective-len4-depth8.out");
     REQUIRE(elevation==manually_flooded);
   }
+
+  SUBCASE("Lindsay2016 Constrained Breaching (Length=4, Depth=3)"){
+    auto elevation = elevation_orig;
+    constrained_breaching_lindsay2016<Topology::D8>(elevation,4,3);
+    auto manually_breached = load_grid<int>("breaching/testdem1.constrained-len4-depth3.out");
+    REQUIRE(elevation==manually_breached);
+  }
 }
 
 TEST_CASE("Checking flow accumulation") {

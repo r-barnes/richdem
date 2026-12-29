@@ -39,6 +39,7 @@ __all__ = [
     "Depressions",
     "aspect",
     "breach_depressions",
+    "breach_depressions_constrained",
     "breach_depressions_selective",
     "check_flow_proportions",
     "curvature",
@@ -208,6 +209,7 @@ def breach_depressions(
     dem: np.ndarray,
     nodata: Optional[Number] = None,
     topology: str = "D8",
+    gradient: float = 0,
 ) -> np.ndarray:
     """Carve a channel from the bottom of each depression to a lower cell.
 
@@ -219,13 +221,26 @@ def breach_depressions(
             into these.
         topology: Whether water can move to all 8 neighbours (``D8``) or only the
             4 which share an edge (``D4``)
+        gradient: How far channels fall with each cell, regardless of whether they move
+            diagonally. If this isn't zero, it's rounded up to a number with few digits,
+            which is at most 1.5 times as large, and elevations must be floating-point.
+            Only channels slope: other flat areas stay flat.
 
     Returns:
         Elevations without depressions
     """
     dem = _grid(dem, "DEM")
     topo = _choice(_richdem.Topology, topology, "topology")
-    return _richdem.breach_depressions(dem, _nodata(nodata, dem.dtype), topo)
+    return _richdem.breach_depressions(
+        dem, _nodata(nodata, dem.dtype), topo, float(gradient)
+    )
+
+
+def _max_length(max_length: int) -> int:
+    if max_length < 0:
+        raise ValueError("max_length must not be negative")
+    # No channel can be longer than this, since grids can't have so many cells
+    return min(max_length, 2**32 - 1)
 
 
 def breach_depressions_selective(
@@ -234,6 +249,7 @@ def breach_depressions_selective(
     max_depth: float,
     nodata: Optional[Number] = None,
     topology: str = "D8",
+    gradient: float = 0,
 ) -> np.ndarray:
     """Breach only those depressions which don't need a long or deep channel.
 
@@ -249,18 +265,57 @@ def breach_depressions_selective(
             into these.
         topology: Whether water can move to all 8 neighbours (``D8``) or only the
             4 which share an edge (``D4``)
+        gradient: How far channels fall with each cell, regardless of whether they move
+            diagonally. If this isn't zero, it's rounded up to a number with few digits,
+            which is at most 1.5 times as large, and elevations must be floating-point.
+            Only channels slope: other flat areas stay flat. This counts towards
+            ``max_depth``.
 
     Returns:
         Elevations with fewer depressions
     """
     dem = _grid(dem, "DEM")
     topo = _choice(_richdem.Topology, topology, "topology")
-    if max_length < 0:
-        raise ValueError("max_length must not be negative")
-    # No channel can be longer than this, since grids can't have so many cells
-    max_length = min(max_length, 2**32 - 1)
     return _richdem.breach_depressions_selective(
-        dem, max_length, float(max_depth), _nodata(nodata, dem.dtype), topo
+        dem, _max_length(max_length), float(max_depth), _nodata(nodata, dem.dtype), topo, float(gradient)
+    )
+
+
+def breach_depressions_constrained(
+    dem: np.ndarray,
+    max_length: int,
+    max_depth: float,
+    nodata: Optional[Number] = None,
+    topology: str = "D8",
+    gradient: float = 0,
+) -> np.ndarray:
+    """Breach depressions as far as limits on the length and depth of channels permit.
+
+    Each depression is drained to the lowest level for which its channel respects the
+    limits. This leaves shallower depressions. To eliminate them, use
+    :py:func:`fill_depressions` on the result.
+
+    Args:
+        dem: Elevations
+        max_length: Greatest number of cells which a channel can lower
+        max_depth: Greatest amount by which a cell can be lowered. Can be ``np.inf``.
+        nodata: Value of cells which aren't part of the terrain. Water can drain
+            into these.
+        topology: Whether water can move to all 8 neighbours (``D8``) or only the
+            4 which share an edge (``D4``)
+        gradient: How far channels fall with each cell, regardless of whether they move
+            diagonally. If this isn't zero, it's rounded up to a number with few digits,
+            which is at most 1.5 times as large, and elevations must be floating-point.
+            Only channels slope: other flat areas stay flat. This counts towards
+            ``max_depth``.
+
+    Returns:
+        Elevations with fewer and shallower depressions
+    """
+    dem = _grid(dem, "DEM")
+    topo = _choice(_richdem.Topology, topology, "topology")
+    return _richdem.breach_depressions_constrained(
+        dem, _max_length(max_length), float(max_depth), _nodata(nodata, dem.dtype), topo, float(gradient)
     )
 
 

@@ -42,5 +42,5 @@ that the results are identical to those of processing the whole DEM at once. The
 tiles as small as one cell, *NoData* within tiles and across their edges, and missing
 tiles.
 
-`programs/test_programs.py` runs `parallel_priority_flood` and `parallel_d8_accum` using
+`programs/test_programs.py` runs `parallel_priority_flood`, `parallel_d8_accum`, and `parallel_breach` using
 MPI and checks their output against independent implementations.

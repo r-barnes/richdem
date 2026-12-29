@@ -110,10 +110,17 @@ C++:
   and the matching `FA_` functions are gone. Use `fm_d8`, `fm_d4`, `fm_rho8`, `fm_rho4`,
   and `fm_dinfinity`.
 * `flow_accumulation_from_d8` takes flat arrays and accumulates flow into edge cells.
-* `Lindsay2016()` and its modes are gone. Use `complete_breaching_lindsay2016()` or
-  `selective_breaching_lindsay2016()`, followed by `fill_depressions_in_place()` or
-  `fill_depressions_epsilon_in_place()` if need be. Constrained breaching has been removed since it
-  dug channels deeper than its limit. `rd_breach_depressions.exe` takes new arguments.
+* `Lindsay2016()` and its modes are gone. Use `complete_breaching_lindsay2016()`,
+  `selective_breaching_lindsay2016()`, or `constrained_breaching_lindsay2016()`, followed by
+  `fill_depressions_in_place()` or `fill_depressions_epsilon_in_place()` if need be.
+  `rd_breach_depressions.exe` takes new arguments.
+* Constrained breaching respects its limits. Previously, channels were dug deeper than the
+  limit and limits on length were ignored. Each depression is now drained to the lowest
+  level which the limits permit.
+* Breaching functions take an optional `gradient`, which is how far channels fall with each
+  cell. It's zero by default. This replaces `eps_gradients`.
+* Functions which make new elevations, such as those for breaching, epsilon filling, and
+  resolving flats, raise an error if one of these is the same as NoData.
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
@@ -152,6 +159,8 @@ Python:
 
 Tiled programs:
 
+* Add `parallel_breach`, which breaches depressions using channels of limited length and
+  depth. Channels can be made to slope so that they don't need flat resolution. See `richdem/tiled/breach_depressions.hpp`.
 * `parallel_priority_flood` drains water into NoData cells in the interior of a DEM.
   Previously, it filled them and the surrounding area.
 * `parallel_priority_flood` accepts tiles of any size.
