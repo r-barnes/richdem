@@ -13,7 +13,7 @@ namespace richdem {
 
 static const float d8_to_dinf[9]={-1, 4*M_PI/4, 3*M_PI/4, 2*M_PI/4, 1*M_PI/4, 0, 7*M_PI/4, 6*M_PI/4, 5*M_PI/4};
 
-static float dinf_masked_FlowDir(
+static float dinf_masked_flow_dir(
   const Array2D<int32_t> &flat_resolution_mask,
   const Array2D<int32_t> &groups,
   const int x,
@@ -89,10 +89,10 @@ void dinf_flow_flats(
   for(int x=1;x<flat_resolution_mask.width()-1;x++){
     progress.update( x*flat_resolution_mask.height() );
     for(int y=1;y<flat_resolution_mask.height()-1;y++)
-      if(flat_resolution_mask.isNoData(x,y)){
+      if(flat_resolution_mask.is_no_data(x,y)){
         continue;
       } else if(flowdirs(x,y)==NO_FLOW){
-        flowdirs(x,y)=dinf_masked_FlowDir(flat_resolution_mask,groups,x,y);
+        flowdirs(x,y)=dinf_masked_flow_dir(flat_resolution_mask,groups,x,y);
       }
   }
   RDLOG_TIME_USE<<"Succeeded in "<<progress.stop()<<" s";
@@ -106,7 +106,7 @@ void resolve_flats_barnes_dinf(
   dinf_flow_directions(elevations,flowdirs);
 
   Array2D<int32_t> flat_mask,labels;
-  GetFlatMask(elevations,flat_mask,labels);
+  get_flat_mask(elevations,flat_mask,labels);
 
   dinf_flow_flats(flat_mask,labels,flowdirs);
 }

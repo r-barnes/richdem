@@ -12,7 +12,7 @@ namespace richdem {
 
 typedef std::deque<grid_cell> flat_type;
 
-void FindFlats(
+void find_flats(
 	const Array2D<uint8_t> &flowdirs,
 	flat_type &flats
 ){
@@ -24,7 +24,7 @@ void FindFlats(
 }
 
 template<class T>
-void GradientTowardsLower(
+void gradient_towards_lower(
 	const Array2D<T>       &elevations,
 	const Array2D<uint8_t> &flowdirs,
 	flat_type              &flats,
@@ -44,7 +44,7 @@ void GradientTowardsLower(
 			int y=flats[i].y;
 			for(int n=1;n<=8;n++){
 				if(	elevations(x+dx[n],y+dy[n])<elevations(x,y) &&
-					flowdirs(x+dx[n],y+dy[n])!=NO_FLOW && !flowdirs.isNoData(x+dx[n],y+dy[n])
+					flowdirs(x+dx[n],y+dy[n])!=NO_FLOW && !flowdirs.is_no_data(x+dx[n],y+dy[n])
 				){
 					increment_elevation=false;
 					break;
@@ -66,7 +66,7 @@ void GradientTowardsLower(
 }
 
 template<class T>
-void GradientAwayFromHigher(
+void gradient_away_from_higher(
 	const Array2D<T>       &elevations,
 	const Array2D<uint8_t> &flowdirs,
 	flat_type              &flats,
@@ -116,7 +116,7 @@ void GradientAwayFromHigher(
 }
 
 template<class T>
-void CombineGradients(
+void combine_gradients(
 	Array2D<T>             &elevations,
 	const Array2D<int32_t> &inc1,
 	const Array2D<int32_t> &inc2,
@@ -131,17 +131,17 @@ void CombineGradients(
 
 
 template<class T>
-void GarbrechtAlg(Array2D<T> &elevations, Array2D<uint8_t> &flowdirs){
+void garbrecht_alg(Array2D<T> &elevations, Array2D<uint8_t> &flowdirs){
   Timer flat_resolution_timer;
 
   flat_resolution_timer.start();
   flat_type flats;
-  FindFlats(flowdirs,flats);
+  find_flats(flowdirs,flats);
 
   Array2D<int32_t> inc1, inc2;
-  GradientTowardsLower  (elevations, flowdirs, flats, inc1);
-  GradientAwayFromHigher(elevations, flowdirs, flats, inc2);
-  CombineGradients(elevations, inc1, inc2, 0.001);
+  gradient_towards_lower  (elevations, flowdirs, flats, inc1);
+  gradient_away_from_higher(elevations, flowdirs, flats, inc2);
+  combine_gradients(elevations, inc1, inc2, 0.001);
   flat_resolution_timer.stop();
 
   d8_flow_directions(elevations,flowdirs);

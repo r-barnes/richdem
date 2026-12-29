@@ -16,7 +16,7 @@ using namespace richdem;
 typedef uint8_t flowdirs_t;
 
 template<class T>
-void ProcessFlat(
+void process_flat(
   A2Array2D<T>          &dem,
   A2Array2D<flowdirs_t> &fds,
   const int x0,
@@ -38,7 +38,7 @@ void ProcessFlat(
       if(!dem.in_grid(nx,ny)){
         continue;
       }
-      if(dem.isEdgeCell(nx,ny)){
+      if(dem.is_edge_cell(nx,ny)){
         continue;
       }
       if(fds(nx,ny)!=NO_FLOW){
@@ -48,7 +48,7 @@ void ProcessFlat(
         continue;
       }
 
-      if(dem(nx,ny)<flat_height || dem.isNoData(nx,ny)){
+      if(dem(nx,ny)<flat_height || dem.is_no_data(nx,ny)){
         fds(c.first,c.second) = n;
         continue;
       }
@@ -65,7 +65,7 @@ void ProcessFlat(
 }
 
 template<class T>
-static int d8EdgeFlow(const A2Array2D<T> &elevations, const int x, const int y){
+static int d8_edge_flow(const A2Array2D<T> &elevations, const int x, const int y){
   if(x==0 && y==0){
     return 2;
   } else if(x==0 && y==elevations.width()-1){
@@ -90,7 +90,7 @@ static int d8EdgeFlow(const A2Array2D<T> &elevations, const int x, const int y){
 
 
 template<class T>
-void Master(std::string layoutfile, int cachesize, std::string tempfile_name, std::string output_filename, std::string flip_style){
+void master(std::string layoutfile, int cachesize, std::string tempfile_name, std::string output_filename, std::string flip_style){
   Timer total_time;
   total_time.start();
 
@@ -106,34 +106,34 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
     dem.flipV = true;
   }
 
-  dem.printStamp(5);
+  dem.print_stamp(5);
 
   A2Array2D<flowdirs_t> fds(temp_fds_name,dem,cachesize);
 
-  fds.setNoData(FLOWDIR_NO_DATA);
-  fds.setAll(NO_FLOW);
+  fds.set_no_data(FLOWDIR_NO_DATA);
+  fds.set_all(NO_FLOW);
 
   int processed_cells = 0;
   int processed_tiles = 0;
 
-  for(int32_t ty=0;ty<dem.heightInTiles();ty++)
-  for(int32_t tx=0;tx<dem.widthInTiles(); tx++){
-    if(dem.isNullTile(tx,ty)){
+  for(int32_t ty=0;ty<dem.height_in_tiles();ty++)
+  for(int32_t tx=0;tx<dem.width_in_tiles(); tx++){
+    if(dem.is_null_tile(tx,ty)){
       continue;
     }
 
-    double est_total_time = (total_time.lap()/(double)processed_tiles)*(double)dem.notNullTiles();
+    double est_total_time = (total_time.lap()/(double)processed_tiles)*(double)dem.not_null_tiles();
     double time_left      = est_total_time-total_time.lap();
-    std::cerr<<"p Processed: "<<processed_tiles<<" of "<<dem.notNullTiles()<<" tiles "
+    std::cerr<<"p Processed: "<<processed_tiles<<" of "<<dem.not_null_tiles()<<" tiles "
              <<time_left<<"s/"<<est_total_time<<"s ("<<(time_left/3600)<<"hr/"<<(est_total_time/3600)<<"hr)"<<std::endl;
 
     processed_tiles++;
 
-    for(int py=0;py<dem.tileHeight(tx,ty);py++)
-    for(int px=0;px<dem.tileWidth(tx,ty); px++){
+    for(int py=0;py<dem.tile_height(tx,ty);py++)
+    for(int px=0;px<dem.tile_width(tx,ty); px++){
 
-      const int y = ty*dem.stdTileHeight()+py;
-      const int x = tx*dem.stdTileWidth() +px;
+      const int y = ty*dem.std_tile_height()+py;
+      const int x = tx*dem.std_tile_width() +px;
 
       processed_cells++;
 
@@ -141,7 +141,7 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
         continue;
       }
 
-      if(dem.isNoData(tx,ty,px,py)){
+      if(dem.is_no_data(tx,ty,px,py)){
         fds(tx,ty,px,py) = FLOWDIR_NO_DATA;
         continue;
       }
@@ -155,7 +155,7 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
       for(int n=1;n<=8;n++){
         const int nx = x+dx[n];
         const int ny = y+dy[n];
-        if(!dem.in_grid(nx,ny) || dem.isNoData(nx,ny)){
+        if(!dem.in_grid(nx,ny) || dem.is_no_data(nx,ny)){
           drains       = true;
           nlowest_elev = std::numeric_limits<T>::lowest();
           nlowest      = n;
@@ -182,25 +182,25 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
         }
       }
 
-      if(dem.isEdgeCell(x,y)){
-        fds(tx,ty,px,py) = d8EdgeFlow(dem,x,y);
+      if(dem.is_edge_cell(x,y)){
+        fds(tx,ty,px,py) = d8_edge_flow(dem,x,y);
       }
 
       if(drains && has_flat){
-        ProcessFlat(dem,fds,x,y);
+        process_flat(dem,fds,x,y);
       }
     }
   }
 
   // int no_flows = 0;
   // int loops    = 0;
-  // for(int32_t ty=0;ty<dem.heightInTiles();ty++)
-  // for(int32_t tx=0;tx<dem.widthInTiles(); tx++)
-  // for(int py=0;py<dem.tileHeight(tx,ty);py++)
-  // for(int px=0;px<dem.tileWidth(tx,ty); px++){
+  // for(int32_t ty=0;ty<dem.height_in_tiles();ty++)
+  // for(int32_t tx=0;tx<dem.width_in_tiles(); tx++)
+  // for(int py=0;py<dem.tile_height(tx,ty);py++)
+  // for(int px=0;px<dem.tile_width(tx,ty); px++){
 
-  //   const int y = ty*dem.stdTileHeight()+py;
-  //   const int x = tx*dem.stdTileWidth() +px;
+  //   const int y = ty*dem.std_tile_height()+py;
+  //   const int x = tx*dem.std_tile_width() +px;
 
   //   auto my_fd = fds(tx,ty,px,py);
   //   if(my_fd==NO_FLOW){
@@ -216,10 +216,10 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
   // std::cerr<<"Found "<<loops<<" loops."<<std::endl;
   // std::cerr<<"Found "<<no_flows<<" cells with no flow."<<std::endl;
 
-  fds.printStamp(5); //TODO
+  fds.print_stamp(5); //TODO
 
   std::cerr<<"p Saving results..."<<std::endl;
-  fds.saveGDAL(output_filename);
+  fds.save_gdal(output_filename);
 
   total_time.stop();
 
@@ -227,12 +227,12 @@ void Master(std::string layoutfile, int cachesize, std::string tempfile_name, st
 
   std::cerr<<"t Total time = "<<total_time.accumulated()<<" s ("<<(total_time.accumulated()/3600)<<"hr)"<<std::endl;
 
-  std::cerr<<"m dem evictions = "<<dem.getEvictions()<<std::endl;
-  std::cerr<<"m fds evictions = "<<fds.getEvictions()<<std::endl;
+  std::cerr<<"m dem evictions = "<<dem.get_evictions()<<std::endl;
+  std::cerr<<"m fds evictions = "<<fds.get_evictions()<<std::endl;
 }
 
 int main(int argc, char **argv){
-  std::string analysis = PrintRichdemHeader(argc,argv);
+  std::string analysis = print_richdem_header(argc,argv);
   std::cerr<<"A Tiled Flat Resolution (Greedy Resolution)"<<std::endl;
   std::cerr<<"C Barnes, R. 2016. RichDEM: Terrain Analysis Software. http://github.com/r-barnes/richdem"<<std::endl;
   if(argc!=6){
@@ -240,12 +240,12 @@ int main(int argc, char **argv){
     std::cerr<<"\tor use 'table' for cache size"<<std::endl;
     return -1;
   }
-  auto file_type         = peekLayoutType(argv[1]);
+  auto file_type         = peek_layout_type(argv[1]);
   std::string flip_style = argv[5];
 
   if(argv[2]==std::string("table")){
     long dtype_size = GDALGetDataTypeSizeBytes(file_type);
-    long tile_size  = peekLayoutTileSize(argv[1]);
+    long tile_size  = peek_layout_tile_size(argv[1]);
     for(int i=2;i<500;i++)
       std::cerr<<std::setw(2)<<i<<"  "<<((dtype_size+sizeof(flowdirs_t))*tile_size*i/1000000.0)<<" MB"<<std::endl;
     return -1;
@@ -257,19 +257,19 @@ int main(int argc, char **argv){
 
   switch(file_type){
     case GDT_Byte:
-      Master<uint8_t >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<uint8_t >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     case GDT_UInt16:
-      Master<uint16_t>(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<uint16_t>(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     case GDT_Int16:
-      Master<int16_t >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<int16_t >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     case GDT_UInt32:
-      Master<uint32_t>(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<uint32_t>(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     case GDT_Int32:
-      Master<int32_t >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<int32_t >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     case GDT_Float32:
-      Master<float   >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<float   >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     case GDT_Float64:
-      Master<double  >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
+      master<double  >(argv[1],cachesize,tempfile_name,output_filename,flip_style);break;
     default:
       std::cerr<<"Unrecognised data type!"<<std::endl;
       return -1;

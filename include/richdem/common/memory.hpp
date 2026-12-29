@@ -19,7 +19,7 @@ namespace richdem {
   @param[out]   vmpeak    Peak virtual memory size (kB)
   @param[out]   vmhwm     Peak resident set size (kB)
 */
-void ProcessMemUsage(long &vmpeak, long &vmhwm){
+void process_mem_usage(long &vmpeak, long &vmhwm){
   #if defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
     vmpeak = 0;
     vmhwm  = 0;

@@ -39,7 +39,7 @@ namespace richdem {
 #endif
 
 ///Eliminate spaces from the beginning and end of str
-static std::string trimStr(std::string const& str){
+static std::string trim_str(std::string const& str){
   if(str.empty()){
       return str;
   }
@@ -52,7 +52,7 @@ static std::string trimStr(std::string const& str){
 
 ///Get only the filename without its extension. That is, convert
 ///"path/to/file.ext" to "file"
-static std::string GetBaseName(std::string filename){
+static std::string get_base_name(std::string filename){
   auto last_slash  = filename.find_last_of(RICHDEM_SLASH_CHAR);
   auto last_period = filename.find_last_of(".");
   if(last_period!=std::string::npos){
@@ -76,7 +76,7 @@ class LayoutfileReader {
 
   int gridy        = -1;    //Gets incremented to 0 right away
   int gridx        = -2;    //Gets incremented to -1 right away, which then indicates a new row, the first row
-  int new_row      = false; //If true, then the current entry is the beginning of a new row. Gets set to true right away.
+  int at_new_row      = false; //If true, then the current entry is the beginning of a new row. Gets set to true right away.
 
   std::string filename;     //Of "path/to/file.ext" this is "file.ext"
   std::string basename;     //Of "path/to/file.ext" this is "file"
@@ -129,7 +129,7 @@ class LayoutfileReader {
           break;
         }
         //Add the item to the row, trimming off the whitespace
-        fgrid.back().push_back(trimStr(item));
+        fgrid.back().push_back(trim_str(item));
       }
     }
     //If we break out of the above loop but haven't reached eof(), then
@@ -154,41 +154,41 @@ class LayoutfileReader {
   ///@brief Advance the reader to the next layoutfile entry.
   ///@return True if reader advanced successfully; false if not.
   bool next(){
-    new_row = false;
+    at_new_row = false;
     gridx++;
 
     if(gridx==-1 || gridx==(int)fgrid.front().size()){
       gridy++;
       gridx   = 0;
-      new_row = true;
+      at_new_row = true;
       if(gridy==(int)fgrid.size()){
         return false;
       }
     }
 
     filename = fgrid[gridy][gridx];
-    basename = GetBaseName(filename);
+    basename = get_base_name(filename);
 
     return true;
   }
 
   ///@return True if the current entry is the beginning of a new row.
-  bool newRow() const {
-    return new_row;
+  bool new_row() const {
+    return at_new_row;
   }
 
   ///@return The current entry's filename without the path (e.g. "file.ext").
-  const std::string& getFilename() const {
+  const std::string& get_filename() const {
     return filename;
   }
 
   ///@return The current entry's filename without the path or extension (e.g. "file").
-  const std::string& getBasename() const {
+  const std::string& get_basename() const {
     return basename;
   }
 
   ///@return The current entry's path + filename (e.g. "path/to/file.ext").
-  const std::string  getFullPath() const {
+  const std::string  get_full_path() const {
     return path + filename;
   }
 
@@ -198,27 +198,27 @@ class LayoutfileReader {
   ///entry's position in that grid as `<X>_<Y>`
   ///
   ///@return Current entry's position as a string of the form <X>_<Y>
-  const std::string  getGridLocName() const {
+  const std::string  get_grid_loc_name() const {
     return std::to_string(gridx)+"_"+std::to_string(gridy);
   }
 
   ///@return Path of layoutfile: of "path/to/layoutfile.layout" returns "path/to/".
-  const std::string& getPath() const {
+  const std::string& get_path() const {
     return path;
   }
 
   ///@return True if the current entry was a blank
-  bool isNullTile() const {
+  bool is_null_tile() const {
     return filename.size()==0;
   }
 
   ///@return X-coordinate of the current entry.
-  int getX() const {
+  int get_x() const {
     return gridx;
   }
 
   ///@return Y-coordinate of the current entry.
-  int getY() const {
+  int get_y() const {
     return gridy;
   }
 };
@@ -226,7 +226,7 @@ class LayoutfileReader {
 ///@brief Used for creating a layoutfile describing a tiled dataset.
 ///
 ///The class acts as an inverse generator. The layoutfile is created on
-///construction and its contents appended to with addEntry(). The Layoutfile
+///construction and its contents appended to with add_entry(). The Layoutfile
 ///specification can be found in Layoutfile.hpp.
 class LayoutfileWriter {
  private:
@@ -260,7 +260,7 @@ class LayoutfileWriter {
   }
 
   ///@brief Adds a new row to the layoutfile
-  void addRow(){
+  void add_row(){
     if(gridx==0 && gridy==0){
       return;
     }
@@ -271,7 +271,7 @@ class LayoutfileWriter {
 
   ///@brief Add a new entry to the layout file.
   ///@param filename File to add. Use `filename=""` to indicate a null tile.
-  void addEntry(std::string filename){
+  void add_entry(std::string filename){
     //Get only the filename, not the path to it
     std::size_t last_slash = filename.find_last_of(RICHDEM_SLASH_CHAR);
     if(last_slash!=std::string::npos){

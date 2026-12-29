@@ -74,13 +74,13 @@ double normal_rand(double mean, double stddev){
   return d[rd_get_thread_num()]( rand_engine(), parm_t{mean, stddev} );
 }
 
-RandomEngineState SaveRandomState(){
+RandomEngineState save_random_state(){
   std::ostringstream oss;
   oss<<rand_engine();
   return oss.str();
 }
 
-void SetRandomState(const RandomEngineState &res){
+void set_random_state(const RandomEngineState &res){
   std::istringstream iss(res);
   iss>>rand_engine();
 }

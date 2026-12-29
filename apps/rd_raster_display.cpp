@@ -7,7 +7,7 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string flip, Raster<T> raster) {
+int perform_algorithm(std::string flip, Raster<T> raster) {
   bool flipH = false;  // TODO
   bool flipV = false;
 
@@ -31,13 +31,13 @@ int PerformAlgorithm(std::string flip, Raster<T> raster) {
 
   // Flip tiles if the geotransform demands it
   if ((gt[1] < 0) ^ flipH) {
-    raster.grid.flipHorz();
+    raster.grid.flip_horz();
   }
   if ((gt[5] > 0) ^ flipV) {
-    raster.grid.flipVert();
+    raster.grid.flip_vert();
   }
 
-  raster.grid.printStamp(5);
+  raster.grid.print_stamp(5);
 
   for (int y = 0; y < raster.grid.height(); y++) {
     for (int x = 0; x < raster.grid.width(); x++)
@@ -51,7 +51,7 @@ int PerformAlgorithm(std::string flip, Raster<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3) {
     std::cerr << "Print a raster to the terminal." << std::endl;
@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  PerformAlgorithm(argv[1], argv[2]);
+  perform_algorithm(argv[1], argv[2]);
 
   return 0;
 }

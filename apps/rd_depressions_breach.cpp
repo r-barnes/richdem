@@ -15,14 +15,14 @@ struct Limits {
 };
 
 template <class T>
-int PerformAlgorithm(std::string outputname, std::optional<Limits> limits, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outputname, std::optional<Limits> limits, std::string analysis, Raster<T> raster) {
   if (limits) {
-    SelectiveBreaching_Lindsay2016<Topology::D8>(raster.grid, limits->length, limits->depth);
+    selective_breaching_lindsay2016<Topology::D8>(raster.grid, limits->length, limits->depth);
   } else {
-    CompleteBreaching_Lindsay2016<Topology::D8>(raster.grid);
+    complete_breaching_lindsay2016<Topology::D8>(raster.grid);
   }
 
-  WriteRaster(outputname, raster.grid, raster.meta, analysis);
+  write_raster(outputname, raster.grid, raster.meta, analysis);
 
   return 0;
 }
@@ -30,7 +30,7 @@ int PerformAlgorithm(std::string outputname, std::optional<Limits> limits, std::
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3 && argc != 5) {
     std::cerr << "Eliminate depressions by breaching them." << std::endl;
@@ -47,5 +47,5 @@ int main(int argc, char** argv) {
     limits = Limits{static_cast<uint32_t>(std::stoul(argv[3])), std::stod(argv[4])};
   }
 
-  return PerformAlgorithm(argv[1], argv[2], limits, analysis);
+  return perform_algorithm(argv[1], argv[2], limits, analysis);
 }

@@ -7,7 +7,7 @@
 using namespace richdem;
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 2) {
     std::cerr << "Display the processing history of this raster." << std::endl;
@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  const auto info = ReadRasterInfo(argv[1]);
+  const auto info = read_raster_info(argv[1]);
 
   const auto history = info.meta.tags.find(PROCESSING_HISTORY_TAG);
   if (history != info.meta.tags.end()) {

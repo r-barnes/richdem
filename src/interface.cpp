@@ -91,7 +91,7 @@ Array2D<Work<T>> to_work(const GridView<const T> &grid, const std::optional<T> &
   check_grid(grid, name);
 
   Array2D<W> ret(grid.width, grid.height);
-  ret.setNoData(work_no_data<W>());
+  ret.set_no_data(work_no_data<W>());
 
   bool not_finite   = false;
   bool out_of_range = false;
@@ -128,7 +128,7 @@ template<class T>
 void from_work(const Array2D<Work<T>> &work, const GridView<T> &out, const std::optional<T> &no_data){
   #pragma omp parallel for
   for(int64_t i=0;i<out.size();i++)
-    out.data[i] = work.isNoData(i) ? *no_data : static_cast<T>(work(i));
+    out.data[i] = work.is_no_data(i) ? *no_data : static_cast<T>(work(i));
 }
 
 void fill_weights(const GridView<double> &accum, const GridView<const double> &weights){
@@ -145,10 +145,10 @@ void fill_weights(const GridView<double> &accum, const GridView<const double> &w
 ///Accumulates flow and marks cells without data with NaN
 void accumulate(const Array3D<float> &props, const GridView<double> &accum){
   auto wrapped = wrap(accum);
-  FlowAccumulation(props, wrapped);
+  flow_accumulation_in_place(props, wrapped);
   #pragma omp parallel for
   for(int64_t i=0;i<accum.size();i++)
-    if(props.isNoData(i)){
+    if(props.is_no_data(i)){
       accum.data[i] = NaN;
     }
 }
@@ -198,8 +198,8 @@ void fill_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data,
   check_same_size(dem, "The DEM", out, "the output");
 
   switch(topology){
-    case Topology::D8: FillDepressions<Topology::D8>(work); break;
-    case Topology::D4: FillDepressions<Topology::D4>(work); break;
+    case Topology::D8: fill_depressions_in_place<Topology::D8>(work); break;
+    case Topology::D4: fill_depressions_in_place<Topology::D4>(work); break;
     default: bad_enum("topology");
   }
 
@@ -214,8 +214,8 @@ void fill_depressions_epsilon(GridView<const T> dem, GridView<T> out, NoData<T> 
   check_same_size(dem, "The DEM", out, "the output");
 
   switch(topology){
-    case Topology::D8: FillDepressionsEpsilon<Topology::D8>(work); break;
-    case Topology::D4: FillDepressionsEpsilon<Topology::D4>(work); break;
+    case Topology::D8: fill_depressions_epsilon_in_place<Topology::D8>(work); break;
+    case Topology::D4: fill_depressions_epsilon_in_place<Topology::D4>(work); break;
     default: bad_enum("topology");
   }
 
@@ -230,8 +230,8 @@ void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_dat
   check_same_size(dem, "The DEM", out, "the output");
 
   switch(topology){
-    case Topology::D8: BreachDepressions<Topology::D8>(work); break;
-    case Topology::D4: BreachDepressions<Topology::D4>(work); break;
+    case Topology::D8: breach_depressions_in_place<Topology::D8>(work); break;
+    case Topology::D4: breach_depressions_in_place<Topology::D4>(work); break;
     default: bad_enum("topology");
   }
 
@@ -245,8 +245,8 @@ bool has_depressions(GridView<const T> dem, NoData<T> no_data, Topology topology
   const auto work = to_work<T>(dem, no_data, "The DEM");
 
   switch(topology){
-    case Topology::D8: return HasDepressions<Topology::D8>(work);
-    case Topology::D4: return HasDepressions<Topology::D4>(work);
+    case Topology::D8: return has_depressions_barnes2014<Topology::D8>(work);
+    case Topology::D4: return has_depressions_barnes2014<Topology::D4>(work);
     default: bad_enum("topology");
   }
 }
@@ -257,7 +257,7 @@ template<class T>
 void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
   auto work = to_work<T>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
-  ResolveFlatsEpsilon(work);
+  resolve_flats_epsilon(work);
   from_work<T>(work, out, no_data);
 }
 
@@ -265,44 +265,44 @@ void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
 
 template<class T>
 void flow_proportions_d8(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_D8(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_d8(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_d4(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_D4(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_d4(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_rho8(GridView<const T> dem, float *props, NoData<T> no_data, uint64_t seed){
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Rho8(elevations, out, seed); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_rho8(elevations, out, seed); });
 }
 
 template<class T>
 void flow_proportions_rho4(GridView<const T> dem, float *props, NoData<T> no_data, uint64_t seed){
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Rho4(elevations, out, seed); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_rho4(elevations, out, seed); });
 }
 
 template<class T>
 void flow_proportions_dinf(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_Dinfinity(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_dinfinity(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_quinn(GridView<const T> dem, float *props, NoData<T> no_data){
-  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ FM_Quinn(elevations, out); });
+  apportion<T>(dem, props, no_data, [](const auto &elevations, auto &out){ fm_quinn(elevations, out); });
 }
 
 template<class T>
 void flow_proportions_holmgren(GridView<const T> dem, float *props, double exponent, NoData<T> no_data){
   check_exponent(exponent);
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Holmgren(elevations, out, exponent); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_holmgren(elevations, out, exponent); });
 }
 
 template<class T>
 void flow_proportions_freeman(GridView<const T> dem, float *props, double exponent, NoData<T> no_data){
   check_exponent(exponent);
-  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ FM_Freeman(elevations, out, exponent); });
+  apportion<T>(dem, props, no_data, [&](const auto &elevations, auto &out){ fm_freeman(elevations, out, exponent); });
 }
 
 
@@ -314,13 +314,13 @@ void flow_accumulation(const float *props, GridView<double> accum, GridView<cons
   fill_weights(accum, weights);
 
   Array3D<float> props_in(const_cast<float*>(props), accum.width, accum.height);
-  props_in.setNoData(NO_DATA_GEN);
+  props_in.set_no_data(NO_DATA_GEN);
 
   //The proportions may not have come from RichDEM, so make sure that
   //they don't send flow off of the grid
   bool leaves_grid = false;
   const auto check = [&](const int x, const int y){
-    if(!props_in.isNoData(x,y)){
+    if(!props_in.is_no_data(x,y)){
       for(int n=1;n<=8;n++)
         leaves_grid = leaves_grid || props_in(x,y,n)>0;
     }
@@ -411,27 +411,27 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
 
 template<class T>
 void slope(GridView<const T> dem, GridView<float> out, CellSize cell, NoData<T> no_data){
-  attribute<T>(dem, out, cell, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_slope_riserun(elevations, result, size); });
+  attribute<T>(dem, out, cell, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_slope_riserun(elevations, result, size); });
 }
 
 template<class T>
 void aspect(GridView<const T> dem, GridView<float> out, CellSize cell, NoData<T> no_data){
-  attribute<T>(dem, out, cell, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_aspect(elevations, result, size); });
+  attribute<T>(dem, out, cell, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_aspect(elevations, result, size); });
 }
 
 template<class T>
 void curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
-  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_curvature(elevations, result, size); });
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_curvature(elevations, result, size); });
 }
 
 template<class T>
 void planform_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
-  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_planform_curvature(elevations, result, size); });
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_planform_curvature(elevations, result, size); });
 }
 
 template<class T>
 void profile_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
-  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ TA_profile_curvature(elevations, result, size); });
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_profile_curvature(elevations, result, size); });
 }
 
 
@@ -454,7 +454,7 @@ void ocean_from_edge(GridView<const double> dem, GridView<uint8_t> ocean, double
   };
 
   for(int64_t i=0;i<dem.size();i++)
-    ocean.data[i] = work.isNoData(i);
+    ocean.data[i] = work.is_no_data(i);
   for(int64_t i=0;i<dem.size();i++)
     if(ocean.data[i]){
       frontier.push_back(i);
@@ -469,7 +469,7 @@ void ocean_from_edge(GridView<const double> dem, GridView<uint8_t> ocean, double
     const auto cx = c%dem.width;
     const auto cy = c/dem.width;
     for(int n=1;n<=8;n++)
-      if(work.inGrid(cx+d8x[n], cy+d8y[n])){
+      if(work.in_grid(cx+d8x[n], cy+d8y[n])){
         visit(cx+d8x[n], cy+d8y[n]);
       }
   }
@@ -491,7 +491,7 @@ dephier::DepressionHierarchy<double> depression_hierarchy(
 
   int64_t ocean_cells = 0;
   for(int64_t i=0;i<dem.size();i++){
-    const bool is_ocean = ocean.data[i]!=0 || work.isNoData(i);
+    const bool is_ocean = ocean.data[i]!=0 || work.is_no_data(i);
     labels.data[i]      = is_ocean ? dephier::OCEAN : dephier::NO_DEP;
     flowdirs.data[i]    = NO_FLOW;
     ocean_cells        += is_ocean;
@@ -508,7 +508,7 @@ dephier::DepressionHierarchy<double> depression_hierarchy(
 
   auto labels_out   = wrap(labels);
   auto flowdirs_out = wrap(flowdirs);
-  return dephier::GetDepressionHierarchy<double, Topology::D8>(work, labels_out, flowdirs_out);
+  return dephier::get_depression_hierarchy<double, Topology::D8>(work, labels_out, flowdirs_out);
 }
 
 
@@ -542,7 +542,7 @@ void fill_spill_merge(
   const Array2D<dephier::dh_label_t> labels_in  (const_cast<dephier::dh_label_t*>(labels.data),   dem.width, dem.height);
   const Array2D<flowdir_t>           flowdirs_in(const_cast<flowdir_t*>(flowdirs.data),           dem.width, dem.height);
   auto wtd_out = wrap(wtd);
-  dephier::FillSpillMerge(dem_in, labels_in, flowdirs_in, hierarchy, wtd_out);
+  dephier::fill_spill_merge(dem_in, labels_in, flowdirs_in, hierarchy, wtd_out);
 }
 
 

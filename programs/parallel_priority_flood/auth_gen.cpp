@@ -9,12 +9,12 @@
 using namespace richdem;
 
 template<class T>
-int PerformAlgorithm(std::string filename, std::string output){
-  auto raster = ReadRaster<T>(filename);
+int perform_algorithm(std::string filename, std::string output){
+  auto raster = read_raster<T>(filename);
 
-  PriorityFlood_Barnes2014<Topology::D8>(raster.grid);
+  priority_flood_barnes2014<Topology::D8>(raster.grid);
 
-  WriteRaster(output, raster.grid, raster.meta, "auth_gen.exe "+filename+" "+output);
+  write_raster(output, raster.grid, raster.meta, "auth_gen.exe "+filename+" "+output);
 
   return 0;
 }
@@ -25,24 +25,24 @@ int main(int argc, char **argv){
     return -1;
   }
 
-  switch(peekGDALType(argv[1])){
+  switch(peek_gdal_type(argv[1])){
     case GDT_Unknown:
-      std::cerr<<"Unrecognised data type: "<<GDALGetDataTypeName(peekGDALType(argv[1]))<<std::endl;
+      std::cerr<<"Unrecognised data type: "<<GDALGetDataTypeName(peek_gdal_type(argv[1]))<<std::endl;
       return -1;
     case GDT_Byte:
-      return PerformAlgorithm<uint8_t >(argv[1],argv[2]);
+      return perform_algorithm<uint8_t >(argv[1],argv[2]);
     case GDT_UInt16:
-      return PerformAlgorithm<uint16_t>(argv[1],argv[2]);
+      return perform_algorithm<uint16_t>(argv[1],argv[2]);
     case GDT_Int16:
-      return PerformAlgorithm<int16_t >(argv[1],argv[2]);
+      return perform_algorithm<int16_t >(argv[1],argv[2]);
     case GDT_UInt32:
-      return PerformAlgorithm<uint32_t>(argv[1],argv[2]);
+      return perform_algorithm<uint32_t>(argv[1],argv[2]);
     case GDT_Int32:
-      return PerformAlgorithm<int32_t >(argv[1],argv[2]);
+      return perform_algorithm<int32_t >(argv[1],argv[2]);
     case GDT_Float32:
-      return PerformAlgorithm<float   >(argv[1],argv[2]);
+      return perform_algorithm<float   >(argv[1],argv[2]);
     case GDT_Float64:
-      return PerformAlgorithm<double  >(argv[1],argv[2]);
+      return perform_algorithm<double  >(argv[1],argv[2]);
     case GDT_CInt16:
     case GDT_CInt32:
     case GDT_CFloat32:
@@ -50,7 +50,7 @@ int main(int argc, char **argv){
       std::cerr<<"Complex types are unsupported. Sorry!"<<std::endl;
       return -1;
     default:
-      std::cerr<<"Unrecognised data type: "<<GDALGetDataTypeName(peekGDALType(argv[1]))<<std::endl;
+      std::cerr<<"Unrecognised data type: "<<GDALGetDataTypeName(peek_gdal_type(argv[1]))<<std::endl;
       return -1;
   }
 

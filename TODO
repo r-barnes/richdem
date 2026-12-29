@@ -48,7 +48,7 @@ Open question: are gradients needed, or only preparing inputs for models?
 
 
 
-*Switch Zhou 2016 to use nshift instead of nToI
+*Switch Zhou 2016 to use nshift instead of n_to_i
 *Update internal citations in Parallel D8 and Parallel PF
 
 *Build for Conda:
@@ -80,7 +80,7 @@ ts.levels
 accum = rd.FlowAccumGeneric(ts, flow_proportions)
 
 #option 2
-accum = rd.FlowAccumulation(dem, method='D8')
+accum = rd.flow_accumulation_in_place(dem, method='D8')
 
 Topographic Wetness Index
 Catchment Delineation

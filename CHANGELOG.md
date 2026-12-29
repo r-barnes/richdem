@@ -27,22 +27,25 @@ Results which differ from those of previous versions:
 C++:
 
 * Add `richdem/interface.hpp`, a generic interface which operates on flat arrays.
+* Functions and methods have lower-case names with underscores, such as `read_raster()` and
+  `is_no_data()`. Functions which modify an `Array2D` and share a name with one in
+  `interface.hpp` end with `_in_place`, such as `fill_depressions_in_place()`.
 * `Array2D` and `Array3D` no longer hold filenames, projections, geotransforms, or other
-  metadata. Use `Raster`, `ReadRaster`, and `WriteRaster` from
+  metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.
 * NoData is optional and can be NaN.
 * Functions which depend on the size of a cell take a `CellSize`.
 * Each flow metric has one name. `FM_OCallaghan`, `FM_FairfieldLeymarie`, `FM_Tarboton`,
-  and the matching `FA_` functions are gone. Use `FM_D8`, `FM_D4`, `FM_Rho8`, `FM_Rho4`,
-  and `FM_Dinfinity`.
+  and the matching `FA_` functions are gone. Use `fm_d8`, `fm_d4`, `fm_rho8`, `fm_rho4`,
+  and `fm_dinfinity`.
 * `flow_accumulation_from_d8` takes flat arrays and accumulates flow into edge cells.
-* `Lindsay2016()` and its modes are gone. Use `CompleteBreaching_Lindsay2016()` or
-  `SelectiveBreaching_Lindsay2016()`, followed by `FillDepressions()` or
-  `FillDepressionsEpsilon()` if need be. Constrained breaching has been removed since it
+* `Lindsay2016()` and its modes are gone. Use `complete_breaching_lindsay2016()` or
+  `selective_breaching_lindsay2016()`, followed by `fill_depressions_in_place()` or
+  `fill_depressions_epsilon_in_place()` if need be. Constrained breaching has been removed since it
   dug channels deeper than its limit. `rd_depressions_breach.exe` takes new arguments.
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
   if several channels passed through the cell.
-* `barnes_flat_resolution_d8()` is gone. Use `ResolveFlatsFlowdirs()`.
+* `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
 
 Python:

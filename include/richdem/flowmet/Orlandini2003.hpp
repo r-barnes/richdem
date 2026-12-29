@@ -81,13 +81,13 @@ namespace richdem {
 //   float  rmax = 0;
 
 //   for(int n=1;n<=8;n++){
-//     if(!elevations.inGrid (x+dx_e1[n],y+dy_e1[n]))
+//     if(!elevations.in_grid (x+dx_e1[n],y+dy_e1[n]))
 //       continue;
-//     if(elevations.isNoData(x+dx_e1[n],y+dy_e1[n]))
+//     if(elevations.is_no_data(x+dx_e1[n],y+dy_e1[n]))
 //       continue;
-//     if(!elevations.inGrid (x+dx_e2[n],y+dy_e2[n]))
+//     if(!elevations.in_grid (x+dx_e2[n],y+dy_e2[n]))
 //       continue;
-//     if(elevations.isNoData(x+dx_e2[n],y+dy_e2[n]))
+//     if(elevations.is_no_data(x+dx_e2[n],y+dy_e2[n]))
 //       continue;
 
 //     //Is is assumed that cells with a value of NoData have very negative

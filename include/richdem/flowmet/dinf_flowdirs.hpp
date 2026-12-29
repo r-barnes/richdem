@@ -42,9 +42,9 @@ static const double af[8] = { 1., -1.,  1., -1.,  1., -1., 1., -1.};
   @return A floating-point value between [0,2*Pi) indicating flow direction
 */
 template <class T>
-static float dinf_FlowDir(const Array2D<T> &elevations, const int x, const int y){
+static float dinf_flow_dir(const Array2D<T> &elevations, const int x, const int y){
   //Ensure that flow is pulled off the edge of the grid
-  if (elevations.isEdgeCell(x,y)){
+  if (elevations.is_edge_cell(x,y)){
     if(x==0 && y==0){
       return 3*M_PI/4;  //D8: 2
     } else if(x==0 && y==elevations.height()-1){
@@ -120,7 +120,7 @@ static float dinf_FlowDir(const Array2D<T> &elevations, const int x, const int y
   @brief  Determine the D-infinite flow direction of every cell in a grid
   @author Richard Barnes (rbarnes@umn.edu)
 
-    This function runs dinf_FlowDir() on every cell in a grid which has a data
+    This function runs dinf_flow_dir() on every cell in a grid which has a data
     value.
 
   @param[in]  &elevations  A 2D grid of elevation data
@@ -135,8 +135,8 @@ void dinf_flow_directions(const Array2D<T> &elevations, Array2D<float> &flowdirs
 
   RDLOG_PROGRESS<<"Setting up the Dinf flow directions matrix...";
   flowdirs.resize(elevations);
-  flowdirs.setNoData(dinf_NO_DATA);
-  flowdirs.setAll(NO_FLOW);
+  flowdirs.set_no_data(dinf_NO_DATA);
+  flowdirs.set_all(NO_FLOW);
 
   RDLOG_PROGRESS<<"Calculating Dinf flow directions...";
   progress.start( elevations.size() );
@@ -144,10 +144,10 @@ void dinf_flow_directions(const Array2D<T> &elevations, Array2D<float> &flowdirs
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++)
-      if(elevations.isNoData(x,y)){
-        flowdirs(x,y) = flowdirs.noData();
+      if(elevations.is_no_data(x,y)){
+        flowdirs(x,y) = flowdirs.no_data();
       } else {
-        flowdirs(x,y) = dinf_FlowDir(elevations,x,y);
+        flowdirs(x,y) = dinf_flow_dir(elevations,x,y);
       }
   }
   RDLOG_TIME_USE<<"Succeeded in = "<<progress.stop()<<" s";

@@ -12,16 +12,16 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output_prefix, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string output_prefix, std::string analysis, Raster<T> raster) {
   auto& elevations = raster.grid;
 
-  PriorityFlood_Barnes2014<Topology::D8>(elevations);
+  priority_flood_barnes2014<Topology::D8>(elevations);
 
   Array2D<uint8_t> flowdirs;
 
-  ResolveFlatsFlowdirs(elevations, flowdirs);
+  resolve_flats_flowdirs(elevations, flowdirs);
 
-  WriteRaster(output_prefix + "-flowdirs.tif", flowdirs, raster.meta, analysis);
+  write_raster(output_prefix + "-flowdirs.tif", flowdirs, raster.meta, analysis);
 
   return 0;
 }
@@ -29,14 +29,14 @@ int PerformAlgorithm(std::string output_prefix, std::string analysis, Raster<T> 
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3) {
     std::cerr << argv[0] << " <INPUT> <OUTPUT_PREFIX>" << std::endl;
     return -1;
   }
 
-  PerformAlgorithm(argv[1], argv[2], analysis);
+  perform_algorithm(argv[1], argv[2], analysis);
 
   return 0;
 }

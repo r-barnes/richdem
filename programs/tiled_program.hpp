@@ -21,11 +21,11 @@
         auto finish(const Solution &solution);
 
         //Call `f` on each Array2D held between summarize() and finish()
-        template<class F> void forGrids(F f);
+        template<class F> void for_grids(F f);
       };
 
       int main(int argc, char **argv){
-        return TiledProgram<Algorithm>(argc, argv, "Name of algorithm", "Citation");
+        return run_tiled_program<Algorithm>(argc, argv, "Name of algorithm", "Citation");
       }
 
   Each process summarizes its own tiles, process 0 solves, and then each process
@@ -101,7 +101,7 @@ inline bool contains(const std::string &s, const std::string &part){
   return s.find(part)!=std::string::npos;
 }
 
-inline Options ParseOptions(const int argc, char **argv){
+inline Options parse_options(const int argc, char **argv){
   Options ret;
   std::vector<std::string> positional;
 
@@ -179,7 +179,7 @@ inline Options ParseOptions(const int argc, char **argv){
 }
 
 ///Replace '%n' with a tile's coordinates or '%f' with the name of its file
-inline std::string Format(std::string format, const std::string &coordinates, const std::string &name){
+inline std::string format(std::string format, const std::string &coordinates, const std::string &name){
   const auto n = format.find("%n");
   if(n!=std::string::npos){
     return format.replace(n, 2, coordinates);
@@ -192,15 +192,15 @@ inline std::string Format(std::string format, const std::string &coordinates, co
 }
 
 ///List the tiles. Every process does this for itself and gets the same answer.
-inline TileGrid FindTiles(const Options &options){
+inline TileGrid find_tiles(const Options &options){
   TileGrid ret;
 
   const auto add = [&](const int x, const int y, const std::string &input, const std::optional<RasterWindow> &window){
     const auto coordinates = std::to_string(x)+"_"+std::to_string(y);
-    const auto name        = GetBaseName(input);
+    const auto name        = get_base_name(input);
     ret.tiles.push_back({
       static_cast<size_t>(y)*ret.grid_width+x, input, window,
-      Format(options.output, coordinates, name), Format(options.retention, coordinates, name)
+      format(options.output, coordinates, name), format(options.retention, coordinates, name)
     });
   };
 
@@ -208,10 +208,10 @@ inline TileGrid FindTiles(const Options &options){
     std::map<std::pair<int,int>, std::string> files; //By row and then column
     LayoutfileReader lf(options.input);
     while(lf.next()){
-      ret.grid_width  = std::max(ret.grid_width,  lf.getX()+1);
-      ret.grid_height = std::max(ret.grid_height, lf.getY()+1);
-      if(!lf.isNullTile()){
-        files[{lf.getY(), lf.getX()}] = lf.getFullPath();
+      ret.grid_width  = std::max(ret.grid_width,  lf.get_x()+1);
+      ret.grid_height = std::max(ret.grid_height, lf.get_y()+1);
+      if(!lf.is_null_tile()){
+        files[{lf.get_y(), lf.get_x()}] = lf.get_full_path();
       }
     }
     if(files.empty()){
@@ -219,9 +219,9 @@ inline TileGrid FindTiles(const Options &options){
     }
     for(const auto &[position, file]: files)
       add(position.second, position.first, file, std::nullopt);
-    ret.dtype = ReadRasterInfo(ret.tiles.front().input).dtype;
+    ret.dtype = read_raster_info(ret.tiles.front().input).dtype;
   } else {
-    const auto info   = ReadRasterInfo(options.input);
+    const auto info   = read_raster_info(options.input);
     const auto width  = options.tile_width ==-1 ? info.width  : std::min(options.tile_width,  info.width);
     const auto height = options.tile_height==-1 ? info.height : std::min(options.tile_height, info.height);
     ret.grid_width    = (info.width -1)/width +1;
@@ -238,22 +238,22 @@ inline TileGrid FindTiles(const Options &options){
 }
 
 ///Write a layout file which describes the output
-inline void WriteLayout(const Options &options, const TileGrid &grid){
+inline void write_layout(const Options &options, const TileGrid &grid){
   std::vector<std::string> outputs(static_cast<size_t>(grid.grid_width)*grid.grid_height);
   for(const auto &tile: grid.tiles)
     outputs[tile.position] = tile.output;
-  LayoutfileWriter lf(Format(options.output, "layout", "layout"));
+  LayoutfileWriter lf(format(options.output, "layout", "layout"));
   for(size_t i=0;i<outputs.size();i++){
     if(i%grid.grid_width==0){
-      lf.addRow();
+      lf.add_row();
     }
-    lf.addEntry(outputs[i]);
+    lf.add_entry(outputs[i]);
   }
 }
 
 ///Write a grid to a file which only this program reads
 template<class T>
-void SaveCache(const std::string &filename, const Array2D<T> &grid){
+void save_cache(const std::string &filename, const Array2D<T> &grid){
   std::ofstream file(filename, std::ios::binary);
   {
     #ifdef WITH_COMPRESSION
@@ -264,8 +264,8 @@ void SaveCache(const std::string &filename, const Array2D<T> &grid){
       auto &out = file;
     #endif
     const int32_t size[2]     = {grid.width(), grid.height()};
-    const uint8_t has_no_data = grid.hasNoData();
-    const T no_data           = has_no_data ? grid.noData() : T();
+    const uint8_t has_no_data = grid.has_no_data();
+    const T no_data           = has_no_data ? grid.no_data() : T();
     out.write(reinterpret_cast<const char*>(size), sizeof(size));
     out.write(reinterpret_cast<const char*>(&has_no_data), sizeof(has_no_data));
     out.write(reinterpret_cast<const char*>(&no_data), sizeof(no_data));
@@ -277,9 +277,9 @@ void SaveCache(const std::string &filename, const Array2D<T> &grid){
   }
 }
 
-///Read a grid written by SaveCache() and delete the file
+///Read a grid written by save_cache() and delete the file
 template<class T>
-void LoadCache(const std::string &filename, Array2D<T> &grid){
+void load_cache(const std::string &filename, Array2D<T> &grid){
   {
     std::ifstream file(filename, std::ios::binary);
     #ifdef WITH_COMPRESSION
@@ -298,9 +298,9 @@ void LoadCache(const std::string &filename, Array2D<T> &grid){
     if(in){
       grid.resize(size[0], size[1]);
       if(has_no_data){
-        grid.setNoData(no_data);
+        grid.set_no_data(no_data);
       } else {
-        grid.clearNoData();
+        grid.clear_no_data();
       }
       in.read(reinterpret_cast<char*>(grid.data()), static_cast<std::streamsize>(grid.size())*sizeof(T));
     }
@@ -313,25 +313,25 @@ void LoadCache(const std::string &filename, Array2D<T> &grid){
 
 ///Call `f(filename, grid)` for each grid which an algorithm holds on to
 template<class A, class F>
-void ForCaches(const Tile &tile, A &algorithm, const F f){
+void for_caches(const Tile &tile, A &algorithm, const F f){
   int i = 0;
-  algorithm.forGrids([&](auto &grid){ f(tile.cache+std::to_string(i++)+".dat", grid); });
+  algorithm.for_grids([&](auto &grid){ f(tile.cache+std::to_string(i++)+".dat", grid); });
 }
 
 ///Flips the tile so that its first row is the northernmost and its first column is the
 ///westernmost, or undoes this
 template<class T>
-void Flip(Array2D<T> &grid, const bool flip_x, const bool flip_y){
+void flip(Array2D<T> &grid, const bool flip_x, const bool flip_y){
   if(flip_x){
-    grid.flipHorz();
+    grid.flip_horz();
   }
   if(flip_y){
-    grid.flipVert();
+    grid.flip_vert();
   }
 }
 
 template<class Algorithm, class T>
-void Run(Communicator &comm, const Options &options, const TileGrid &grid, const std::string &command){
+void run(Communicator &comm, const Options &options, const TileGrid &grid, const std::string &command){
   Timer calc, io, overall;
   overall.start();
 
@@ -358,16 +358,16 @@ void Run(Communicator &comm, const Options &options, const TileGrid &grid, const
 
   const auto summarize = [&](Work &w){
     io.start();
-    auto raster = ReadRaster<T>(w.tile.input, w.tile.window);
+    auto raster = read_raster<T>(w.tile.input, w.tile.window);
     w.meta      = std::move(raster.meta);
     if(options.many){
-      if(ReadRasterInfo(w.tile.input).dtype!=grid.dtype){
+      if(read_raster_info(w.tile.input).dtype!=grid.dtype){
         throw std::runtime_error("'"+w.tile.input+"' has a different data type than the first tile!");
       }
       const auto &gt = w.meta.geotransform;
       w.flip_x = options.flip_x != (gt && (*gt)[1]<0);
       w.flip_y = options.flip_y != (gt && (*gt)[5]>0);
-      Flip(raster.grid, w.flip_x, w.flip_y);
+      flip(raster.grid, w.flip_x, w.flip_y);
     }
     io.stop();
     calc.start();
@@ -378,7 +378,7 @@ void Run(Communicator &comm, const Options &options, const TileGrid &grid, const
 
   //Summarize tiles
   std::vector<typename Algorithm::Summary> summaries;
-  for(const auto i: comm.myItems(grid.tiles.size())){
+  for(const auto i: comm.my_items(grid.tiles.size())){
     work.push_back({grid.tiles[i]});
     auto &w = work.back();
     summaries.push_back(summarize(w));
@@ -387,7 +387,7 @@ void Run(Communicator &comm, const Options &options, const TileGrid &grid, const
     }
     if(options.retention!="@evict"){
       io.start();
-      ForCaches(w.tile, w.algorithm, [](const std::string &filename, const auto &g){ SaveCache(filename, g); });
+      for_caches(w.tile, w.algorithm, [](const std::string &filename, const auto &g){ save_cache(filename, g); });
       io.stop();
     }
     w.algorithm = Algorithm(); //Free its memory
@@ -417,15 +417,15 @@ void Run(Communicator &comm, const Options &options, const TileGrid &grid, const
       summarize(w);
     } else if(options.retention!="@retain"){
       io.start();
-      ForCaches(w.tile, w.algorithm, [](const std::string &filename, auto &g){ LoadCache(filename, g); });
+      for_caches(w.tile, w.algorithm, [](const std::string &filename, auto &g){ load_cache(filename, g); });
       io.stop();
     }
     calc.start();
     auto result = w.algorithm.finish(solutions[i]);
     calc.stop();
     io.start();
-    Flip(result, w.flip_x, w.flip_y);
-    WriteRaster(w.tile.output, result, w.meta, command);
+    flip(result, w.flip_x, w.flip_y);
+    write_raster(w.tile.output, result, w.meta, command);
     io.stop();
     w.algorithm = Algorithm(); //Free its memory
   }
@@ -434,8 +434,8 @@ void Run(Communicator &comm, const Options &options, const TileGrid &grid, const
   overall.stop();
   long vmpeak = 0;
   long vmhwm  = 0;
-  ProcessMemUsage(vmpeak, vmhwm);
-  const auto sent = comm.reduce(comm.bytesSent(), MPI_SUM);
+  process_mem_usage(vmpeak, vmhwm);
+  const auto sent = comm.reduce(comm.bytes_sent(), MPI_SUM);
   const auto peak = comm.reduce(vmhwm, MPI_MAX);
   if(comm.rank()==0){
     std::cerr<<"n Communication = "         <<sent<<" B"<<std::endl;
@@ -446,8 +446,8 @@ void Run(Communicator &comm, const Options &options, const TileGrid &grid, const
 
 ///Run the algorithm on cells of type T
 template<template<class> class Algorithm, class T>
-void RunAs(Communicator &comm, const Options &options, const TileGrid &grid, const std::string &command){
-  Run<Algorithm<T>, T>(comm, options, grid, command);
+void run_as(Communicator &comm, const Options &options, const TileGrid &grid, const std::string &command){
+  run<Algorithm<T>, T>(comm, options, grid, command);
 }
 
 inline const char *HELP =
@@ -457,7 +457,7 @@ inline const char *HELP =
 }
 
 template<template<class> class Algorithm>
-int TiledProgram(int argc, char **argv, const std::string &name, const std::string &citation){
+int run_tiled_program(int argc, char **argv, const std::string &name, const std::string &citation){
   using namespace tiled_program;
 
   Communicator comm(argc, argv);
@@ -466,7 +466,7 @@ int TiledProgram(int argc, char **argv, const std::string &name, const std::stri
   //All of the processes get the same arguments, so they all come to the same conclusion
   Options options;
   try {
-    options = ParseOptions(argc, argv);
+    options = parse_options(argc, argv);
   } catch (const UsageError &e){
     if(is_main){
       std::cerr<<"E "<<e.what()<<"\nUse '--help' to show help."<<std::endl;
@@ -485,26 +485,26 @@ int TiledProgram(int argc, char **argv, const std::string &name, const std::stri
     for(int i=0;i<argc;i++)
       command += (i>0 ? " " : "")+std::string(argv[i]);
 
-    const auto grid = FindTiles(options);
+    const auto grid = find_tiles(options);
     if(is_main){
-      PrintRichdemHeader(argc, argv);
+      print_richdem_header(argc, argv);
       std::cerr<<"A "<<name    <<std::endl;
       std::cerr<<"C "<<citation<<std::endl;
       std::cerr<<"c Processes = "         <<comm.size()<<std::endl;
       std::cerr<<"c Retention strategy = "<<options.retention<<std::endl;
       std::cerr<<"c Input data type = "   <<GDALGetDataTypeName(grid.dtype)<<std::endl;
       std::cerr<<"m Tiles = "             <<grid.tiles.size()<<" in a grid of "<<grid.grid_width<<"x"<<grid.grid_height<<std::endl;
-      WriteLayout(options, grid);
+      write_layout(options, grid);
     }
 
     switch(grid.dtype){
-      case GDT_Byte:    RunAs<Algorithm, uint8_t >(comm, options, grid, command); break;
-      case GDT_UInt16:  RunAs<Algorithm, uint16_t>(comm, options, grid, command); break;
-      case GDT_Int16:   RunAs<Algorithm, int16_t >(comm, options, grid, command); break;
-      case GDT_UInt32:  RunAs<Algorithm, uint32_t>(comm, options, grid, command); break;
-      case GDT_Int32:   RunAs<Algorithm, int32_t >(comm, options, grid, command); break;
-      case GDT_Float32: RunAs<Algorithm, float   >(comm, options, grid, command); break;
-      case GDT_Float64: RunAs<Algorithm, double  >(comm, options, grid, command); break;
+      case GDT_Byte:    run_as<Algorithm, uint8_t >(comm, options, grid, command); break;
+      case GDT_UInt16:  run_as<Algorithm, uint16_t>(comm, options, grid, command); break;
+      case GDT_Int16:   run_as<Algorithm, int16_t >(comm, options, grid, command); break;
+      case GDT_UInt32:  run_as<Algorithm, uint32_t>(comm, options, grid, command); break;
+      case GDT_Int32:   run_as<Algorithm, int32_t >(comm, options, grid, command); break;
+      case GDT_Float32: run_as<Algorithm, float   >(comm, options, grid, command); break;
+      case GDT_Float64: run_as<Algorithm, double  >(comm, options, grid, command); break;
       default:
         throw std::runtime_error("Rasters of type "+std::string(GDALGetDataTypeName(grid.dtype))+" aren't supported!");
     }

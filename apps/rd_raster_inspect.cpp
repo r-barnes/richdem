@@ -7,7 +7,7 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool flipH, Raster<T> raster) {
+int perform_algorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool flipH, Raster<T> raster) {
   auto& inp     = raster.grid;
   const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
 
@@ -24,10 +24,10 @@ int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool fl
   }
 
   if (flipV) {
-    inp.flipVert();
+    inp.flip_vert();
   }
   if (flipH) {
-    inp.flipHorz();
+    inp.flip_horz();
   }
 
   if (maxy == -1) {
@@ -60,7 +60,7 @@ int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool fl
         std::cout << "\033[92;1;4m";
       }
 
-      if (NativeTypeToGDAL<T>() == GDT_Byte) {
+      if (native_type_to_gdal<T>() == GDT_Byte) {
         std::cout << std::setw(10) << (int)inp(x, y);
       } else {
         std::cout << std::setw(10) << inp(x, y);
@@ -79,7 +79,7 @@ int PerformAlgorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool fl
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   bool flipV = false;
   bool flipH = false;
@@ -138,5 +138,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  return PerformAlgorithm(inputfile, minx, maxx, miny, maxy, flipV, flipH);
+  return perform_algorithm(inputfile, minx, maxx, miny, maxy, flipV, flipH);
 }

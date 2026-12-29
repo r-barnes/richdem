@@ -41,13 +41,13 @@ namespace richdem {
     The correctness of this command is determined by inspection. (TODO)
 */
 template <Topology topo, class elev_t>
-bool HasDepressions(const Array2D<elev_t> &elevations){
+bool has_depressions_barnes2014(const Array2D<elev_t> &elevations){
   GridCellZ_pq<elev_t> open;
   ProgressBar progress;
 
-  RDLOG_ALG_NAME<<"HasDepressions (Based on Priority-Flood)";
+  RDLOG_ALG_NAME<<"has_depressions_barnes2014 (Based on Priority-Flood)";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -62,7 +62,7 @@ bool HasDepressions(const Array2D<elev_t> &elevations){
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding perimeter cells to the priority queue...";
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Searching for depressions...";
   progress.start( elevations.size() );
@@ -74,7 +74,7 @@ bool HasDepressions(const Array2D<elev_t> &elevations){
     for(int n=1;n<=nmax;n++){
       int nx = c.x+dx[n];
       int ny = c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){
@@ -126,7 +126,7 @@ bool HasDepressions(const Array2D<elev_t> &elevations){
     The correctness of this command is determined by inspection. (TODO)
 */
 template <Topology topo, class elev_t>
-void PriorityFlood_Original(Array2D<elev_t> &elevations){
+void priority_flood_original(Array2D<elev_t> &elevations){
   GridCellZ_pq<elev_t> open;
   uint64_t processed_cells = 0;
   uint64_t pitc            = 0;
@@ -135,7 +135,7 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
   RDLOG_ALG_NAME<<"A Priority-Flood (Original)";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
   RDLOG_PROGRESS<<"Setting up boolean flood array matrix...";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -149,7 +149,7 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding perimeter cells to the priority queue...";
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing the original Priority Flood...";
   progress.start( elevations.size() );
@@ -161,7 +161,7 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
     for(int n=1;n<=nmax;n++){
       int nx = c.x+dx[n];
       int ny = c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){
@@ -213,7 +213,7 @@ void PriorityFlood_Original(Array2D<elev_t> &elevations){
     The correctness of this command is determined by inspection. (TODO)
 */
 template <Topology topo, class elev_t>
-void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
+void priority_flood_barnes2014(Array2D<elev_t> &elevations){
   GridCellZ_pq<elev_t> open;
   std::queue<GridCellZ<elev_t> > pit;
   uint64_t processed_cells = 0;
@@ -222,7 +222,7 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
 
   RDLOG_ALG_NAME << "Priority-Flood (Improved)";
   RDLOG_CITATION << "Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_CONFIG   <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG   <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -238,7 +238,7 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
 
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing the improved Priority-Flood...";
   progress.start( elevations.size() );
@@ -256,7 +256,7 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){
@@ -311,7 +311,7 @@ void PriorityFlood_Barnes2014(Array2D<elev_t> &elevations){
     The correctness of this command is determined by inspection. (TODO)
 */
 template <Topology topo, class elev_t>
-void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
+void priority_flood_epsilon_barnes2014(Array2D<elev_t> &elevations){
   GridCellZ_pq<elev_t> open;
   std::queue<GridCellZ<elev_t> > pit;
   ProgressBar progress;
@@ -323,7 +323,7 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
 
   RDLOG_ALG_NAME<<"Priority-Flood+Epsilon";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -334,7 +334,7 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
   Array2D<int8_t> closed(elevations.width(),elevations.height(),false);
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing Priority-Flood+Epsilon...";
   progress.start( elevations.size() );
@@ -362,7 +362,7 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
 
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
 
@@ -388,38 +388,38 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<elev_t> &elevations){
   RDLOG_MISC<<"Cells processed = "<<processed_cells;
   RDLOG_MISC<<"Cells in pits = "  <<pitc           ;
   if(false_pit_cells){
-    RDLOG_WARN<<"\033[91mW In assigning negligible gradients to depressions, some depressions rose above the surrounding cells. This implies that a larger storage type should be used. The problem occured for "<<false_pit_cells<<" of "<<elevations.numDataCells()<<".\033[39m";
+    RDLOG_WARN<<"\033[91mW In assigning negligible gradients to depressions, some depressions rose above the surrounding cells. This implies that a larger storage type should be used. The problem occured for "<<false_pit_cells<<" of "<<elevations.num_data_cells()<<".\033[39m";
   }
 }
 
 
 ///Priority-Flood+Epsilon is not available for integer data types
 template<Topology topo>
-void PriorityFloodEpsilon_Barnes2014(Array2D<uint8_t>& /*elevations*/){
+void priority_flood_epsilon_barnes2014(Array2D<uint8_t>& /*elevations*/){
   throw std::runtime_error("Priority-Flood+Epsilon is only available for floating-point data types!");
 }
 
 ///Priority-Flood+Epsilon is not available for integer data types
 template<Topology topo>
-void PriorityFloodEpsilon_Barnes2014(Array2D<uint16_t>& /*elevations*/){
+void priority_flood_epsilon_barnes2014(Array2D<uint16_t>& /*elevations*/){
   throw std::runtime_error("Priority-Flood+Epsilon is only available for floating-point data types!");
 }
 
 ///Priority-Flood+Epsilon is not available for integer data types
 template<Topology topo>
-void PriorityFloodEpsilon_Barnes2014(Array2D<int16_t>& /*elevations*/){
+void priority_flood_epsilon_barnes2014(Array2D<int16_t>& /*elevations*/){
   throw std::runtime_error("Priority-Flood+Epsilon is only available for floating-point data types!");
 }
 
 ///Priority-Flood+Epsilon is not available for integer data types
 template<Topology topo>
-void PriorityFloodEpsilon_Barnes2014(Array2D<uint32_t>& /*elevations*/){
+void priority_flood_epsilon_barnes2014(Array2D<uint32_t>& /*elevations*/){
   throw std::runtime_error("Priority-Flood+Epsilon is only available for floating-point data types!");
 }
 
 ///Priority-Flood+Epsilon is not available for integer data types
 template<Topology topo>
-void PriorityFloodEpsilon_Barnes2014(Array2D<int32_t>& /*elevations*/){
+void priority_flood_epsilon_barnes2014(Array2D<int32_t>& /*elevations*/){
   throw std::runtime_error("Priority-Flood+Epsilon is only available for floating-point data types!");
 }
 
@@ -454,7 +454,7 @@ void PriorityFloodEpsilon_Barnes2014(Array2D<int32_t>& /*elevations*/){
     The correctness of this command is determined by inspection. (TODO)
 */
 template <class elev_t>
-void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D<d8_flowdir_t> &flowdirs){
+void priority_flood_flowdirs_barnes2014(const Array2D<elev_t> &elevations, Array2D<d8_flowdir_t> &flowdirs){
   GridCellZk_low_pq<elev_t> open;
   uint64_t processed_cells = 0;
   ProgressBar progress;
@@ -466,7 +466,7 @@ void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D
 
   RDLOG_PROGRESS<<"Setting up the flowdirs matrix...";
   flowdirs.resize(elevations.width(),elevations.height());
-  flowdirs.setNoData(NO_FLOW);
+  flowdirs.set_no_data(NO_FLOW);
 
   RDLOG_PROGRESS<<"The priority queue will require approximately "
            <<(elevations.width()*2+elevations.height()*2)*((long)sizeof(GridCellZ<elev_t>))/1024/1024
@@ -507,7 +507,7 @@ void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D
       int n=d8_order[no];
       int nx=c.x+d8x[n];
       int ny=c.y+d8y[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){
@@ -516,8 +516,8 @@ void PriorityFloodFlowdirs_Barnes2014(const Array2D<elev_t> &elevations, Array2D
 
       closed(nx,ny)=true;
 
-      if(elevations.isNoData(nx,ny)){
-        flowdirs(nx,ny)=flowdirs.noData();
+      if(elevations.is_no_data(nx,ny)){
+        flowdirs(nx,ny)=flowdirs.no_data();
       } else {
         flowdirs(nx,ny)=d8_inverse[n];
       }
@@ -576,7 +576,7 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
 
   RDLOG_ALG_NAME<<"Pit Mask";
   RDLOG_CITATION<<"Barnes, R. 2016. RichDEM: Terrain Analysis Software. http://github.com/r-barnes/richdem"; //TODO
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -588,16 +588,16 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
 
   RDLOG_PROGRESS<<"Setting up the pit mask matrix...";
   pit_mask.resize(elevations.width(),elevations.height());
-  pit_mask.setNoData(3);
+  pit_mask.set_no_data(3);
   for(auto i=elevations.i0();i<elevations.size();i++)
-    pit_mask(i) = elevations.isNoData(i) ? pit_mask.noData() : 0;
+    pit_mask(i) = elevations.is_no_data(i) ? pit_mask.no_data() : 0;
 
   RDLOG_MEM_USE<<"The priority queue will require approximately "
            <<(elevations.width()*2+elevations.height()*2)*((long)sizeof(GridCellZ<elev_t>))/1024/1024
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing the pit mask...";
   progress.start( elevations.size() );
@@ -615,7 +615,7 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
     for(int n=1;n<=nmax;n++){
       int nx = c.x+dx[n];
       int ny = c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){
@@ -659,7 +659,7 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
   @param[in,out] elevations        A grid of cell elevations
   @param[out]    labels            A grid to hold the watershed labels
   @param[in]     alter_elevations
-    If true, then **elevations** is altered as though PriorityFlood_Barnes2014()
+    If true, then **elevations** is altered as though priority_flood_barnes2014()
     had been applied. The result is that all cells drain to the edges of the
     DEM. Otherwise, **elevations** is not altered.
 
@@ -678,7 +678,7 @@ void pit_mask(const Array2D<elev_t> &elevations, Array2D<uint8_t> &pit_mask){
     The correctness of this command is determined by inspection. (TODO)
 */
 template <Topology topo, class elev_t>
-void PriorityFloodWatersheds_Barnes2014(
+void priority_flood_watersheds_barnes2014(
   Array2D<elev_t> &elevations, Array2D<int32_t> &labels, bool alter_elevations
 ){
   GridCellZ_pq<elev_t> open;
@@ -690,7 +690,7 @@ void PriorityFloodWatersheds_Barnes2014(
 
   RDLOG_ALG_NAME<<"Priority-Flood+Watershed Labels";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -702,14 +702,14 @@ void PriorityFloodWatersheds_Barnes2014(
 
   RDLOG_PROGRESS<<"Setting up watershed label matrix...";
   labels.resize(elevations.width(),elevations.height(),-1);
-  labels.setNoData(-1);
+  labels.set_no_data(-1);
 
   RDLOG_MEM_USE<<"The priority queue will require approximately "
            <<(elevations.width()*2+elevations.height()*2)*((long)sizeof(GridCellZ<elev_t>))/1024/1024
                <<"MB of RAM.";
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   RDLOG_PROGRESS<<"Performing Priority-Flood+Watershed Labels...";
   progress.start( elevations.size() );
@@ -730,14 +730,14 @@ void PriorityFloodWatersheds_Barnes2014(
     //been processed, the following line identifies only the edge cells of the
     //DEM. Each edge cell seeds its own watershed/basin. The result of this will
     //be many small watersheds/basins around the edge of the DEM.
-    if(labels.isNoData(c.x,c.y) && !elevations.isNoData(c.x,c.y)){  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
+    if(labels.is_no_data(c.x,c.y) && !elevations.is_no_data(c.x,c.y)){  //Implies a cell without a label which borders the edge of the DEM or a region of no_data
       labels(c.x,c.y)=clabel++;
     }
 
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){
@@ -804,7 +804,7 @@ void PriorityFloodWatersheds_Barnes2014(
     The correctness of this command is determined by inspection. (TODO)
 */
 template <Topology topo, class elev_t>
-void PriorityFlood_Barnes2014_max_dep(
+void priority_flood_barnes2014_max_dep(
   Array2D<elev_t> &elevations,
   uint64_t max_dep_size
 ){
@@ -816,7 +816,7 @@ void PriorityFlood_Barnes2014_max_dep(
 
   RDLOG_ALG_NAME<<"\nPriority-Flood (Improved) Limited to Maximum Depression Area";
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014. Priority-flood: An optimal depression-filling and watershed-labeling algorithm for digital elevation models. Computers & Geosciences 62, 117–127. doi:10.1016/j.cageo.2013.04.024";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
@@ -832,7 +832,7 @@ void PriorityFlood_Barnes2014_max_dep(
 
   RDLOG_PROGRESS<<"Adding cells to the priority queue...";
 
-  SeedPriorityFlood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
+  seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
   elev_t dep_elev = 0;             //Elevation of the rim/spill point of the depression we're in
   std::vector<GridCell> dep_cells; //Cells comprising the depression we're in
@@ -861,7 +861,7 @@ void PriorityFlood_Barnes2014_max_dep(
     for(int n=1;n<=nmax;n++){
       int nx=c.x+dx[n];
       int ny=c.y+dy[n];
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
       if(closed(nx,ny)){

@@ -8,10 +8,10 @@
   with its metadata, run an algorithm on the grid, and then write the result
   using the metadata of the input:
 
-      const auto dem = ReadRaster<float>("dem.tif");
+      const auto dem = read_raster<float>("dem.tif");
       Array2D<float> slope;
-      TA_slope_riserun(dem.grid, slope, dem.meta.cellSize());
-      WriteRaster("slope.tif", slope, dem.meta, "rd_slope dem.tif slope.tif");
+      ta_slope_riserun(dem.grid, slope, dem.meta.cell_size());
+      write_raster("slope.tif", slope, dem.meta, "rd_slope dem.tif slope.tif");
 */
 #pragma once
 
@@ -47,7 +47,7 @@ struct RasterMetadata {
 
   ///Dimensions of the raster's cells in projected units, or 1x1 if the raster
   ///isn't georeferenced
-  CellSize cellSize() const;
+  CellSize cell_size() const;
 };
 
 ///A grid along with its metadata
@@ -84,14 +84,14 @@ struct GDALDatasetCloser {
 using GDALDatasetPtr = std::unique_ptr<GDALDataset, GDALDatasetCloser>;
 
 ///Open a raster for reading. Throws if it can't be opened. Thread-safe.
-GDALDatasetPtr OpenRaster(const std::string &filename);
+GDALDatasetPtr open_raster(const std::string &filename);
 
 ///Get everything about a raster except for its cells
-RasterFileInfo ReadRasterInfo(const std::string &filename);
+RasterFileInfo read_raster_info(const std::string &filename);
 
 ///Create a one-band GeoTIFF. The current time, version of RichDEM, and
 ///\p command are appended to the raster's processing history.
-GDALDatasetPtr CreateRaster(
+GDALDatasetPtr create_raster(
   const std::string &filename,
   int32_t width,
   int32_t height,
@@ -101,14 +101,14 @@ GDALDatasetPtr CreateRaster(
 );
 
 ///Flush and close a raster which has been written to. Throws on failure.
-void FinishRaster(GDALDatasetPtr ds, const std::string &filename);
+void finish_raster(GDALDatasetPtr ds, const std::string &filename);
 
 ///Read the first band of a raster, converting its cells to type \p T. If a window is
 ///given, only that part is read and the geotransform is that of the part.
 template<class T>
-Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWindow> &window = std::nullopt){
-  const auto info = ReadRasterInfo(filename);
-  const auto ds   = OpenRaster(filename);
+Raster<T> read_raster(const std::string &filename, const std::optional<RasterWindow> &window = std::nullopt){
+  const auto info = read_raster_info(filename);
+  const auto ds   = open_raster(filename);
 
   Raster<T> ret;
   ret.meta = info.meta;
@@ -126,21 +126,21 @@ Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWind
   ret.grid.resize(w.width, w.height);
 
   //A NoData value which T can't represent can't appear among the cells
-  ret.grid.clearNoData();
+  ret.grid.clear_no_data();
   if(info.no_data){
     const double nd = *info.no_data;
     if constexpr(std::is_floating_point_v<T>){
-      ret.grid.setNoData(static_cast<T>(nd));
+      ret.grid.set_no_data(static_cast<T>(nd));
     } else {
       if(nd>=std::numeric_limits<T>::lowest() && nd<=std::numeric_limits<T>::max() && nd==std::floor(nd)){
-        ret.grid.setNoData(static_cast<T>(nd));
+        ret.grid.set_no_data(static_cast<T>(nd));
       }
     }
   }
 
   const auto err = ds->GetRasterBand(1)->RasterIO(
     GF_Read, w.x, w.y, w.width, w.height,
-    ret.grid.data(), w.width, w.height, NativeTypeToGDAL<T>(), 0, 0
+    ret.grid.data(), w.width, w.height, native_type_to_gdal<T>(), 0, 0
   );
   if(err!=CE_None){
     throw std::runtime_error("Could not read the cells of '"+filename+"'!");
@@ -159,28 +159,28 @@ Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWind
                        processing history.
 */
 template<class T>
-void WriteRaster(
+void write_raster(
   const std::string &filename,
   const Array2D<T> &grid,
   const RasterMetadata &meta,
   const std::string &command
 ){
-  auto ds    = CreateRaster(filename, grid.width(), grid.height(), NativeTypeToGDAL<T>(), meta, command);
+  auto ds    = create_raster(filename, grid.width(), grid.height(), native_type_to_gdal<T>(), meta, command);
   auto *band = ds->GetRasterBand(1);
 
-  if(grid.hasNoData()){
-    band->SetNoDataValue(static_cast<double>(grid.noData()));
+  if(grid.has_no_data()){
+    band->SetNoDataValue(static_cast<double>(grid.no_data()));
   }
 
   const auto err = band->RasterIO(
     GF_Write, 0, 0, grid.width(), grid.height(),
-    const_cast<T*>(grid.data()), grid.width(), grid.height(), NativeTypeToGDAL<T>(), 0, 0
+    const_cast<T*>(grid.data()), grid.width(), grid.height(), native_type_to_gdal<T>(), 0, 0
   );
   if(err!=CE_None){
     throw std::runtime_error("Could not write the cells of '"+filename+"'!");
   }
 
-  FinishRaster(std::move(ds), filename);
+  finish_raster(std::move(ds), filename);
 }
 
 }

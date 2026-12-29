@@ -9,7 +9,7 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outname, int new_width, int new_height, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outname, int new_width, int new_height, std::string analysis, Raster<T> raster) {
   if (new_width < raster.grid.width()) {
     std::cerr << "Desired width is smaller than DEM's current width!" << std::endl;
     return -1;
@@ -20,20 +20,20 @@ int PerformAlgorithm(std::string outname, int new_width, int new_height, std::st
     return -1;
   }
 
-  if (!raster.grid.hasNoData()) {
+  if (!raster.grid.has_no_data()) {
     throw std::runtime_error("The raster needs a NoData value with which to fill the new cells!");
   }
 
-  raster.grid.expand(new_width, new_height, raster.grid.noData());
+  raster.grid.expand(new_width, new_height, raster.grid.no_data());
 
-  WriteRaster(outname, raster.grid, raster.meta, analysis);
+  write_raster(outname, raster.grid, raster.meta, analysis);
   return 0;
 }
 
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 5) {
     std::cerr << argv[0] << " <Input> <Output name> <Width> <Height>" << std::endl;
@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
   int new_width  = std::stoi(argv[3]);
   int new_height = std::stoi(argv[4]);
 
-  PerformAlgorithm(argv[1], argv[2], new_width, new_height, analysis);
+  perform_algorithm(argv[1], argv[2], new_width, new_height, analysis);
 
   return 0;
 }

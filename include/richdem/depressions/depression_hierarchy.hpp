@@ -199,13 +199,13 @@ template <typename elev_t>
 using DepressionHierarchy = std::vector<Depression<elev_t>>;
 
 template <class elev_t>
-void CalculateMarginalVolumes(
+void calculate_marginal_volumes(
     DepressionHierarchy<elev_t>& deps,
     const Array2D<elev_t>& dem,
     const Array2D<dh_label_t>& label);
 
 template <class elev_t>
-void CalculateTotalVolumes(DepressionHierarchy<elev_t>& deps);
+void calculate_total_volumes(DepressionHierarchy<elev_t>& deps);
 
 template <class elev_t>
 std::ostream& operator<<(std::ostream& out, const DepressionHierarchy<elev_t>& deps) {
@@ -273,7 +273,7 @@ std::ostream& operator<<(std::ostream& out, const DepressionHierarchy<elev_t>& d
 //                   direction (even flats) except for pit cells.
 template <class elev_t, Topology topo>
 DepressionHierarchy<elev_t>
-GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, Array2D<int8_t>& flowdirs) {
+get_depression_hierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, Array2D<int8_t>& flowdirs) {
   ProgressBar progress;
   Timer timer_overall;
   Timer timer_dephier;
@@ -321,7 +321,7 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
       if (label(x, y) != OCEAN) {
         if (label(x, y) != NO_DEP) {
           throw std::runtime_error(
-              "Label array given to GetDepressionHierarchy must contain only NO_DEP and OCEAN labels!");
+              "Label array given to get_depression_hierarchy must contain only NO_DEP and OCEAN labels!");
         }
         continue;
       }
@@ -329,13 +329,13 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
       // We'll only add ocean cells to the PQ if they border a non-ocean cell
       bool has_non_ocean = false;
       for (int n = 1; n <= neighbours; n++) {
-        if (label.inGrid(x + dx[n], y + dy[n]) && label(x + dx[n], y + dy[n]) != OCEAN) {
+        if (label.in_grid(x + dx[n], y + dy[n]) && label(x + dx[n], y + dy[n]) != OCEAN) {
           has_non_ocean = true;
           break;
         }
       }
       if (has_non_ocean) {  // If they are ocean cells, put them in the priority queue
-        ocean_seeds.emplace_back(dem.xyToI(x, y));
+        ocean_seeds.emplace_back(dem.xy_to_i(x, y));
         ocean_cells++;
       }
     }
@@ -382,7 +382,7 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
         const int nx = x + dx[n];
         // Use offset to get neighbour y coordinate
         const int ny = y + dy[n];
-        if (!dem.inGrid(nx, ny)) {      // Is cell outside grid (too far North/South)?
+        if (!dem.in_grid(nx, ny)) {      // Is cell outside grid (too far North/South)?
           continue;                   // Yup: skip it.
         }
         if (dem(nx, ny) < my_elev) {  // Is this neighbour lower than focal cell?
@@ -391,7 +391,7 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
         }
       }
       if (!has_lower) {  // The cell can't drain, so it is a pit cell
-        land_seeds.emplace_back(dem.xyToI(x, y));
+        land_seeds.emplace_back(dem.xy_to_i(x, y));
         pit_cell_count++;  // Add to pit cell count. Parallel safe because of reduction.
       }
     }
@@ -466,7 +466,7 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
     const auto celev = pq.top_key();    // Elevation of focal cell
     pq.pop();                           // Remove the copied cell from the priority queue
     auto clabel = label(ci);            // Nominal label of cell
-    const auto [cx, cy] = dem.iToxy(ci);
+    const auto [cx, cy] = dem.i_to_xy(ci);
 
     if (clabel == OCEAN) {
       // This cell is an ocean cell or a cell that flows into the ocean without
@@ -482,7 +482,7 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
       // cell found in a flat determines the label for the entirety of that flat.
       clabel           = depressions.size();  // In a 0-based indexing system, size is equal to the id of the next flat
       auto& newdep     = depressions.emplace_back();  // Add the next flat (increases size by 1)
-      newdep.pit_cell  = dem.xyToI(cx, cy);           // Make a note of the pit cell's location
+      newdep.pit_cell  = dem.xy_to_i(cx, cy);           // Make a note of the pit cell's location
       newdep.pit_elev  = celev;                       // Make a note of the pit cell's elevation
       newdep.dep_label = clabel;  // Make a note of the depression's label //TODO: It might be possible to remove this
                                   // variable entirely
@@ -501,15 +501,15 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
     for (int n = 1; n <= neighbours; n++) {
       const int nx = cx + dx[n];              // Get neighbour's y-coordinate using an offset
       const int ny = cy + dy[n];              // Get neighbour's y-coordinate using an offset
-      if (!dem.inGrid(nx, ny)) {                // Is this cell in the grid?
+      if (!dem.in_grid(nx, ny)) {                // Is this cell in the grid?
         continue;                             // Nope: out of bounds.
       }
-      const auto ni     = dem.xyToI(nx, ny);  // Flat index of neighbour
+      const auto ni     = dem.xy_to_i(nx, ny);  // Flat index of neighbour
       const auto nlabel = label(ni);          // Label of neighbour
 
       if (nlabel == NO_DEP) {                    // Neighbour has not been visited yet
         label(ni) = clabel;                      // Give the neighbour my label
-        pq.emplace(dem(ni), dem.xyToI(nx, ny));  // Add the neighbour to the priority queue
+        pq.emplace(dem(ni), dem.xy_to_i(nx, ny));  // Add the neighbour to the priority queue
         flowdirs(nx, ny) = dinverse[n];          // Neighbour flows in the direction of this cell
       } else if (nlabel == clabel) {
         // Skip because we are not interested in ourself. That would be vain.
@@ -642,8 +642,8 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
   progress.start(outlets.size());
   for (auto& outlet : outlets) {
     ++progress;
-    auto depa_set = djset.findSet(outlet.depa);  // Find the ultimate parent of Depression A
-    auto depb_set = djset.findSet(outlet.depb);  // Find the ultimate parent of Depression B
+    auto depa_set = djset.find_set(outlet.depa);  // Find the ultimate parent of Depression A
+    auto depb_set = djset.find_set(outlet.depb);  // Find the ultimate parent of Depression B
 
     // If the depressions are already part of the same meta-depression, then
     // nothing needs to be done.
@@ -696,7 +696,7 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
       dep.ocean_parent = true;
       dep.geolink      = outlet.depb;  // Metadepression(A) overflows, geographically, into Depression B
       depressions.at(outlet.depb).ocean_linked.emplace_back(depa_set);
-      djset.mergeAintoB(depa_set, OCEAN);  // Make a note that Depression A MetaLabel has a path to the ocean
+      djset.merge_a_into_b(depa_set, OCEAN);  // Make a note that Depression A MetaLabel has a path to the ocean
     } else {
       // Neither depression has found the ocean, so we merge the two depressions
       // into a new depression.
@@ -730,8 +730,8 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
       newdep.dep_label = newlabel;
       newdep.pit_cell  = depa_pitcell_temp;
 
-      djset.mergeAintoB(depa_set, newlabel);  // A has a parent now
-      djset.mergeAintoB(depb_set, newlabel);  // B has a parent now
+      djset.merge_a_into_b(depa_set, newlabel);  // A has a parent now
+      djset.merge_a_into_b(depb_set, newlabel);  // B has a parent now
     }
   }
   progress.stop();
@@ -748,9 +748,9 @@ GetDepressionHierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label, A
   Timer timer_volumes;
   timer_volumes.start();
 
-  CalculateMarginalVolumes(depressions, dem, label);
+  calculate_marginal_volumes(depressions, dem, label);
 
-  CalculateTotalVolumes(depressions);
+  calculate_total_volumes(depressions);
 
   RDLOG_TIME_USE << "Time to calculate volumes = " << timer_volumes.stop() << " s";
   RDLOG_TIME_USE << "Total time in depression hierarchy calculations = " << timer_overall.stop() << " s";
@@ -824,7 +824,7 @@ struct CachingOutletChecker {
 };
 
 template <class elev_t>
-void CalculateMarginalVolumes(
+void calculate_marginal_volumes(
     DepressionHierarchy<elev_t>& deps,
     const Array2D<elev_t>& dem,
     const Array2D<dh_label_t>& label) {
@@ -902,7 +902,7 @@ void CalculateMarginalVolumes(
 }
 
 template <class elev_t>
-void CalculateTotalVolumes(DepressionHierarchy<elev_t>& deps) {
+void calculate_total_volumes(DepressionHierarchy<elev_t>& deps) {
   ProgressBar progress;
 
   RDLOG_PROGRESS << "Calculating depression total volumes...";
@@ -936,7 +936,7 @@ void CalculateTotalVolumes(DepressionHierarchy<elev_t>& deps) {
 // Utility function for doing various relabelings based on the depression
 // hierarchy.
 template <class elev_t>
-void LastLayer(Array2D<dh_label_t>& label, const Array2D<elev_t>& dem, const DepressionHierarchy<elev_t>& depressions) {
+void last_layer(Array2D<dh_label_t>& label, const Array2D<elev_t>& dem, const DepressionHierarchy<elev_t>& depressions) {
 #pragma omp parallel for collapse(2)
   for (int y = 0; y < label.height(); y++)
     for (int x = 0; x < label.width(); x++) {

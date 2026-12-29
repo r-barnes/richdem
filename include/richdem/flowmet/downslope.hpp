@@ -23,9 +23,9 @@ namespace richdem::detail {
                          `share` is a power of the slope times a constant.
 */
 template<class E, class F>
-void ApportionDownslope(const Array2D<E> &elevations, Array3D<float> &props, const F share){
-  props.setAll(NO_FLOW_GEN);
-  props.setNoData(NO_DATA_GEN);
+void apportion_downslope(const Array2D<E> &elevations, Array3D<float> &props, const F share){
+  props.set_all(NO_FLOW_GEN);
+  props.set_no_data(NO_DATA_GEN);
 
   ProgressBar progress;
   progress.start(elevations.size());
@@ -35,12 +35,12 @@ void ApportionDownslope(const Array2D<E> &elevations, Array3D<float> &props, con
   for(int x=0;x<elevations.width();x++){
     ++progress;
 
-    if(elevations.isNoData(x,y)){
+    if(elevations.is_no_data(x,y)){
       props(x,y,0) = NO_DATA_GEN;
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y)){
+    if(elevations.is_edge_cell(x,y)){
       continue;
     }
 
@@ -53,13 +53,13 @@ void ApportionDownslope(const Array2D<E> &elevations, Array3D<float> &props, con
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
 
-      if(elevations.isNoData(nx,ny)){ //TODO: Don't I want water to drain this way?
+      if(elevations.is_no_data(nx,ny)){ //TODO: Don't I want water to drain this way?
         continue;
       }
 
       const E ne = elevations(nx,ny);
       if(ne<e){
-        slope[n] = ElevationDrop(e,ne)/dr[n];
+        slope[n] = elevation_drop(e,ne)/dr[n];
         steepest = std::max(steepest, slope[n]);
       }
     }

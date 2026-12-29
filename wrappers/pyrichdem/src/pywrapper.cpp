@@ -160,8 +160,8 @@ PYBIND11_MODULE(_richdem, m) {
   m.doc() = "Internal library used by RichDEM for calculations";
 
   m.attr("version")      = RICHDEM_VERSION;
-  m.attr("git_hash")     = rdHash();
-  m.attr("compile_time") = rdCompileTime();
+  m.attr("git_hash")     = rd_hash();
+  m.attr("compile_time") = rd_compile_time();
 
   py::enum_<Topology>(m, "Topology")
     .value("D8", Topology::D8)

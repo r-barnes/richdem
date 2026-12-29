@@ -29,16 +29,16 @@ namespace richdem {
   @brief Build a gradient away from the high edges of the flats
   @author Richard Barnes (rbarnes@umn.edu)
 
-  The queue of high-edge cells developed in FindFlatEdges() is copied
+  The queue of high-edge cells developed in find_flat_edges() is copied
   into the procedure. A breadth-first expansion labels cells by their
   distance away from terrain of higher elevation. The maximal distance
   encountered is noted.
 
-  @param[in]  &flats        2D array indicating flat membership from FindFlats()
+  @param[in]  &flats        2D array indicating flat membership from find_flats()
   @param[out] &flat_mask    A 2D array for storing flat_mask
-  @param[in]  &edges        The high-edge FIFO queue from FindFlatEdges()
+  @param[in]  &edges        The high-edge FIFO queue from find_flat_edges()
   @param[out] &flat_height  Vector with length equal to max number of labels
-  @param[in]  &labels       2D array storing labels developed in LabelFlat()
+  @param[in]  &labels       2D array storing labels developed in label_flat()
 
   @pre
     1. Every cell in **labels** is marked either 0, indicating that the cell is
@@ -58,7 +58,7 @@ namespace richdem {
        to each cell to form a gradient away from higher terrain; cells not in a
        flat will have a value of 0.
 */
-static void BuildAwayGradient(
+static void build_away_gradient(
   const Array2D<int8_t>    &flats,
   Array2D<int32_t>         &flat_mask,
   std::deque<GridCell>     &high_edges,
@@ -96,7 +96,7 @@ static void BuildAwayGradient(
       const int nx = c.x+d8x[n];
       const int ny = c.y+d8y[n];
       if(
-           labels.inGrid(nx,ny)
+           labels.in_grid(nx,ny)
         && labels(nx,ny)==labels(c.x,c.y)
         && flats(nx,ny)==IS_A_FLAT
       ){
@@ -115,17 +115,17 @@ static void BuildAwayGradient(
   @brief Builds gradient away from the low edges of flats, combines gradients
   @author Richard Barnes (rbarnes@umn.edu)
 
-  The queue of low-edge cells developed in FindFlatEdges() is copied
+  The queue of low-edge cells developed in find_flat_edges() is copied
   into the procedure. A breadth-first expansion labels cells by their
   distance away from terrain of lower elevation. This is combined with
-  the gradient from BuildAwayGradient() to give the final increments of
+  the gradient from build_away_gradient() to give the final increments of
   each cell in forming the flat mask.
 
-  @param[in]  &flats        2D array indicating flat membership from FindFlats()
+  @param[in]  &flats        2D array indicating flat membership from find_flats()
   @param[in,out] &flat_mask A 2D array for storing flat_mask
-  @param[in]  &edges        The low-edge FIFO queue from FindFlatEdges()
+  @param[in]  &edges        The low-edge FIFO queue from find_flat_edges()
   @param[in]  &flat_height  Vector with length equal to max number of labels
-  @param[in]  &labels       2D array storing labels developed in LabelFlat()
+  @param[in]  &labels       2D array storing labels developed in label_flat()
 
   @pre
     1. Every cell in **labels** is marked either 0, indicating that the cell
@@ -149,7 +149,7 @@ static void BuildAwayGradient(
        terrain with the gradient towards lower terrain; cells not in a flat
        have a value of 0.
 */
-static void BuildTowardsCombinedGradient(
+static void build_towards_combined_gradient(
   Array2D<int8_t>        &flats,
   Array2D<int32_t>       &flat_mask,
   std::deque<GridCell>   &low_edges,
@@ -199,7 +199,7 @@ static void BuildTowardsCombinedGradient(
       const int nx = c.x+d8x[n];
       const int ny = c.y+d8y[n];
       if(
-           labels.inGrid(nx,ny)
+           labels.in_grid(nx,ny)
         && labels(nx,ny)==labels(c.x,c.y)
         && flats (nx,ny)==IS_A_FLAT
       ){
@@ -244,7 +244,7 @@ static void BuildTowardsCombinedGradient(
        belongs) will be marked as **label** in **labels**.
 */
 template<class T>
-static void LabelFlat(
+static void label_flat(
   const int x0,                 //Cell at the edge of the flat
   const int y0,                 //Cell at the edge of the flat
   const int label,              //Label to give the flat
@@ -277,7 +277,7 @@ static void LabelFlat(
     for(int n=1;n<=8;n++){
       const int nx = c.x+d8x[n];
       const int ny = c.y+d8y[n];
-      if(labels.inGrid(nx,ny)){ //TODO: Should probably avoid adding cells that cannot be part of the flat. This'll likely speed things up.
+      if(labels.in_grid(nx,ny)){ //TODO: Should probably avoid adding cells that cannot be part of the flat. This'll likely speed things up.
         to_fill.emplace(nx,ny);
       }
     }
@@ -297,7 +297,7 @@ static void LabelFlat(
 
   @param[out] &low_edges  Queue for storing cells adjacent to lower terrain
   @param[out] &high_edges Queue for storing cells adjacent to higher terrain
-  @param[in]  &flats      2D array indicating flat membership from FindFlats()
+  @param[in]  &flats      2D array indicating flat membership from find_flats()
   @param[in]  &elevations 2D array of cell elevations
 
   @pre
@@ -312,7 +312,7 @@ static void LabelFlat(
        cells of the DEM: those flat cells adjacent to lower terrain.
 */
 template <class T>
-static void FindFlatEdges(
+static void find_flat_edges(
   std::deque<GridCell>  &low_edges,
   std::deque<GridCell>  &high_edges,
   const Array2D<int8_t> &flats,
@@ -333,7 +333,7 @@ static void FindFlatEdges(
       cells_without_flow++;
     }
 
-    if(flats.isNoData(x,y)){
+    if(flats.is_no_data(x,y)){
       continue;
     }
 
@@ -341,7 +341,7 @@ static void FindFlatEdges(
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
 
-      if(!flats.inGrid(nx,ny)){
+      if(!flats.in_grid(nx,ny)){
         continue;
       }
 
@@ -404,7 +404,7 @@ static void FindFlatEdges(
        flat. A value of 0 means the cell is not part of a flat.
 */
 template <class T>
-void GetFlatMask(
+void get_flat_mask(
   const Array2D<T>         &elevations,
   Array2D<int32_t>         &flat_mask,
   Array2D<int32_t>         &labels
@@ -419,18 +419,18 @@ void GetFlatMask(
   RDLOG_CITATION<<"Barnes, R., Lehman, C., Mulla, D., 2014a. An efficient assignment of drainage direction over flat surfaces in raster digital elevation models. Computers & Geosciences 62, 128–135. doi:10.1016/j.cageo.2013.01.009";
 
   Array2D<int8_t> flats;
-  FindFlats(elevations, flats);
+  find_flats(elevations, flats);
 
   RDLOG_PROGRESS<<"Setting up labels matrix...";
   labels.resize(elevations);
-  labels.setAll(0);
+  labels.set_all(0);
 
   RDLOG_PROGRESS<<"Setting up flat resolution mask...";
   flat_mask.resize(elevations);
-  flat_mask.setAll(0);
-  flat_mask.setNoData(-1);
+  flat_mask.set_all(0);
+  flat_mask.set_no_data(-1);
 
-  FindFlatEdges(low_edges, high_edges, flats, elevations);
+  find_flat_edges(low_edges, high_edges, flats, elevations);
 
   if(low_edges.size()==0){
     if(high_edges.size()>0){
@@ -445,7 +445,7 @@ void GetFlatMask(
   int group_number=1;
   for(const auto &i: low_edges)
     if(labels(i.x,i.y)==0){ //If the cell has not already been labeled
-      LabelFlat(i.x, i.y, group_number++, labels, elevations);
+      label_flat(i.x, i.y, group_number++, labels, elevations);
     }
 
   RDLOG_MISC<<"Unique flats = "<<group_number;
@@ -470,8 +470,8 @@ void GetFlatMask(
   RDLOG_PROGRESS<<"Creating flat height vector...";
   std::vector<int> flat_height(group_number);
 
-  BuildAwayGradient           (flats, flat_mask, high_edges, flat_height, labels);
-  BuildTowardsCombinedGradient(flats, flat_mask, low_edges,  flat_height, labels);
+  build_away_gradient           (flats, flat_mask, high_edges, flat_height, labels);
+  build_towards_combined_gradient(flats, flat_mask, low_edges,  flat_height, labels);
 
   RDLOG_TIME_USE<<"Wall-time = "<<timer.stop()<<" s";
 }
@@ -483,12 +483,12 @@ void GetFlatMask(
   @author Richard Barnes (rbarnes@umn.edu)
 
   This alters elevations within the DEM so that flats which have been
-  resolved using GetFlatMask() will drain.
+  resolved using get_flat_mask() will drain.
 
   Assumes a D8 topology
 
-  @param[in]     &flat_mask   A mask from GetFlatMask()
-  @param[in]     &labels      A grouping from GetFlatMask()
+  @param[in]     &flat_mask   A mask from get_flat_mask()
+  @param[in]     &labels      A grouping from get_flat_mask()
   @param[in,out] &elevations  2D array of elevations
 
   @pre
@@ -504,7 +504,7 @@ void GetFlatMask(
        drain.
 */
 template<class U>
-void ResolveFlatsEpsilon_Barnes2014(
+void resolve_flats_epsilon_barnes2014(
   const Array2D<int32_t> &flat_mask,
   const Array2D<int32_t> &labels,
   Array2D<U>             &elevations
@@ -579,8 +579,8 @@ void ResolveFlatsEpsilon_Barnes2014(
   @brief  Calculates D8 flow directions in flats
   @author Richard Barnes (rbarnes@umn.edu)
 
-  @param[in]     &flat_mask   A mask from GetFlatMask()
-  @param[in]     &labels      The labels output from GetFlatMask()
+  @param[in]     &flat_mask   A mask from get_flat_mask()
+  @param[in]     &labels      The labels output from get_flat_mask()
   @param[in,out] &flowdirs    D8 flow directions from d8_flow_directions()
 
   @pre
@@ -592,7 +592,7 @@ void ResolveFlatsEpsilon_Barnes2014(
        other flats are still marked NO_FLOW.
 */
 template<class U>
-void ResolveFlatsFlowdirs_Barnes2014(
+void resolve_flats_flowdirs_barnes2014(
   const Array2D<int32_t> &flat_mask,
   const Array2D<int32_t> &labels,
   Array2D<U>             &flowdirs
@@ -609,7 +609,7 @@ void ResolveFlatsFlowdirs_Barnes2014(
   for(int x=1;x<flat_mask.width()-1;x++){
     ++progress;
 
-    if(flowdirs.isNoData(x,y) || flowdirs(x,y)!=NO_FLOW){
+    if(flowdirs.is_no_data(x,y) || flowdirs(x,y)!=NO_FLOW){
       continue;
     }
 

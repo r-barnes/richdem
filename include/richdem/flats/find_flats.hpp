@@ -25,12 +25,12 @@ namespace richdem {
        gradient), and -1 for each no data cell.
 */
 template<class T>
-void FindFlats(
+void find_flats(
   const Array2D<T>   &elevations,
   Array2D<int8_t>    &flats
 ){
   flats.resize(elevations);
-  flats.setNoData(FLAT_NO_DATA);
+  flats.set_no_data(FLAT_NO_DATA);
 
   ProgressBar progress;
 
@@ -39,12 +39,12 @@ void FindFlats(
   #pragma omp parallel for
   for(int y=0;y<elevations.height();y++)
   for(int x=0;x<elevations.width();x++){
-    if(elevations.isNoData(x,y)){
+    if(elevations.is_no_data(x,y)){
       flats(x,y) = FLAT_NO_DATA;
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y)){
+    if(elevations.is_edge_cell(x,y)){
       flats(x,y) = NOT_A_FLAT;
       continue;
     }
@@ -55,7 +55,7 @@ void FindFlats(
     for(int n=1;n<=8;n++){
       const int nx = x+d8x[n];
       const int ny = y+d8y[n];
-      if(elevations(nx,ny)<elevations(x,y) || elevations.isNoData(nx,ny)){
+      if(elevations(nx,ny)<elevations(x,y) || elevations.is_no_data(nx,ny)){
         flats(x,y) = NOT_A_FLAT;
         break;
       }

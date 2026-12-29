@@ -9,12 +9,12 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string output, std::string analysis, Raster<T> raster) {
   Array2D<uint8_t> mask(raster.grid);
 
   pit_mask<Topology::D8>(raster.grid, mask);
 
-  WriteRaster(output, mask, raster.meta, analysis);
+  write_raster(output, mask, raster.meta, analysis);
 
   return 0;
 }
@@ -22,7 +22,7 @@ int PerformAlgorithm(std::string output, std::string analysis, Raster<T> raster)
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3) {
     std::cerr
@@ -32,5 +32,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  return PerformAlgorithm(std::string(argv[1]), std::string(argv[2]), analysis);
+  return perform_algorithm(std::string(argv[1]), std::string(argv[2]), analysis);
 }

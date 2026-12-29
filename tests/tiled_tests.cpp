@@ -47,29 +47,29 @@ Array2D<T> fill_tiles(
     const bool flip_x = gen()%2;
     const bool flip_y = gen()%2;
     tiles[t].resize(x1-x0, y1-y0);
-    tiles[t].setNoData(dem.noData());
+    tiles[t].set_no_data(dem.no_data());
     for(int y=y0;y<y1;y++)
     for(int x=x0;x<x1;x++)
       tiles[t](flip_x ? x1-1-x : x-x0, flip_y ? y1-1-y : y-y0) = dem(x,y);
 
-    summaries[t] = tiled::SummarizeFill<topo>(tiles[t], watersheds[t]);
+    summaries[t] = tiled::summarize_fill<topo>(tiles[t], watersheds[t]);
     summaries[t].flip(flip_x, flip_y);
     if(flip_x){
-      tiles[t].flipHorz(), watersheds[t].flipHorz();
+      tiles[t].flip_horz(), watersheds[t].flip_horz();
     }
     if(flip_y){
-      tiles[t].flipVert(), watersheds[t].flipVert();
+      tiles[t].flip_vert(), watersheds[t].flip_vert();
     }
   }
 
-  const auto levels = tiled::SolveFill<topo>(summaries, grid_width);
+  const auto levels = tiled::solve_fill<topo>(summaries, grid_width);
 
   auto ret = dem;
   for(size_t t=0;t<tiles.size();t++){
     if(missing[t]){
       continue;
     }
-    tiled::FinishFill(tiles[t], watersheds[t], levels[t]);
+    tiled::finish_fill(tiles[t], watersheds[t], levels[t]);
     for(int y=0;y<tiles[t].height();y++)
     for(int x=0;x<tiles[t].width();x++)
       ret(xs[t%grid_width]+x, ys[t/grid_width]+y) = tiles[t](x,y);
@@ -94,7 +94,7 @@ void check_tiled_fill(){
     const int hole_odds = std::vector<int>{0, 4, 30}[gen()%3];
 
     Array2D<T> dem(width, height, 0);
-    dem.setNoData(no_data);
+    dem.set_no_data(no_data);
     for(auto i=dem.i0();i<dem.size();i++)
       dem(i) = (hole_odds>0 && gen()%hole_odds==0) ? no_data : T(1+gen()%relief);
 
@@ -115,11 +115,11 @@ void check_tiled_fill(){
       }
 
     const auto tiled = fill_tiles<topo>(dem, xs, ys, missing, gen);
-    FillDepressions<topo>(dem);
+    fill_depressions_in_place<topo>(dem);
 
     int differences = 0;
     for(auto i=dem.i0();i<dem.size();i++)
-      differences += dem.isNoData(i) ? !tiled.isNoData(i) : dem(i)!=tiled(i);
+      differences += dem.is_no_data(i) ? !tiled.is_no_data(i) : dem(i)!=tiled(i);
     CHECK(differences==0);
   }
 }
@@ -139,12 +139,12 @@ TEST_CASE("Tiles which don't fit together are rejected"){
   const auto summary = [](const int width, const int height){
     Array2D<int> dem(width, height, 1);
     Array2D<tiled::watershed_t> watersheds;
-    return tiled::SummarizeFill<Topology::D8>(dem, watersheds);
+    return tiled::summarize_fill<Topology::D8>(dem, watersheds);
   };
-  CHECK_NOTHROW(tiled::SolveFill<Topology::D8>(std::vector{summary(3,2), summary(4,2)}, 2));
-  CHECK_THROWS_AS(tiled::SolveFill<Topology::D8>(std::vector{summary(3,2), summary(3,3)}, 2), std::invalid_argument);
-  CHECK_THROWS_AS(tiled::SolveFill<Topology::D8>(std::vector{summary(3,2), summary(4,2)}, 1), std::invalid_argument);
-  CHECK_THROWS_AS(tiled::SolveFill<Topology::D8>(std::vector{summary(3,2), summary(3,2)}, 3), std::invalid_argument);
+  CHECK_NOTHROW(tiled::solve_fill<Topology::D8>(std::vector{summary(3,2), summary(4,2)}, 2));
+  CHECK_THROWS_AS(tiled::solve_fill<Topology::D8>(std::vector{summary(3,2), summary(3,3)}, 2), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::solve_fill<Topology::D8>(std::vector{summary(3,2), summary(4,2)}, 1), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::solve_fill<Topology::D8>(std::vector{summary(3,2), summary(3,2)}, 3), std::invalid_argument);
 }
 
 
@@ -156,8 +156,8 @@ TEST_CASE("Perimeters are numbered consistently"){
     std::set<std::pair<int,int>> seen;
     std::vector<int> values;
     uint32_t next = 0;
-    size.forPerimeter([&](const int x, const int y){
-      CHECK(size.onPerimeter(x,y));
+    size.for_perimeter([&](const int x, const int y){
+      CHECK(size.on_perimeter(x,y));
       CHECK(size.index(x,y)==next++);
       seen.emplace(x,y);
       values.push_back(10*x+y);
@@ -168,11 +168,11 @@ TEST_CASE("Perimeters are numbered consistently"){
     int expected = 0;
     for(int y=0;y<height;y++)
     for(int x=0;x<width;x++)
-      expected += size.onPerimeter(x,y);
+      expected += size.on_perimeter(x,y);
     CHECK(static_cast<int>(next)==expected);
 
     const auto flipped = size.flip(values, true, false);
-    size.forPerimeter([&](const int x, const int y){
+    size.for_perimeter([&](const int x, const int y){
       CHECK(flipped[size.index(x,y)]==10*(width-1-x)+y);
     });
   }
@@ -198,24 +198,24 @@ Array2D<double> accumulate_tiles(
     const int x0 = xs[t%grid_width], x1 = xs[t%grid_width+1];
     const int y0 = ys[t/grid_width], y1 = ys[t/grid_width+1];
     tiles[t].resize(x1-x0, y1-y0);
-    tiles[t].setNoData(flowdirs.noData());
+    tiles[t].set_no_data(flowdirs.no_data());
     Array2D<double> tile_weights(x1-x0, y1-y0);
     for(int y=y0;y<y1;y++)
     for(int x=x0;x<x1;x++){
       tiles[t](x-x0,y-y0)     = flowdirs(x,y);
       tile_weights(x-x0,y-y0) = weights(x,y);
     }
-    summaries[t] = tiled::SummarizeAccumulation(tiles[t], accums[t], {tile_weights.data(), x1-x0, y1-y0});
+    summaries[t] = tiled::summarize_accumulation(tiles[t], accums[t], {tile_weights.data(), x1-x0, y1-y0});
   }
 
-  const auto entering = tiled::SolveAccumulation(summaries, grid_width);
+  const auto entering = tiled::solve_accumulation(summaries, grid_width);
 
   Array2D<double> ret(flowdirs.width(), flowdirs.height(), std::numeric_limits<double>::quiet_NaN());
   for(size_t t=0;t<tiles.size();t++){
     if(missing[t]){
       continue;
     }
-    tiled::FinishAccumulation(tiles[t], accums[t], entering[t]);
+    tiled::finish_accumulation(tiles[t], accums[t], entering[t]);
     for(int y=0;y<tiles[t].height();y++)
     for(int x=0;x<tiles[t].width();x++)
       ret(xs[t%grid_width]+x, ys[t/grid_width]+y) = accums[t](x,y);
@@ -245,7 +245,7 @@ TEST_CASE("Accumulating flow in tiles is the same as in the whole grid"){
       priority[y*width+x] = winding==1 ? gen()%1000 : ((y%4<2) ? x : width-x)*(winding-1)*5+y*7+gen()%8;
 
     Array2D<uint8_t> flowdirs(width, height, NO_FLOW);
-    flowdirs.setNoData(no_data);
+    flowdirs.set_no_data(no_data);
     Array2D<double> weights(width, height, 0);
     for(int y=0;y<height;y++)
     for(int x=0;x<width;x++){
@@ -258,7 +258,7 @@ TEST_CASE("Accumulating flow in tiles is the same as in the whole grid"){
       for(int n=1;n<=8;n++){
         const int nx = x+d8x[n];
         const int ny = y+d8y[n];
-        if(!flowdirs.inGrid(nx,ny) ? gen()%4==0 : priority[ny*width+nx]<priority[y*width+x]){
+        if(!flowdirs.in_grid(nx,ny) ? gen()%4==0 : priority[ny*width+nx]<priority[y*width+x]){
           choices.push_back(n);
         }
       }
@@ -301,9 +301,9 @@ TEST_CASE("Loops between tiles are detected"){
   Array2D<uint8_t> left(1, 1, 5), right(1, 1, 1);
   Array2D<double> accum;
   const std::vector<tiled::AccumulationSummary> tiles = {
-    tiled::SummarizeAccumulation(left,  accum),
-    tiled::SummarizeAccumulation(right, accum)
+    tiled::summarize_accumulation(left,  accum),
+    tiled::summarize_accumulation(right, accum)
   };
-  CHECK_THROWS_AS(tiled::SolveAccumulation(tiles, 2), std::invalid_argument);
-  CHECK_NOTHROW(tiled::SolveAccumulation(tiles, 1));
+  CHECK_THROWS_AS(tiled::solve_accumulation(tiles, 2), std::invalid_argument);
+  CHECK_NOTHROW(tiled::solve_accumulation(tiles, 1));
 }

@@ -9,40 +9,40 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output, int algorithm, float z_scale, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string output, int algorithm, float z_scale, std::string analysis, Raster<T> raster) {
   const auto& dem = raster.grid;
-  const auto cell = raster.meta.cellSize();
+  const auto cell = raster.meta.cell_size();
 
   Array2D<float> result;
 
   switch (algorithm) {
     case 1:
-      TA_slope_riserun(dem, result, cell, z_scale);
+      ta_slope_riserun(dem, result, cell, z_scale);
       break;
     case 2:
-      TA_slope_percentage(dem, result, cell, z_scale);
+      ta_slope_percentage(dem, result, cell, z_scale);
       break;
     case 3:
-      TA_slope_degrees(dem, result, cell, z_scale);
+      ta_slope_degrees(dem, result, cell, z_scale);
       break;
     case 4:
-      TA_slope_radians(dem, result, cell, z_scale);
+      ta_slope_radians(dem, result, cell, z_scale);
       break;
     case 5:
-      TA_aspect(dem, result, cell, z_scale);
+      ta_aspect(dem, result, cell, z_scale);
       break;
     case 6:
-      TA_curvature(dem, result, cell, z_scale);
+      ta_curvature(dem, result, cell, z_scale);
       break;
     case 7:
-      TA_planform_curvature(dem, result, cell, z_scale);
+      ta_planform_curvature(dem, result, cell, z_scale);
       break;
     case 8:
-      TA_profile_curvature(dem, result, cell, z_scale);
+      ta_profile_curvature(dem, result, cell, z_scale);
       break;
   }
 
-  WriteRaster(output, result, raster.meta, analysis);
+  write_raster(output, result, raster.meta, analysis);
 
   return 0;
 }
@@ -50,7 +50,7 @@ int PerformAlgorithm(std::string output, int algorithm, float z_scale, std::stri
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   int algorithm = 0;
   float z_scale = 1;
@@ -74,5 +74,5 @@ int main(int argc, char** argv) {
   algorithm = std::stoi(argv[3]);
   z_scale   = std::stof(argv[4]);
 
-  return PerformAlgorithm(std::string(argv[1]), std::string(argv[2]), algorithm, z_scale, analysis);
+  return perform_algorithm(std::string(argv[1]), std::string(argv[2]), algorithm, z_scale, analysis);
 }

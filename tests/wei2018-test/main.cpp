@@ -37,7 +37,7 @@ int randomi(int m,int n){
 
 
 //generate DEM with Perlin Noise 
-richdem::Array2D<double> createPerlinNoiseDEM(int width,int height){
+richdem::Array2D<double> create_perlin_noise_dem(int width,int height){
 	richdem::Array2D<double> dem(width,height);
 	float fre = (float)randomi(0,512)/10;
 	for (int y = 0; y < height; ++y)
@@ -52,20 +52,20 @@ richdem::Array2D<double> createPerlinNoiseDEM(int width,int height){
 int main(int argc, char* argv[]){
 	const int SIZE = 5000;
 
-	auto dem = createPerlinNoiseDEM(SIZE,SIZE);
+	auto dem = create_perlin_noise_dem(SIZE,SIZE);
 
 	auto dem2 = dem;
 
-  WriteRaster("/z/before.tif", dem, {}, "wei2018-test");
+  write_raster("/z/before.tif", dem, {}, "wei2018-test");
 
-  richdem::PriorityFlood_Wei2018(dem);
+  richdem::priority_flood_wei2018(dem);
 
-  richdem::FillDepressions(dem2);
+  richdem::fill_depressions_in_place(dem2);
 
-	WriteRaster("/z/after_wei.tif", dem, {}, "wei2018-test");
-	WriteRaster("/z/after_richdem.tif", dem2, {}, "wei2018-test");
+	write_raster("/z/after_wei.tif", dem, {}, "wei2018-test");
+	write_raster("/z/after_richdem.tif", dem2, {}, "wei2018-test");
 
-	dem2.setNoData(dem.noData());
+	dem2.set_no_data(dem.no_data());
 
 	double diff = 0;
 	for(int i=0;i<dem.size();i++)

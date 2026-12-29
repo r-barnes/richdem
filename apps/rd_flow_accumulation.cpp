@@ -9,29 +9,29 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string output, int algorithm, float param, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string output, int algorithm, float param, std::string analysis, Raster<T> raster) {
   const auto& dem = raster.grid;
 
   Array2D<double> accum(dem, 1);
 
   switch (algorithm) {
     case 1:  // D8     - O'Callaghan/Marks (1984)
-      FA_D8(dem, accum);
+      fa_d8(dem, accum);
       break;
     case 2:  // Rho8   - Fairfield & Leymarie (1991)
-      FA_Rho8(dem, accum);
+      fa_rho8(dem, accum);
       break;
     case 3:  // MD8    - Quinn (1991)
-      FA_Quinn(dem, accum);
+      fa_quinn(dem, accum);
       break;
     case 4:  // MD8    - Holmgren (1994)
-      FA_Holmgren(dem, accum, param);
+      fa_holmgren(dem, accum, param);
       break;
     case 5:  // MD8    - Freeman (1991)
-      FA_Freeman(dem, accum, param);
+      fa_freeman(dem, accum, param);
       break;
     case 6:  // D∞     - Tarboton (1997)
-      FA_Dinfinity(dem, accum);
+      fa_dinfinity(dem, accum);
       break;
     case 7:  // MD∞    - Seibert & McGlynn (2007)
       std::cerr << "This FA is temporarily disabled.";
@@ -47,9 +47,9 @@ int PerformAlgorithm(std::string output, int algorithm, float param, std::string
       // FA_Orlandini(dem,accum,OrlandiniMode::LAD,param); break;
   }
 
-  accum.scale(raster.meta.cellSize().area());
+  accum.scale(raster.meta.cell_size().area());
 
-  WriteRaster(output, accum, raster.meta, analysis);
+  write_raster(output, accum, raster.meta, analysis);
 
   return 0;
 }
@@ -57,7 +57,7 @@ int PerformAlgorithm(std::string output, int algorithm, float param, std::string
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   int algorithm = 0;
   float param   = 0;
@@ -94,5 +94,5 @@ int main(int argc, char** argv) {
       }
   }
 
-  return PerformAlgorithm(std::string(argv[1]), std::string(argv[2]), algorithm, param, analysis);
+  return perform_algorithm(std::string(argv[1]), std::string(argv[2]), algorithm, param, analysis);
 }

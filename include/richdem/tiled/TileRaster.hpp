@@ -14,7 +14,7 @@
 #include <richdem/common/logger.hpp>
 #include <richdem/common/version.hpp>
 
-//These enable compression in the loadNative() and saveToCache() methods
+//These enable compression in the load_native() and save_to_cache() methods
 #ifdef WITH_COMPRESSION
 #include <boost/iostreams/filtering_stream.hpp>
 #include <boost/iostreams/filter/zlib.hpp>
@@ -50,7 +50,7 @@ class TileRaster : public Array2D<T> {
 
  private:
   using Array2D<T>::_data;
-  using Array2D<T>::no_data;
+  using Array2D<T>::no_data_value;
   using Array2D<T>::view_width;
   using Array2D<T>::view_height;
 
@@ -59,14 +59,14 @@ class TileRaster : public Array2D<T> {
   xy_t view_yoff = 0;
   ///@}
 
-  ///If TRUE, loadData() loads data from the cache, assuming the native format.
+  ///If TRUE, load_data() loads data from the cache, assuming the native format.
   ///Otherwise, it assumes it is loading from a GDAL file.
   bool from_cache = false;
 
   #ifdef USEGDAL
-  static GDALDataType myGDALType() { return NativeTypeToGDAL<T>(); }
+  static GDALDataType my_gdal_type() { return native_type_to_gdal<T>(); }
 
-  static std::map<std::string, std::string> ReadTags(GDALDataset *ds){
+  static std::map<std::string, std::string> read_tags(GDALDataset *ds){
     std::map<std::string, std::string> ret;
     char **tags = ds->GetMetadata();
     for(int i=0;tags!=nullptr && tags[i]!=nullptr;i++){
@@ -80,7 +80,7 @@ class TileRaster : public Array2D<T> {
   }
 
   ///Loads a rectangular portion of a GDAL raster
-  void loadGDAL(const std::string &input_filename, xy_t xOffset=0, xy_t yOffset=0, xy_t part_width=0, xy_t part_height=0, bool exact=false, bool load_data=true){
+  void load_gdal(const std::string &input_filename, xy_t xOffset=0, xy_t yOffset=0, xy_t part_width=0, xy_t part_height=0, bool exact=false, bool read_cells=true){
     assert(empty());
 
     from_cache = false;
@@ -100,7 +100,7 @@ class TileRaster : public Array2D<T> {
       geotransform = {{1000., 1., 0., 1000., 0., -1.}};
     }
 
-    metadata = ReadTags(fin);
+    metadata = read_tags(fin);
 
     const char* projection_string=fin->GetProjectionRef();
     projection = std::string(projection_string);
@@ -109,7 +109,7 @@ class TileRaster : public Array2D<T> {
 
     xy_t total_width  = band->GetXSize();         //Returns an int
     xy_t total_height = band->GetYSize();         //Returns an int
-    this->setNoData(band->GetNoDataValue());
+    this->set_no_data(band->GetNoDataValue());
 
     if(exact && (total_width-xOffset!=part_width || total_height-yOffset!=part_height)){
       throw std::runtime_error("Tile dimensions did not match expectations!");
@@ -139,14 +139,14 @@ class TileRaster : public Array2D<T> {
 
     GDALClose(fin);
 
-    if(load_data){
-      loadData();
+    if(read_cells){
+      load_data();
     }
   }
   #endif
 
-  ///Loads a file written by saveToCache()
-  void loadNative(const std::string &input_filename, bool load_data=true){
+  ///Loads a file written by save_to_cache()
+  void load_native(const std::string &input_filename, bool read_cells=true){
     std::ifstream fin(input_filename, std::ios::in | std::ios::binary);
 
     if(!fin.good()){
@@ -168,7 +168,7 @@ class TileRaster : public Array2D<T> {
     in.read(reinterpret_cast<char*>(&view_width),     sizeof(xy_t));
     in.read(reinterpret_cast<char*>(&view_xoff),      sizeof(xy_t));
     in.read(reinterpret_cast<char*>(&view_yoff),      sizeof(xy_t));
-    in.read(reinterpret_cast<char*>(&no_data),        sizeof(T  ));
+    in.read(reinterpret_cast<char*>(&no_data_value),        sizeof(T  ));
     geotransform.resize(6);
     in.read(reinterpret_cast<char*>(geotransform.data()), 6*sizeof(double));
 
@@ -177,7 +177,7 @@ class TileRaster : public Array2D<T> {
     projection.resize(projection_size,' ');
     in.read(reinterpret_cast<char*>(&projection[0]), projection.size()*sizeof(char));
 
-    if(load_data){
+    if(read_cells){
       resize(view_width,view_height);
       in.read(reinterpret_cast<char*>(_data.data()), size()*sizeof(T));
     }
@@ -200,7 +200,7 @@ class TileRaster : public Array2D<T> {
   ///Create a tile with the dimensions and georeferencing of another tile
   template<class U>
   TileRaster(const TileRaster<U> &other, const T &val = T()) : TileRaster() {
-    templateCopy(other);
+    template_copy(other);
     resize(other.width(), other.height(), val);
   }
 
@@ -208,19 +208,19 @@ class TileRaster : public Array2D<T> {
     @brief Load a tile, or prepare to load it later
 
     @param[in] input_filename  File to load
-    @param[in] native          Whether the file was written by saveToCache(). If
+    @param[in] native          Whether the file was written by save_to_cache(). If
                                not, it is loaded with GDAL.
     @param[in] exact           Throw if the tile's far corner isn't the corner of
                                the file
-    @param[in] load_data       If FALSE, only the header is read. The cells can
-                               be loaded later with loadData().
+    @param[in] read_cells      If FALSE, only the header is read. The cells can
+                               be loaded later with load_data().
   */
-  TileRaster(const std::string &input_filename, bool native, xy_t xOffset=0, xy_t yOffset=0, xy_t part_width=0, xy_t part_height=0, bool exact=false, bool load_data=true) : TileRaster() {
+  TileRaster(const std::string &input_filename, bool native, xy_t xOffset=0, xy_t yOffset=0, xy_t part_width=0, xy_t part_height=0, bool exact=false, bool read_cells=true) : TileRaster() {
     if(native){
-      loadNative(input_filename, load_data);
+      load_native(input_filename, read_cells);
     } else {
       #ifdef USEGDAL
-      loadGDAL(input_filename, xOffset, yOffset, part_width, part_height, exact, load_data);
+      load_gdal(input_filename, xOffset, yOffset, part_width, part_height, exact, read_cells);
       #else
         throw std::runtime_error("RichDEM was not compiled with GDAL!");
       #endif
@@ -229,7 +229,7 @@ class TileRaster : public Array2D<T> {
 
   ///Copy the georeferencing, but not the cells, of another tile
   template<class U>
-  void templateCopy(const TileRaster<U> &other){
+  void template_copy(const TileRaster<U> &other){
     geotransform = other.geotransform;
     projection   = other.projection;
     basename     = other.basename;
@@ -240,10 +240,10 @@ class TileRaster : public Array2D<T> {
     @brief Saves raster to a simply-structure file on disk, possibly using
            compression.
 
-    @post  Using loadData() after running this function will result in data
+    @post  Using load_data() after running this function will result in data
            being loaded from the cache, rather than the original file (if any).
   */
-  void saveToCache(const std::string &cache_filename){
+  void save_to_cache(const std::string &cache_filename){
     std::fstream fout;
 
     from_cache     = true;
@@ -266,7 +266,7 @@ class TileRaster : public Array2D<T> {
     out.write(reinterpret_cast<const char*>(&view_width),     sizeof(xy_t));
     out.write(reinterpret_cast<const char*>(&view_xoff),      sizeof(xy_t));
     out.write(reinterpret_cast<const char*>(&view_yoff),      sizeof(xy_t));
-    out.write(reinterpret_cast<const char*>(&no_data),        sizeof(T  ));
+    out.write(reinterpret_cast<const char*>(&no_data_value),        sizeof(T  ));
 
     if(geotransform.empty()){
       geotransform = {{1000., 1., 0., 1000., 0., -1.}};
@@ -279,7 +279,7 @@ class TileRaster : public Array2D<T> {
     out.write(reinterpret_cast<const char*>(_data.data()), size()*sizeof(T));
   }
 
-  void setCacheFilename(const std::string &input_filename){
+  void set_cache_filename(const std::string &input_filename){
     this->filename = input_filename;
   }
 
@@ -287,39 +287,39 @@ class TileRaster : public Array2D<T> {
     @brief Caches the raster data and all its properties to disk. Data is then
            purged from RAM.
 
-    @post  Calls to loadData() after this will result in data being loaded from
+    @post  Calls to load_data() after this will result in data being loaded from
            the cache.
   */
-  void dumpData(){
-    saveToCache(filename);
+  void dump_data(){
+    save_to_cache(filename);
     clear();
   }
 
   /**
     @brief Loads data from disk into RAM.
 
-    If dumpData() has been previously called, data is loaded from the cache;
+    If dump_data() has been previously called, data is loaded from the cache;
     otherwise, it is loaded from a GDAL file. No data is loaded if data is
     already present in RAM.
   */
-  void loadData() {
+  void load_data() {
     if(!_data.empty()){
       throw std::runtime_error("Data already loaded!");
     }
 
     if(from_cache){
-      loadNative(filename, true);
+      load_native(filename, true);
     } else {
       #ifdef USEGDAL
       GDALDataset *fin = (GDALDataset*)GDALOpen(filename.c_str(), GA_ReadOnly);
         if(fin==NULL){
-          throw std::runtime_error("Failed to loadData() into tile from '"+filename+"'");
+          throw std::runtime_error("Failed to load_data() into tile from '"+filename+"'");
         }
 
       GDALRasterBand *band = fin->GetRasterBand(1);
 
       resize(view_width,view_height);
-      auto temp = band->RasterIO( GF_Read, view_xoff, view_yoff, view_width, view_height, _data.data(), view_width, view_height, myGDALType(), 0, 0 );
+      auto temp = band->RasterIO( GF_Read, view_xoff, view_yoff, view_width, view_height, _data.data(), view_width, view_height, my_gdal_type(), 0, 0 );
       if(temp!=CE_None){
         throw std::runtime_error("An error occured while trying to read '"+filename+"' into RAM with GDAL.");
       }
@@ -334,7 +334,7 @@ class TileRaster : public Array2D<T> {
   #ifdef USEGDAL
   ///Save the tile. The offsets are the position of the tile, in cells, within
   ///the raster described by its geotransform.
-  void saveGDAL(const std::string &output_filename, const std::string &metadata_str="", xy_t xoffset=0, xy_t yoffset=0, bool compress=false){
+  void save_gdal(const std::string &output_filename, const std::string &metadata_str="", xy_t xoffset=0, xy_t yoffset=0, bool compress=false){
     char **papszOptions = NULL;
     if(compress){
       papszOptions = CSLSetNameValue( papszOptions, "COMPRESS", "DEFLATE" );
@@ -345,13 +345,13 @@ class TileRaster : public Array2D<T> {
     if(poDriver==NULL){
       throw std::runtime_error("Could not open GDAL driver!");
     }
-    GDALDataset *fout    = poDriver->Create(output_filename.c_str(), width(), height(), 1, myGDALType(), papszOptions);
+    GDALDataset *fout    = poDriver->Create(output_filename.c_str(), width(), height(), 1, my_gdal_type(), papszOptions);
     if(fout==NULL){
       throw std::runtime_error("Could not open file '"+output_filename+"' for GDAL save!");
     }
 
     GDALRasterBand *oband = fout->GetRasterBand(1);
-    oband->SetNoDataValue(no_data);
+    oband->SetNoDataValue(no_data_value);
 
     //TIFFTAG_SOFTWARE
     //TIFFTAG_ARTIST
@@ -402,9 +402,9 @@ class TileRaster : public Array2D<T> {
       fout->SetProjection(projection.c_str());
     }
 
-    auto temp = oband->RasterIO(GF_Write, 0, 0, view_width, view_height, _data.data(), view_width, view_height, myGDALType(), 0, 0);
+    auto temp = oband->RasterIO(GF_Write, 0, 0, view_width, view_height, _data.data(), view_width, view_height, my_gdal_type(), 0, 0);
     if(temp!=CE_None){
-      throw std::runtime_error("Error writing file with saveGDAL()!");
+      throw std::runtime_error("Error writing file with save_gdal()!");
     }
 
     GDALClose(fout);

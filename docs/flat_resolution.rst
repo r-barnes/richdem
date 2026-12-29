@@ -31,7 +31,7 @@ aesthetically pleasing drainge pattern.
 It does so by adjusting the elevations of the DEM's cells.
 
 It can also assign flow directions without adjusting elevations. In C++, this is
-available as `richdem::ResolveFlatsFlowdirs()`. The `rd_d8_flowdirs.exe` app uses it.
+available as `richdem::resolve_flats_flowdirs()`. The `rd_d8_flowdirs.exe` app uses it.
 
 
 

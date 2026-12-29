@@ -53,13 +53,13 @@
   std::vector< std::list< struct msg > > > msgqueue;
 
   static std::mutex comm_msg_mutex;
-  static void CommPostMessage(int post_to, int tag, const std::vector<char> &msg){
+  static void comm_post_message(int post_to, int tag, const std::vector<char> &msg){
     std::lock_guard<std::mutex> lock(comm_msg_mutex);
-    msgqueue[post_to].emplace_back(tag,CommRank(),msg);
+    msgqueue[post_to].emplace_back(tag,comm_rank(),msg);
   }
 
-  static void CommRecvMessage(int tag, int from, const std::vector<char> msg){
-    int my_id = CommRank();
+  static void comm_recv_message(int tag, int from, const std::vector<char> msg){
+    int my_id = comm_rank();
     while(true){
       {
         std::lock_guard<std::mutex> lock(comm_msg_mutex);
@@ -80,7 +80,7 @@
 #endif
 
 template<class Fn>
-void CommInit(int n, Fn&& fn, int *argc, char ***argv){
+void comm_init(int n, Fn&& fn, int *argc, char ***argv){
   #ifdef COMM_MPI
     MPI_Init(argc,argv);
     fn(argc,argv);
@@ -89,7 +89,7 @@ void CommInit(int n, Fn&& fn, int *argc, char ***argv){
       n = std::thread::hardware_concurrency();
     }
 
-    //Do this here to be sure that CommSize returns the correct value
+    //Do this here to be sure that comm_size returns the correct value
     threadpool.resize(n);
     bytes_sent.resize(n,0);
     bytes_recv.resize(n,0);
@@ -103,7 +103,7 @@ void CommInit(int n, Fn&& fn, int *argc, char ***argv){
 }
 
 template<class T, class U>
-void CommSend(const T* a, const U* b, int dest, int tag){
+void comm_send(const T* a, const U* b, int dest, int tag){
   std::vector<char> omsg;
   {
     std::stringstream ss(std::stringstream::in|std::stringstream::out|std::stringstream::binary);
@@ -120,7 +120,7 @@ void CommSend(const T* a, const U* b, int dest, int tag){
   #ifdef COMM_MPI
     bytes_sent += omsg.size();
   #elif COMM_THREAD
-    bytes_sent[CommRank()] += omsg.size();
+    bytes_sent[comm_rank()] += omsg.size();
   #endif
 
   #ifdef COMM_MPI
@@ -128,16 +128,16 @@ void CommSend(const T* a, const U* b, int dest, int tag){
     assert(ret==MPI_SUCCESS);
     _unused(ret);
   #elif COMM_THREAD
-    CommPostMessage(dest,tag,omsg);
+    comm_post_message(dest,tag,omsg);
   #endif
 }
 
 template<class T>
-void CommSend(const T* a, nullptr_t, int dest, int tag){
-  CommSend(a, (int*)nullptr, dest, tag);
+void comm_send(const T* a, nullptr_t, int dest, int tag){
+  comm_send(a, (int*)nullptr, dest, tag);
 }
 
-int CommGetTag(int from){
+int comm_get_tag(int from){
   #ifdef COMM_MPI
     MPI_Status status;
     MPI_Probe(from, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -146,7 +146,7 @@ int CommGetTag(int from){
   return status.MPI_TAG;
 }
 
-int CommGetSource(){
+int comm_get_source(){
   #ifdef COMM_MPI
     MPI_Status status;
     MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -154,7 +154,7 @@ int CommGetSource(){
   #endif
 }
 
-int CommRank(){
+int comm_rank(){
   #ifdef COMM_MPI
     int rank;
     int ret = MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -166,7 +166,7 @@ int CommRank(){
   #endif
 }
 
-int CommSize(){
+int comm_size(){
   #ifdef COMM_MPI
     int size;
     int ret = MPI_Comm_size (MPI_COMM_WORLD, &size);
@@ -178,14 +178,14 @@ int CommSize(){
   #endif
 }
 
-void CommAbort(int errorcode){
+void comm_abort(int errorcode){
   #ifdef COMM_MPI
     MPI_Abort(MPI_COMM_WORLD, errorcode);
   #endif
 }
 
 template<class T, class U>
-void CommRecv(T* a, U* b, int from){
+void comm_recv(T* a, U* b, int from){
   #ifdef COMM_MPI
     MPI_Status status;
     MPI_Probe(from, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -202,7 +202,7 @@ void CommRecv(T* a, U* b, int from){
     #ifdef COMM_MPI
       bytes_recv += msg_size;
     #elif COMM_THREAD
-      bytes_recv[CommRank()] += msg_size;
+      bytes_recv[comm_rank()] += msg_size;
     #endif
 
     std::stringstream ss(std::stringstream::in|std::stringstream::out|std::stringstream::binary);
@@ -221,54 +221,54 @@ void CommRecv(T* a, U* b, int from){
 }
 
 template<class T>
-void CommRecv(T* a, nullptr_t, int from){
-  CommRecv(a, (int*)nullptr, from);
+void comm_recv(T* a, nullptr_t, int from){
+  comm_recv(a, (int*)nullptr, from);
 }
 
 template<class T>
-void CommBroadcast(T *datum, int root){
+void comm_broadcast(T *datum, int root){
   #ifdef COMM_MPI
     MPI_Bcast(datum, 1, MPI_INT, root, MPI_COMM_WORLD);
   #endif
 }
 
-void CommFinalize(){
+void comm_finalize(){
   #ifdef COMM_MPI
     MPI_Finalize();
   #endif
 }
 
-int CommBytesSent(){
+int comm_bytes_sent(){
   #ifdef COMM_MPI
     return bytes_sent;
   #elif COMM_THREAD
-    return bytes_sent[CommRank()];
+    return bytes_sent[comm_rank()];
   #endif
 }
 
-int CommBytesRecv(){
+int comm_bytes_recv(){
   #ifdef COMM_MPI
     return bytes_recv;
   #elif COMM_THREAD
-    return bytes_recv[CommRank()];
+    return bytes_recv[comm_rank()];
   #endif
 }
 
-void CommBytesReset(){
+void comm_bytes_reset(){
   #ifdef COMM_MPI
     bytes_recv = 0;
     bytes_sent = 0;
   #elif COMM_THREAD
-    bytes_sent[CommRank()] = 0;
-    bytes_recv[CommRank()] = 0;
+    bytes_sent[comm_rank()] = 0;
+    bytes_recv[comm_rank()] = 0;
   #endif
 }
 
 
-void CommBarrier(){
+void comm_barrier(){
   #ifdef COMM_THREAD
     static std::atomic<int> tcount = 0;
     tcount++;
-    while(tcount<CommSize()-1){} //Busy loop until all threads present
+    while(tcount<comm_size()-1){} //Busy loop until all threads present
   #endif
 }

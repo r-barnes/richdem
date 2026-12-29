@@ -77,8 +77,8 @@ class Array2D {
   ManagedVector<T> _data;            ///< Holds the raster data in a 1D array
                                     ///< this improves caching versus a 2D array
 
-  T no_data = -1;                    ///< NoData value of the raster
-  bool has_no_data = true;           ///< If false, every cell contains data
+  T no_data_value = -1;                    ///< NoData value of the raster
+  bool has_no_data_value = true;           ///< If false, every cell contains data
 
   xy_t view_width  = 0;              ///< Width of raster in cells
   xy_t view_height = 0;              ///< Height of raster in cells
@@ -92,8 +92,8 @@ class Array2D {
     void serialize(Archive & ar, const unsigned int version){
       ar & _nshift;
       ar & _data;
-      ar & no_data;
-      ar & has_no_data;
+      ar & no_data_value;
+      ar & has_no_data_value;
       ar & view_width;
       ar & view_height;
     };
@@ -225,22 +225,22 @@ class Array2D {
   bool empty() const { return _data.empty(); }
 
   ///Returns the NoData value of the raster. Cells equal to this value sould
-  ///generally not be used in calculations. But note that the isNoData() method
+  ///generally not be used in calculations. But note that the is_no_data() method
   ///is a much better choice for testing whether a cell is NoData or not.
   ///
-  ///The returned value is meaningless if hasNoData() is FALSE.
-  T noData() const { return no_data; }
+  ///The returned value is meaningless if has_no_data() is FALSE.
+  T no_data() const { return no_data_value; }
 
   ///Returns TRUE if the raster has a value which marks cells without data
-  bool hasNoData() const { return has_no_data; }
+  bool has_no_data() const { return has_no_data_value; }
 
   ///Returns TRUE if \p val marks a cell without data. NaN is a valid NoData
   ///value, even though NaN never compares equal to itself.
-  inline bool isNoDataValue(const T val) const {
+  inline bool is_no_data_value(const T val) const {
     if constexpr(std::is_floating_point_v<T>){
-      return has_no_data && (val==no_data || (std::isnan(no_data) && std::isnan(val)));
+      return has_no_data_value && (val==no_data_value || (std::isnan(no_data_value) && std::isnan(val)));
     } else {
-      return has_no_data && val==no_data;
+      return has_no_data_value && val==no_data_value;
     }
   }
 
@@ -248,7 +248,7 @@ class Array2D {
   T min() const {
     T minval = std::numeric_limits<T>::max();
     for(unsigned int i=0;i<size();i++){
-      if(isNoData(i)){
+      if(is_no_data(i)){
         continue;
       }
       minval = std::min(minval,_data[i]);
@@ -260,7 +260,7 @@ class Array2D {
   T max() const {
     T maxval = std::numeric_limits<T>::lowest();
     for(unsigned int i=0;i<size();i++){
-      if(isNoData(i)){
+      if(is_no_data(i)){
         continue;
       }
       maxval = std::max(maxval,_data[i]);
@@ -312,7 +312,7 @@ class Array2D {
     @param[out] x   X-coordinate of i
     @param[out] y   Y-coordinate of i
   */
-  std::pair<xy_t, xy_t> iToxy(const i_t i) const {
+  std::pair<xy_t, xy_t> i_to_xy(const i_t i) const {
     assert(0<=i);
     assert(i<view_width * view_height);
     return {i%view_width, i/view_width};
@@ -326,7 +326,7 @@ class Array2D {
 
     @return Returns the index coordinate i of (x,y)
   */
-  inline i_t xyToI(xy_t x, xy_t y) const {
+  inline i_t xy_to_i(xy_t x, xy_t y) const {
     assert(0<=x && x<view_width && 0<=y && y<view_height);
     return (i_t)y*(i_t)view_width+(i_t)x;
   }
@@ -341,13 +341,13 @@ class Array2D {
 
     @return i-coordinate of the neighbour. Usually referred to as 'ni'
   */
-  i_t nToI(i_t i, xy_t dx, xy_t dy) const {
+  i_t n_to_i(i_t i, xy_t dx, xy_t dy) const {
     int32_t x=i%view_width+dx;
     int32_t y=i/view_width+dy;
     if(x<0 || y<0 || x>=view_width || y>=view_height){
       return NO_I;
     }
-    return xyToI(x,y);
+    return xy_to_i(x,y);
   }
 
   /**
@@ -359,14 +359,14 @@ class Array2D {
 
     @return i-coordinate of the neighbour. Usually referred to as 'ni'
   */
-  i_t getN(i_t i, uint8_t n) const {
+  i_t get_n(i_t i, uint8_t n) const {
     assert(0<=n && n<=8);
     xy_t x = i%view_width+(xy_t)d8x[n];
     xy_t y = i/view_width+(xy_t)d8y[n];
     if(x<0 || y<0 || x>=view_width || y>=view_height){
       return NO_I;
     }
-    return xyToI(x,y);
+    return xy_to_i(x,y);
   }
 
   /**
@@ -389,11 +389,11 @@ class Array2D {
     if(width()!=o.width() || height()!=o.height()){
       return false;
     }
-    if(has_no_data!=o.has_no_data || (has_no_data && !isNoDataValue(o.no_data))){
+    if(has_no_data_value!=o.has_no_data_value || (has_no_data_value && !is_no_data_value(o.no_data_value))){
       return false;
     }
     for(auto i=i0();i<o.size();i++)
-      if(_data[i]!=o._data[i] && !(isNoData(i) && o.isNoData(i))){
+      if(_data[i]!=o._data[i] && !(is_no_data(i) && o.is_no_data(i))){
         return false;
       }
     return true;
@@ -407,10 +407,10 @@ class Array2D {
 
     @return Returns TRUE if the cell is NoData
   */
-  inline bool isNoData(xy_t x, xy_t y) const {
+  inline bool is_no_data(xy_t x, xy_t y) const {
     assert(0<=x && x<view_width);
     assert(0<=y && y<view_height);
-    return isNoDataValue(_data[xyToI(x,y)]);
+    return is_no_data_value(_data[xy_to_i(x,y)]);
   }
 
   /**
@@ -420,9 +420,9 @@ class Array2D {
 
     @return Returns TRUE if the cell is NoData
   */
-  inline bool isNoData(i_t i) const {
+  inline bool is_no_data(i_t i) const {
     assert(0<=i && i<size());
-    return isNoDataValue(_data[i]);
+    return is_no_data_value(_data[i]);
   }
 
   /**
@@ -433,10 +433,10 @@ class Array2D {
 
     @return Returns TRUE if the cell contains data
   */
-  inline bool isData(xy_t x, xy_t y) const {
+  inline bool is_data(xy_t x, xy_t y) const {
     assert(0<=x && x<view_width);
     assert(0<=y && y<view_height);
-    return !isNoDataValue(_data[xyToI(x,y)]);
+    return !is_no_data_value(_data[xy_to_i(x,y)]);
   }
 
   /**
@@ -446,26 +446,26 @@ class Array2D {
 
     @return Returns TRUE if the cell contains data
   */
-  inline bool isData(i_t i) const {
+  inline bool is_data(i_t i) const {
     assert(0<=i && i<size());
-    return !isNoDataValue(_data[i]);
+    return !is_no_data_value(_data[i]);
   }
 
   /**
     @brief Flips the raster from top to bottom
   */
-  void flipVert(){
+  void flip_vert(){
     for(xy_t y=0;y<view_height/2;y++)
     for(xy_t x=0;x<view_width;x++)
-      std::swap(_data[xyToI(x,y)], _data[xyToI(x,view_height-1-y)]);
+      std::swap(_data[xy_to_i(x,y)], _data[xy_to_i(x,view_height-1-y)]);
   }
 
   /**
     @brief Flips the raster from side-to-side
   */
-  void flipHorz(){
+  void flip_horz(){
     for(xy_t y=0;y<view_height;y++){
-      T *const row = _data.data()+xyToI(0,y);
+      T *const row = _data.data()+xy_to_i(0,y);
       std::reverse(row, row+view_width);
     }
   }
@@ -477,7 +477,7 @@ class Array2D {
     const std::vector<T> old_data(_data.data(), _data.data()+size());
     for(xy_t y=0;y<view_height;y++)
     for(xy_t x=0;x<view_width;x++)
-      _data[(i_t)x*(i_t)view_height+(i_t)y] = old_data[xyToI(x,y)];
+      _data[(i_t)x*(i_t)view_height+(i_t)y] = old_data[xy_to_i(x,y)];
     std::swap(view_width,view_height);
     _nshift = {{0,-1,-view_width-1,-view_width,-view_width+1,1,view_width+1,view_width,view_width-1}};
   }
@@ -490,20 +490,20 @@ class Array2D {
 
     @return TRUE if cell lies within the raster
   */
-  inline bool inGrid(xy_t x, xy_t y) const {
+  inline bool in_grid(xy_t x, xy_t y) const {
     return 0<=x && x<view_width && 0<=y && y<view_height;
   }
 
   /*
     @brief Test whether a cell lies within the boundaries of the raster.
 
-    Obviously this bears some difference from `inGrid(x,y)`.
+    Obviously this bears some difference from `in_grid(x,y)`.
 
     @param[in]  i   i-coordinate of cell to test
 
     @return TRUE if cell lies within the raster
   */
-  // bool inGrid(i_t i) const {
+  // bool in_grid(i_t i) const {
   //   return 0<=i && i<size();
   // }
 
@@ -515,35 +515,35 @@ class Array2D {
 
     @return TRUE if cell lies on the raster's boundary
   */
-  inline bool isEdgeCell(xy_t x, xy_t y) const {
+  inline bool is_edge_cell(xy_t x, xy_t y) const {
     return x==0 || y==0 || x==view_width-1 || y==view_height-1;
   }
 
   ///@brief Determines whether an (x,y) pair is the top left of the DEM
   ///@return True, if the (x,y) pair is the top left of the DEM; otherwise, false
-  bool isTopLeft    (xy_t x, xy_t y) const { return x==0         && y==0;          }
+  bool is_top_left    (xy_t x, xy_t y) const { return x==0         && y==0;          }
   ///@brief Determines whether an (x,y) pair is the top right of the DEM
   ///@return True, if the (x,y) pair is the top right of the DEM; otherwise, false
-  bool isTopRight   (xy_t x, xy_t y) const { return x==width()-1 && y==0;          }
+  bool is_top_right   (xy_t x, xy_t y) const { return x==width()-1 && y==0;          }
   ///@brief Determines whether an (x,y) pair is the bottom left of the DEM
   ///@return True, if the (x,y) pair is the bottom left of the DEM; otherwise, false
-  bool isBottomLeft (xy_t x, xy_t y) const { return x==0         && y==height()-1; }
+  bool is_bottom_left (xy_t x, xy_t y) const { return x==0         && y==height()-1; }
   ///@brief Determines whether an (x,y) pair is the bottom right of the DEM
   ///@return True, if the (x,y) pair is the bottom right of the DEM; otherwise, false
-  bool isBottomRight(xy_t x, xy_t y) const { return x==width()-1 && y==height()-1; }
+  bool is_bottom_right(xy_t x, xy_t y) const { return x==width()-1 && y==height()-1; }
 
   ///@brief Determines whether an (x,y) pair is in the top row of the DEM
   ///@return True, if the (x,y) pair is in the top row of the DEM; otherwise, false
-  bool isTopRow    (xy_t /*x*/, xy_t y) const { return y==0;          }
+  bool is_top_row    (xy_t /*x*/, xy_t y) const { return y==0;          }
   ///@brief Determines whether an (x,y) pair is in the bottom row of the DEM
   ///@return True, if the (x,y) pair is in the bottom row of the DEM; otherwise, false
-  bool isBottomRow (xy_t /*x*/, xy_t y) const { return y==height()-1; }
+  bool is_bottom_row (xy_t /*x*/, xy_t y) const { return y==height()-1; }
   ///@brief Determines whether an (x,y) pair is in the left column of the DEM
   ///@return True, if the (x,y) pair is in the left column of the DEM; otherwise, false
-  bool isLeftCol   (xy_t x, xy_t /*y*/) const { return x==0;          }
+  bool is_left_col   (xy_t x, xy_t /*y*/) const { return x==0;          }
   ///@brief Determines whether an (x,y) pair is in the right column of the DEM
   ///@return True, if the (x,y) pair is in the right column of the DEM; otherwise, false
-  bool isRightCol  (xy_t x, xy_t /*y*/) const { return x==width()-1;  }
+  bool is_right_col  (xy_t x, xy_t /*y*/) const { return x==width()-1;  }
 
   /**
     @brief Test whether a cell lies on the boundary of the raster
@@ -552,9 +552,9 @@ class Array2D {
 
     @return TRUE if cell lies on the raster's boundary
   */
-  bool isEdgeCell(i_t i) const {
-    const auto [x, y] = iToxy(i);
-    return isEdgeCell(x,y);
+  bool is_edge_cell(i_t i) const {
+    const auto [x, y] = i_to_xy(i);
+    return is_edge_cell(x,y);
   }
 
   /**
@@ -562,14 +562,14 @@ class Array2D {
 
     @param[in]   ndval    Value to change NoData to
   */
-  void setNoData(const T &ndval){
-    no_data     = ndval;
-    has_no_data = true;
+  void set_no_data(const T &ndval){
+    no_data_value     = ndval;
+    has_no_data_value = true;
   }
 
   ///Declare that every cell of the raster contains data
-  void clearNoData(){
-    has_no_data = false;
+  void clear_no_data(){
+    has_no_data_value = false;
   }
 
   /**
@@ -577,7 +577,7 @@ class Array2D {
 
     @param[in]   val      Value to change the cells to
   */
-  void setAll(const T val){
+  void set_all(const T val){
     for(i_t i=0;i<size();i++)
       _data[i] = val;
   }
@@ -601,7 +601,7 @@ class Array2D {
     view_width  = width0;
     view_height = height0;
 
-    setAll(val0);
+    set_all(val0);
   }
 
   /*
@@ -661,10 +661,10 @@ class Array2D {
 
     @return Returns the number of cells which are not NoData.
   */
-  i_t numDataCells() const {
+  i_t num_data_cells() const {
     i_t count = 0;
     for(i_t i=0;i<size();i++)
-      if(!isNoData(i)){
+      if(!is_no_data(i)){
         count++;
       }
     return count;
@@ -708,7 +708,7 @@ class Array2D {
     assert(y>=0);
     assert(x<width());
     assert(y<height());
-    return _data[xyToI(x,y)];
+    return _data[xy_to_i(x,y)];
   }
 
   /**
@@ -724,7 +724,7 @@ class Array2D {
     assert(y>=0);
     assert(x<width());
     assert(y<height());
-    return _data[xyToI(x,y)];
+    return _data[xy_to_i(x,y)];
   }
 
   /**
@@ -732,8 +732,8 @@ class Array2D {
 
     @return A vector containing a copy of the top row of the raster
   */
-  std::vector<T> topRow() const {
-    return getRowData(0);
+  std::vector<T> top_row() const {
+    return get_row_data(0);
   }
 
   /**
@@ -741,8 +741,8 @@ class Array2D {
 
     @return A vector containing a copy of the bottom row of the raster
   */
-  std::vector<T> bottomRow() const {
-    return getRowData(view_height-1);
+  std::vector<T> bottom_row() const {
+    return get_row_data(view_height-1);
   }
 
   /**
@@ -752,8 +752,8 @@ class Array2D {
 
     @return A vector containing a copy of the left column of the raster
   */
-  std::vector<T> leftColumn() const {
-    return getColData(0);
+  std::vector<T> left_column() const {
+    return get_col_data(0);
   }
 
   /**
@@ -763,8 +763,8 @@ class Array2D {
 
     @return A vector containing a copy of the right column of the raster
   */
-  std::vector<T> rightColumn() const {
-    return getColData(view_width-1);
+  std::vector<T> right_column() const {
+    return get_col_data(view_width-1);
   }
 
   /**
@@ -773,9 +773,9 @@ class Array2D {
     @param[in]   y    The row to be set
     @param[in] val    The value to set the row to
   */
-  void setRow(xy_t y, const T &val){
+  void set_row(xy_t y, const T &val){
     for(xy_t x=0;x<view_width;x++)
-      _data[xyToI(x,y)] = val;
+      _data[xy_to_i(x,y)] = val;
   }
 
   /**
@@ -784,9 +784,9 @@ class Array2D {
     @param[in]   x    The column to be set
     @param[in] val    The value to set the column to
   */
-  void setCol(xy_t x, const T &val){
+  void set_col(xy_t x, const T &val){
     for(xy_t y=0;y<view_height;y++)
-      _data[xyToI(x,y)] = val;
+      _data[xy_to_i(x,y)] = val;
   }
 
   /**
@@ -794,11 +794,11 @@ class Array2D {
 
     @param[in] val    The value to set the edges to
   */
-  void setEdges(const T &val){
-    setRow(0,          val);
-    setRow(height()-1, val);
-    setCol(0,          val);
-    setCol(width()-1,  val);
+  void set_edges(const T &val){
+    set_row(0,          val);
+    set_row(height()-1, val);
+    set_col(0,          val);
+    set_col(width()-1,  val);
   }
 
   /**
@@ -808,8 +808,8 @@ class Array2D {
 
     @return A vector containing a copy of the selected row
   */
-  std::vector<T> getRowData(xy_t y) const {
-    return std::vector<T>(_data.data()+xyToI(0,y),_data.data()+xyToI(0,y)+view_width);
+  std::vector<T> get_row_data(xy_t y) const {
+    return std::vector<T>(_data.data()+xy_to_i(0,y),_data.data()+xy_to_i(0,y)+view_width);
   }
 
   /**
@@ -819,10 +819,10 @@ class Array2D {
 
     @return A vector containing a copy of the selected column
   */
-  std::vector<T> getColData(xy_t x) const {
+  std::vector<T> get_col_data(xy_t x) const {
     std::vector<T> temp(view_height);
     for(xy_t y=0;y<view_height;y++)
-      temp[y]=_data[xyToI(x,y)];
+      temp[y]=_data[xy_to_i(x,y)];
     return temp;
   }
 
@@ -848,7 +848,7 @@ class Array2D {
     @param[in]  msg    Message to print prior to the stamp
 
   */
-  void printStamp(int size, std::string msg="") const {
+  void print_stamp(int size, std::string msg="") const {
     (void)size; // Suppress unused variable warning
     (void)msg; // Suppress unused variable warning
     #ifdef SHOW_STAMPS
@@ -865,7 +865,7 @@ class Array2D {
 
       for(xy_t y=sy;y<symax;y++){
         for(xy_t x=sx;x<sxmax;x++)
-          std::cout<<std::setw(5)<<std::setprecision(3)<<(int)_data[xyToI(x,y)]<<" ";
+          std::cout<<std::setw(5)<<std::setprecision(3)<<(int)_data[xy_to_i(x,y)]<<" ";
         std::cout<<"\n";
       }
     #endif
@@ -883,7 +883,7 @@ class Array2D {
     @param[in]    fwidth   Field width in which to print each array value
     @param[in] precision   Number of decimal digits to display
   */
-  void printBlock(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5, const int precision=0) const {
+  void print_block(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5, const int precision=0) const {
     if(msg.size()!=0){
       std::cout<<msg<<std::endl;
     }
@@ -900,9 +900,9 @@ class Array2D {
         }
         std::cout<<std::setw(fwidth)<<std::setprecision(precision)<<std::fixed;
         if(std::is_same<T, flowdir_t>::value){
-          std::cout<<(int)_data[xyToI(x,y)]<<" ";
+          std::cout<<(int)_data[xy_to_i(x,y)]<<" ";
         } else {
-          std::cout<<_data[xyToI(x,y)]<<" ";
+          std::cout<<_data[xy_to_i(x,y)]<<" ";
         }
         if(color && x==x0 && y==y0){
           std::cout<<"\033[39m";
@@ -919,7 +919,7 @@ class Array2D {
     @param[in] fwidth    Field width to print to
     @param[in] precision Precision (number of decimal digits) to print
   */
-  void printAll(const std::string msg="", const int fwidth=5, const int precision=0) const {
+  void print_all(const std::string msg="", const int fwidth=5, const int precision=0) const {
     if(!msg.empty()){
       std::cerr<<msg<<std::endl;
     }
@@ -928,9 +928,9 @@ class Array2D {
       for(xy_t x=0;x<width();x++){
         std::cout<<std::setw(fwidth)<<std::setprecision(precision)<<std::fixed;
         if(std::is_same<T, flowdir_t>::value){
-          std::cout<<(int)_data[xyToI(x,y)]<<" ";
+          std::cout<<(int)_data[xy_to_i(x,y)]<<" ";
         } else {
-          std::cout<<_data[xyToI(x,y)]<<" ";
+          std::cout<<_data[xy_to_i(x,y)]<<" ";
         }
       }
       std::cout<<std::endl;
@@ -944,14 +944,14 @@ class Array2D {
     @param[in] fwidth    Field width to print to
     @param[in] precision Precision (number of decimal digits) to print
   */
-  void printAllFlows(const std::string msg="", const int fwidth=5) const {
+  void print_all_flows(const std::string msg="", const int fwidth=5) const {
     if(!msg.empty()){
       std::cerr<<msg<<std::endl;
     }
 
     for(xy_t y=0;y<height();y++){
       for(xy_t x=0;x<width();x++){
-        const auto dir = _data[xyToI(x,y)];
+        const auto dir = _data[xy_to_i(x,y)];
         std::cout<<std::setw(fwidth);
         if(0<=dir && dir<=8){
           std::cout<<(int)dir;
@@ -974,7 +974,7 @@ class Array2D {
     @param[in]       msg   Optional message to print above the block
     @param[in]    fwidth   Field width in which to print each array value
   */
-  void printBlockIndices(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5) const {
+  void print_block_indices(const int radius, const xy_t x0, const xy_t y0, bool color=false, const std::string msg="", const int fwidth=5) const {
     if(msg.size()!=0){
       std::cout<<msg<<std::endl;
     }
@@ -989,7 +989,7 @@ class Array2D {
         if(color && x==x0 && y==y0){
           std::cout<<"\033[92m";
         }
-        std::cout<<std::setw(fwidth)<<xyToI(x,y)<<" ";
+        std::cout<<std::setw(fwidth)<<xy_to_i(x,y)<<" ";
         if(color && x==x0 && y==y0){
           std::cout<<"\033[39m";
         }
@@ -1003,14 +1003,14 @@ class Array2D {
 
     @param[in]     msg   Optional message to print above the block
   */
-  void printAllIndices(const std::string msg="") const {
+  void print_all_indices(const std::string msg="") const {
     if(!msg.empty()){
       std::cout<<msg<<std::endl;
     }
 
     for(xy_t y=0;y<height();y++){
       for(xy_t x=0;x<width();x++)
-        std::cout<<std::setw(5)<<xyToI(x,y)<<" ";
+        std::cout<<std::setw(5)<<xy_to_i(x,y)<<" ";
       std::cout<<std::endl;
     }
   }
@@ -1022,7 +1022,7 @@ class Array2D {
   */
   void scale(const double x) {
     for(i_t i=0;i<size();i++)
-      if(!isNoData(i)){
+      if(!is_no_data(i)){
         _data[i] *= x;
       }
   }

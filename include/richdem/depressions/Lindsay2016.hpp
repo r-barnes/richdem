@@ -32,7 +32,7 @@ constexpr uint32_t NO_BACK_LINK = std::numeric_limits<uint32_t>::max();
                          leads to the edge of the DEM, which is NO_BACK_LINK.
 */
 template <Topology topo, class elev_t, class F>
-void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
+void visit_pits_lindsay2016(Array2D<elev_t> &dem, const F breach){
   static_assert(topo==Topology::D8 || topo==Topology::D4);
   constexpr auto dx = get_dx_for_topology<topo>();
   constexpr auto dy = get_dy_for_topology<topo>();
@@ -49,7 +49,7 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
 
   uint32_t total_pits = 0;
 
-  visited.setAll(LindsayCellType::UNVISITED);
+  visited.set_all(LindsayCellType::UNVISITED);
 
   //Seed the priority queue
   RDLOG_PROGRESS<<"Identifying pits and edge cells...";
@@ -58,11 +58,11 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
   for(int x=0;x<dem.width();x++){
     ++progress;
 
-    if(dem.isNoData(x,y)){             //Don't evaluate NoData cells
+    if(dem.is_no_data(x,y)){             //Don't evaluate NoData cells
       continue;
     }
 
-    if(dem.isEdgeCell(x,y)){          //Valid edge cells go on priority-queue
+    if(dem.is_edge_cell(x,y)){          //Valid edge cells go on priority-queue
       pq.emplace(x,y,dem(x,y));
       visited(x,y) = LindsayCellType::EDGE;
       continue;
@@ -75,10 +75,10 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
       const int nx = x+dx[n];
       const int ny = y+dy[n];
 
-      //No need for an inGrid check here because edge cells are filtered above
+      //No need for an in_grid check here because edge cells are filtered above
 
       //Cells which can drain into NoData go on priority-queue as edge cells
-      if(dem.isNoData(nx,ny)){
+      if(dem.is_no_data(nx,ny)){
         pq.emplace(x,y, dem(x,y));
         visited(x,y) = LindsayCellType::EDGE;
         goto nextcell;                //VELOCIRAPTOR
@@ -107,7 +107,7 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
   //The Priority-Flood operation assures that we reach pit cells by passing into
   //depressions over the outlet of minimal elevation on their edge.
   RDLOG_PROGRESS<<"Breaching...";
-  progress.start(dem.numDataCells());
+  progress.start(dem.num_data_cells());
   while(!pq.empty()){
     ++progress;
 
@@ -116,7 +116,7 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
 
     //This cell is a pit: let's consider doing some breaching
     if(pits(c.x,c.y)){
-      breach(backlinks, dem.xyToI(c.x,c.y));
+      breach(backlinks, dem.xy_to_i(c.x,c.y));
 
       --total_pits;
       if(total_pits==0){
@@ -129,10 +129,10 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
       const int nx = c.x+dx[n];
       const int ny = c.y+dy[n];
 
-      if(!dem.inGrid(nx,ny)){
+      if(!dem.in_grid(nx,ny)){
         continue;
       }
-      if(dem.isNoData(nx,ny)){
+      if(dem.is_no_data(nx,ny)){
         continue;
       }
       if(visited(nx,ny)!=LindsayCellType::UNVISITED){
@@ -144,7 +144,7 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
       //The neighbour is unvisited. Add it to the queue
       pq.emplace(nx,ny,my_e);
       visited(nx,ny)   = LindsayCellType::VISITED;
-      backlinks(nx,ny) = dem.xyToI(c.x,c.y);
+      backlinks(nx,ny) = dem.xy_to_i(c.x,c.y);
     }
   }
   progress.stop();
@@ -155,7 +155,7 @@ void VisitPits_Lindsay2016(Array2D<elev_t> &dem, const F breach){
 ///Lowers each cell of the path from `pit` to the pit's elevation until reaching a
 ///cell which is lower than it or the edge of the DEM
 template <class elev_t>
-void CarvePath_Lindsay2016(Array2D<elev_t> &dem, const Array2D<uint32_t> &backlinks, const uint32_t pit){
+void carve_path_lindsay2016(Array2D<elev_t> &dem, const Array2D<uint32_t> &backlinks, const uint32_t pit){
   const elev_t target = dem(pit);
   for(uint32_t c=pit; c!=NO_BACK_LINK && dem(c)>=target; c=backlinks(c))
     dem(c) = target;
@@ -172,7 +172,7 @@ void CarvePath_Lindsay2016(Array2D<elev_t> &dem, const Array2D<uint32_t> &backli
     outside the depression to have the same or lower elevation.
 
     To ensure that the breached channels have a gradient, use
-    FillDepressionsEpsilon() on the result.
+    fill_depressions_epsilon_in_place() on the result.
 
   @param[in,out] &dem   A grid of cell elevations
 
@@ -182,13 +182,13 @@ void CarvePath_Lindsay2016(Array2D<elev_t> &dem, const Array2D<uint32_t> &backli
     The correctness of this command is determined by inspection and unit tests.
 */
 template <Topology topo, class elev_t>
-void CompleteBreaching_Lindsay2016(Array2D<elev_t> &dem){
+void complete_breaching_lindsay2016(Array2D<elev_t> &dem){
   RDLOG_ALG_NAME<<"Lindsay2016: Complete Breaching";
   RDLOG_CITATION<<"Lindsay, J.B., 2016. Efficient hybrid breaching-filling sink removal methods for flow path enforcement in digital elevation models: Efficient Hybrid Sink Removal Methods for Flow Path Enforcement. Hydrological Processes 30, 846--857. doi:10.1002/hyp.10648";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
 
-  detail::VisitPits_Lindsay2016<topo>(dem, [&](const auto &backlinks, const uint32_t pit){
-    detail::CarvePath_Lindsay2016(dem, backlinks, pit);
+  detail::visit_pits_lindsay2016<topo>(dem, [&](const auto &backlinks, const uint32_t pit){
+    detail::carve_path_lindsay2016(dem, backlinks, pit);
   });
 }
 
@@ -196,8 +196,8 @@ void CompleteBreaching_Lindsay2016(Array2D<elev_t> &dem){
   @brief  Breach only those depressions which don't need a long or deep channel
   @author John Lindsay, implementation by Richard Barnes (rbarnes@umn.edu)
 
-    Other depressions remain. To eliminate them, use FillDepressions() or
-    FillDepressionsEpsilon() on the result.
+    Other depressions remain. To eliminate them, use fill_depressions_in_place() or
+    fill_depressions_epsilon_in_place() on the result.
 
   @param[in,out] &dem        A grid of cell elevations
   @param[in]     max_length  Greatest number of cells in a path, including the pit
@@ -207,27 +207,27 @@ void CompleteBreaching_Lindsay2016(Array2D<elev_t> &dem){
     The correctness of this command is determined by inspection and unit tests.
 */
 template <Topology topo, class elev_t>
-void SelectiveBreaching_Lindsay2016(Array2D<elev_t> &dem, const uint32_t max_length, const double max_depth){
+void selective_breaching_lindsay2016(Array2D<elev_t> &dem, const uint32_t max_length, const double max_depth){
   RDLOG_ALG_NAME<<"Lindsay2016: Selective Breaching";
   RDLOG_CITATION<<"Lindsay, J.B., 2016. Efficient hybrid breaching-filling sink removal methods for flow path enforcement in digital elevation models: Efficient Hybrid Sink Removal Methods for Flow Path Enforcement. Hydrological Processes 30, 846--857. doi:10.1002/hyp.10648";
-  RDLOG_CONFIG  <<"topology = "<<TopologyName(topo);
+  RDLOG_CONFIG  <<"topology = "<<topology_name(topo);
   RDLOG_CONFIG  <<"max_length = "<<max_length;
   RDLOG_CONFIG  <<"max_depth = "<<max_depth;
 
   //Channels can overlap, so depth has to be measured from the original elevations
   const auto original = dem;
 
-  detail::VisitPits_Lindsay2016<topo>(dem, [&](const auto &backlinks, const uint32_t pit){
+  detail::visit_pits_lindsay2016<topo>(dem, [&](const auto &backlinks, const uint32_t pit){
     const elev_t target = dem(pit);
     uint32_t length = 0;
     for(uint32_t c=pit; c!=detail::NO_BACK_LINK && dem(c)>=target; c=backlinks(c)){
       //Pits are raised beforehand, so their original elevations can be below the target
-      const bool too_deep = original(c)>target && ElevationDrop(original(c),target)>max_depth;
+      const bool too_deep = original(c)>target && elevation_drop(original(c),target)>max_depth;
       if(++length>max_length || too_deep){
         return;
       }
     }
-    detail::CarvePath_Lindsay2016(dem, backlinks, pit);
+    detail::carve_path_lindsay2016(dem, backlinks, pit);
   });
 }
 

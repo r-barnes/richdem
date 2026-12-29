@@ -69,13 +69,13 @@ class LRU {
   }
 
   ///@brief Set the maximum capacity of the LRU cache
-  void setCapacity(int n){
+  void set_capacity(int n){
     maxlen = n;
   }
 
   ///@brief Returns the capacity of the LRU cache
   ///@return The capacity of the LRU cache
-  int getCapacity() const {
+  int get_capacity() const {
     return maxlen;
   }
 

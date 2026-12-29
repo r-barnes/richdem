@@ -10,8 +10,8 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string analysis, Raster<T> raster) {
-  if (HasDepressions<Topology::D8>(raster.grid)) {
+int perform_algorithm(std::string analysis, Raster<T> raster) {
+  if (has_depressions_barnes2014<Topology::D8>(raster.grid)) {
     std::cout << "m Depressions found." << std::endl;
   } else {
     std::cout << "m No depressions found." << std::endl;
@@ -23,12 +23,12 @@ int PerformAlgorithm(std::string analysis, Raster<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 2) {
     std::cerr << argv[0] << " <Input>" << std::endl;
     return -1;
   }
 
-  return PerformAlgorithm(argv[1], analysis);
+  return perform_algorithm(argv[1], analysis);
 }

@@ -65,7 +65,7 @@ class Array3D {
   ManagedVector<T> data;            ///< Holds the raster data in a 1D array
                                     ///< this improves caching versus a 2D array
 
-  T   no_data = -1;                   ///< NoData value of the raster
+  T   no_data_value = -1;                   ///< NoData value of the raster
   xy_t view_width  = 0;              ///< Height of raster in cells
   xy_t view_height = 0;              ///< Width of raster in cells
 
@@ -125,7 +125,7 @@ class Array3D {
   }
 
   ///Returns a pointer to the internal data array
-  T* getData() { return data.data(); }
+  T* get_data() { return data.data(); }
 
   ///@brief Number of cells in the DEM
   i_t size() const { return (i_t)view_width*(i_t)view_height; }
@@ -140,9 +140,9 @@ class Array3D {
   bool empty() const { return data.empty(); }
 
   ///Returns the NoData value of the raster. Cells equal to this value sould
-  ///generally not be used in calculations. But note that the isNoData() method
+  ///generally not be used in calculations. But note that the is_no_data() method
   ///is a much better choice for testing whether a cell is NoData or not.
-  T noData() const { return no_data; }
+  T no_data() const { return no_data_value; }
 
   //TODO
   inline i_t i0() const {
@@ -157,7 +157,7 @@ class Array3D {
 
     @return Returns the index coordinate i of (x,y)
   */
-  inline i_t xyToI(xy_t x, xy_t y, n_t n) const {
+  inline i_t xy_to_i(xy_t x, xy_t y, n_t n) const {
     assert(0<=n && n<=9);
     return (i_t)y*9*(i_t)view_width+9*(i_t)x+n;
   }
@@ -185,10 +185,10 @@ class Array3D {
 
     @return Returns TRUE if the cell is NoData
   */
-  inline bool isNoData(xy_t x, xy_t y) const {
+  inline bool is_no_data(xy_t x, xy_t y) const {
     assert(0<=x && x<view_width);
     assert(0<=y && y<view_height);
-    return operator()(x,y,0)==no_data;
+    return operator()(x,y,0)==no_data_value;
   }
 
   /**
@@ -198,9 +198,9 @@ class Array3D {
 
     @return Returns TRUE if the cell is NoData
   */
-  inline bool isNoData(i_t i) const {
+  inline bool is_no_data(i_t i) const {
     assert(0<=i && i<size());
-    return getIN(i,0)==no_data;
+    return get_in(i,0)==no_data_value;
   }
 
   /**
@@ -211,20 +211,20 @@ class Array3D {
 
     @return TRUE if cell lies within the raster
   */
-  inline bool inGrid(xy_t x, xy_t y) const {
+  inline bool in_grid(xy_t x, xy_t y) const {
     return 0<=x && x<view_width && 0<=y && y<view_height;
   }
 
   /*
     @brief Test whether a cell lies within the boundaries of the raster.
 
-    Obviously this bears some difference from `inGrid(x,y)`.
+    Obviously this bears some difference from `in_grid(x,y)`.
 
     @param[in]  i   i-coordinate of cell to test
 
     @return TRUE if cell lies within the raster
   */
-  // bool inGrid(i_t i) const {
+  // bool in_grid(i_t i) const {
   //   return 0<=i && i<size();
   // }
 
@@ -233,8 +233,8 @@ class Array3D {
 
     @param[in]   ndval    Value to change NoData to
   */
-  void setNoData(const T &ndval){
-    no_data = ndval;
+  void set_no_data(const T &ndval){
+    no_data_value = ndval;
   }
 
   /**
@@ -242,7 +242,7 @@ class Array3D {
 
     @param[in]   val      Value to change the cells to
   */
-  void setAll(const T val){
+  void set_all(const T val){
     for(i_t i=0;i<data.size();i++)
       data[i] = val;
   }
@@ -261,7 +261,7 @@ class Array3D {
     view_width  = width0;
     view_height = height0;
 
-    setAll(val0);
+    set_all(val0);
   }
 
   /*
@@ -291,7 +291,7 @@ class Array3D {
     assert(x<width());
     assert(y<height());
     assert(n<9);
-    return data[xyToI(x,y,n)];
+    return data[xy_to_i(x,y,n)];
   }
 
   /**
@@ -309,10 +309,10 @@ class Array3D {
     assert(x<width());
     assert(y<height());
     assert(n<9);
-    return data[xyToI(x,y,n)];
+    return data[xy_to_i(x,y,n)];
   }
 
-  T getIN(i_t i, n_t n) const {
+  T get_in(i_t i, n_t n) const {
     assert(0<=i);
     assert(i<size());
     assert(0<=n);
@@ -320,7 +320,7 @@ class Array3D {
     return data[9*i+n];
   }
 
-  T& getIN(i_t i, n_t n){
+  T& get_in(i_t i, n_t n){
     assert(0<=i);
     assert(i<size());
     assert(0<=n);

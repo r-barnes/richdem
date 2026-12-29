@@ -86,7 +86,7 @@ Selective Breaching
 Depressions can also be breached only if this doesn't require a channel which is
 too long or too deep. The remaining depressions can then be filled. This is
 available from the `rd_depressions_breach.exe` app and, in C++, as
-`richdem::SelectiveBreaching_Lindsay2016()`.
+`richdem::selective_breaching_lindsay2016()`.
 
 Lindsay (2016) also describes *constrained* breaching, in which channels are dug as
 far as the limits allow. RichDEM doesn't implement this.

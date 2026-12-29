@@ -82,7 +82,7 @@ double dem_surface_area(
   for(int y=0;y<elevations.height();y++){
     progress.update( y*elevations.width() );
     for(int x=0;x<elevations.width();x++){
-      if(elevations.isNoData(x,y)){
+      if(elevations.is_no_data(x,y)){
         continue;
       }
 
@@ -117,7 +117,7 @@ double dem_surface_area(
         //this case, we pretend that they do exist and are at the same height as
         //the focal cell.
         double dn_elev;
-        if(elevations.inGrid(x+d8x[dn],y+d8y[dn]) && !elevations.isNoData(x+d8x[dn],y+d8y[dn])){
+        if(elevations.in_grid(x+d8x[dn],y+d8y[dn]) && !elevations.is_no_data(x+d8x[dn],y+d8y[dn])){
           dn_elev = zscale*elevations(x+d8x[dn],y+d8y[dn]);
         } else {
           dn_elev = my_elev;
@@ -125,7 +125,7 @@ double dem_surface_area(
 
         //Do the same for the other neighbour
         double ndn_elev;
-        if(elevations.inGrid(x+d8x[ndn],y+d8y[ndn]) && !elevations.isNoData(x+d8x[ndn],y+d8y[ndn])){
+        if(elevations.in_grid(x+d8x[ndn],y+d8y[ndn]) && !elevations.is_no_data(x+d8x[ndn],y+d8y[ndn])){
           ndn_elev = zscale*elevations(x+d8x[ndn],y+d8y[ndn]);
         } else {
           ndn_elev = my_elev;
@@ -167,7 +167,7 @@ double dem_surface_area(
   }
   std::cerr<<"p Succeeded in = "<<progress.stop()<<" s"<<std::endl;
 
-  const double dem_planar_area = elevations.numDataCells()*cell.area();
+  const double dem_planar_area = elevations.num_data_cells()*cell.area();
   if(area<dem_planar_area){
     std::cerr<<"W Topographic surface area ("+std::to_string(area)+") < planar surface area ("+std::to_string(dem_planar_area) +")! Choosing planar area.";
     return dem_planar_area;
@@ -195,7 +195,7 @@ enum class PerimType {
   @return The perimeter of the digital elevation model
 */
 template <class T>
-double Perimeter(
+double perimeter(
   const Array2D<T> &arr,
   const CellSize cell,
   const PerimType perim_type
@@ -215,20 +215,20 @@ double Perimeter(
   for(int y=0;y<arr.height();y++){
     progress.update( y*arr.width() );
     for(int x=0;x<arr.width();x++){
-      if(arr.isNoData(x,y)){
+      if(arr.is_no_data(x,y)){
         continue;
       }
 
       if(perim_type==PerimType::CELL_COUNT){
         for(int n=1;n<=8;n++){
-          if(!arr.inGrid(x+d8x[n],y+d8y[n])){
+          if(!arr.in_grid(x+d8x[n],y+d8y[n])){
             cell_edges++;
             break;
           }
         }
       } else if(perim_type==PerimType::SQUARE_EDGE){
         for(int n=1;n<=8;n++){
-          if(!arr.inGrid(x+d8x[n],y+d8y[n]) || arr.isNoData(x+d8x[n],y+d8y[n])){
+          if(!arr.in_grid(x+d8x[n],y+d8y[n]) || arr.is_no_data(x+d8x[n],y+d8y[n])){
             if(d8x[n]==0){ //Pointing at a cell above or below, so horizontal edge
               horizontal_edges++;
             } else if(d8y[n]==0){ //Point at cell left or right, so vertical edge
@@ -258,18 +258,18 @@ double Perimeter(
   @brief  Applies a bucket-fill paint operation to one raster based on another
   @author Richard Barnes (rbarnes@umn.edu)
 
-  @param[in]      &check_raster  Raster whose values are checked for the BucketFill
-  @param[in,out]  &set_raster    Raster whose values are set by the BucketFill.
+  @param[in]      &check_raster  Raster whose values are checked for the bucket_fill
+  @param[in,out]  &set_raster    Raster whose values are set by the bucket_fill.
                                  If `set_raster` already has `set_value`, then
                                  the FloodFill won't progress over it. This
                                  avoids needing a separate visisted raster.
   @param[in]      check_value  Value in `check_raster` which indicates a value
                                in `set_raster` should be set
   @param[in]      set_value    Value that `set_raster` is set to
-  @param[in]      &seed        Vector of seed cells to seed the BucketFill
+  @param[in]      &seed        Vector of seed cells to seed the bucket_fill
 */
 template<Topology topo, class T, class U>
-void BucketFill(
+void bucket_fill(
   const Array2D<T>    &check_raster,
   Array2D<U>          &set_raster,
   const T             &check_value,
@@ -277,7 +277,7 @@ void BucketFill(
   std::vector<size_t> &seeds
 ){
   if(check_raster.width()!=set_raster.width() || check_raster.height()!=set_raster.height()){
-    throw std::runtime_error("Rasters must have the same dimension for BucketFill!");
+    throw std::runtime_error("Rasters must have the same dimension for bucket_fill!");
   }
 
   static_assert(topo==Topology::D8 || topo==Topology::D4);
@@ -295,14 +295,14 @@ void BucketFill(
 
     set_raster(c) = set_value;
 
-    const auto [cx, cy] = check_raster.iToxy(c);
+    const auto [cx, cy] = check_raster.i_to_xy(c);
 
     for(int n=1;n<=nmax;n++){
-      if(!check_raster.inGrid(cx+dx[n],cy+dy[n])){
+      if(!check_raster.in_grid(cx+dx[n],cy+dy[n])){
         continue;
       }
 
-      const auto ni = check_raster.xyToI(cx+dx[n], cy+dy[n]);
+      const auto ni = check_raster.xy_to_i(cx+dx[n], cy+dy[n]);
 
       if(check_raster(ni)==check_value && set_raster(ni)!=set_value){
         seeds.emplace_back(ni);
@@ -318,8 +318,8 @@ void BucketFill(
           starting from the edges.
   @author Richard Barnes (rbarnes@umn.edu)
 
-  @param[in]      &check_raster  Raster whose values are checked for the BucketFill
-  @param[in,out]  &set_raster    Raster whose values are set by the BucketFill.
+  @param[in]      &check_raster  Raster whose values are checked for the bucket_fill
+  @param[in,out]  &set_raster    Raster whose values are set by the bucket_fill.
                                  If `set_raster` already has `set_value`, then
                                  the FloodFill won't progress over it. This
                                  avoids needing a separate visisted raster.
@@ -328,7 +328,7 @@ void BucketFill(
   @param[in]      set_value    Value that `set_raster` is set to
 */
 template<Topology topo, class T, class U>
-void BucketFillFromEdges(
+void bucket_fill_from_edges(
   const Array2D<T>   &check_raster,
   Array2D<U>         &set_raster,
   const T            &check_value,
@@ -337,14 +337,14 @@ void BucketFillFromEdges(
   std::vector<size_t> seeds;
   seeds.reserve(2*check_raster.width()+2*check_raster.height());
   for(int y=0;y<check_raster.height();y++){
-    seeds.emplace_back(check_raster.xyToI(0,y));
-    seeds.emplace_back(check_raster.xyToI(check_raster.width()-1,y));
+    seeds.emplace_back(check_raster.xy_to_i(0,y));
+    seeds.emplace_back(check_raster.xy_to_i(check_raster.width()-1,y));
   }
   for(int x=0;x<check_raster.width();x++){
-    seeds.emplace_back(check_raster.xyToI(x,0));
-    seeds.emplace_back(check_raster.xyToI(x,check_raster.height()-1));
+    seeds.emplace_back(check_raster.xy_to_i(x,0));
+    seeds.emplace_back(check_raster.xy_to_i(x,check_raster.height()-1));
   }
-  BucketFill<topo>(check_raster, set_raster, check_value, set_value, seeds);
+  bucket_fill<topo>(check_raster, set_raster, check_value, set_value, seeds);
 }
 
 }

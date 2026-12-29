@@ -45,7 +45,7 @@ class ProgressBar{
     Timer    timer;         ///< Used for generating ETA
 
     ///Clear current line on console so a new progress bar can be written
-    void clearConsoleLine() const {
+    void clear_console_line() const {
       #ifndef RICHDEM_NO_PROGRESS
         std::cerr<<"\r\033[2K"<<std::flush;
       #endif
@@ -78,7 +78,7 @@ class ProgressBar{
       call_diff        = total_work_/200;
       old_percent      = 0;
       work_done        = 0;
-      clearConsoleLine();
+      clear_console_line();
     }
 
     ///@brief Update the visible progress bar, but only if enough work has been done.
@@ -133,7 +133,7 @@ class ProgressBar{
     ///Stop the progress bar. Throws an exception if it wasn't started.
     ///@return The number of seconds the progress bar was running.
     double stop(){
-      clearConsoleLine();
+      clear_console_line();
 
       timer.stop();
       return timer.accumulated();
@@ -144,7 +144,7 @@ class ProgressBar{
       return timer.accumulated();
     }
 
-    uint32_t cellsProcessed() const {
+    uint32_t cells_processed() const {
       return work_done;
     }
 };

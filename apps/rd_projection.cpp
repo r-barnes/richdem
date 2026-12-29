@@ -7,15 +7,15 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputfile, std::string templatefile, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outputfile, std::string templatefile, std::string analysis, Raster<T> raster) {
   if (templatefile[0] == ':') {
     raster.meta.projection = templatefile.substr(1);  // Leave off the colon
   } else {
-    const auto info = ReadRasterInfo(templatefile);
+    const auto info = read_raster_info(templatefile);
     raster.meta.projection = info.meta.projection;
   }
 
-  WriteRaster(outputfile, raster.grid, raster.meta, analysis);
+  write_raster(outputfile, raster.grid, raster.meta, analysis);
 
   return 0;
 }
@@ -23,7 +23,7 @@ int PerformAlgorithm(std::string outputfile, std::string templatefile, std::stri
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 4) {
     std::cerr << "Alter a given raster's projection." << std::endl;
@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  PerformAlgorithm(std::string(argv[1]), std::string(argv[2]), std::string(argv[3]), analysis);
+  perform_algorithm(std::string(argv[1]), std::string(argv[2]), std::string(argv[3]), analysis);
 
   return 0;
 }

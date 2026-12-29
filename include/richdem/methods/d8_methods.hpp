@@ -61,16 +61,16 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
 
   RDLOG_PROGRESS<<"Setting up the area matrix...";
   area.resize(flowdirs,0);
-  area.setNoData(-1);
+  area.set_no_data(-1);
 
-  RDLOG_PROGRESS<<"Calculating dependency matrix & setting noData() cells...";
+  RDLOG_PROGRESS<<"Calculating dependency matrix & setting no_data() cells...";
   progress.start( flowdirs.size() );
   #pragma omp parallel for
   for(int y=0;y<flowdirs.height();y++){
     progress.update( y*flowdirs.width() );
     for(int x=0;x<flowdirs.width();x++){
-      if(flowdirs.isNoData(x,y)){
-        area(x,y) = area.noData();
+      if(flowdirs.is_no_data(x,y)){
+        area(x,y) = area.no_data();
         continue;
       }
 
@@ -83,7 +83,7 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
       int ny = y+d8y[n];      //y-coordinate of the neighbour
 
       //Neighbour is not on the grid
-      if(!flowdirs.inGrid(nx,ny)){
+      if(!flowdirs.in_grid(nx,ny)){
         continue;
       }
 
@@ -100,12 +100,12 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
   RDLOG_PROGRESS<<"Locating source cells...";
   for(int y=0;y<flowdirs.height();y++)
   for(int x=0;x<flowdirs.width();x++)
-    if(dependency(x,y)==0 && !flowdirs.isNoData(x,y)){
+    if(dependency(x,y)==0 && !flowdirs.is_no_data(x,y)){
       sources.emplace(x,y);
     }
 
   RDLOG_PROGRESS<<"Calculating flow accumulation areas...";
-  progress.start(flowdirs.numDataCells());
+  progress.start(flowdirs.num_data_cells());
   long int ccount=0;
   while(sources.size()>0){
     GridCell c=sources.front();
@@ -125,10 +125,10 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
     const int nx=c.x+d8x[n];
     const int ny=c.y+d8y[n];
 
-    if(!flowdirs.inGrid(nx,ny)){
+    if(!flowdirs.in_grid(nx,ny)){
       continue;
     }
-    if(flowdirs.isNoData(nx,ny)){
+    if(flowdirs.is_no_data(nx,ny)){
       continue;
     }
 
@@ -165,7 +165,7 @@ void d8_flow_accum(const Array2D<T> &flowdirs, Array2D<U> &area){
 
   * 1=Upslope cell
   * 2=Member of initializing line
-  * All other cells have a noData() value
+  * All other cells have a no_data() value
 
   @param[in]  x0              x-coordinate of start of line
   @param[in]  y0              y-coordinate of start of line
@@ -186,8 +186,8 @@ void d8_upslope_cells(
   //TODO: ALG NAME?
   RDLOG_PROGRESS<<"Setting up the upslope_cells matrix..."<<std::flush;
   upslope_cells.resize(flowdirs);
-  upslope_cells.setAll(FLOWDIR_NO_DATA);
-  upslope_cells.setNoData(FLOWDIR_NO_DATA);
+  upslope_cells.set_all(FLOWDIR_NO_DATA);
+  upslope_cells.set_no_data(FLOWDIR_NO_DATA);
 
   ProgressBar progress;
 
@@ -231,13 +231,13 @@ void d8_upslope_cells(
     progress.update(ccount++);
 
     for(int n=1;n<=8;n++)
-      if(!flowdirs.inGrid(c.x+d8x[n],c.y+d8y[n])){
+      if(!flowdirs.in_grid(c.x+d8x[n],c.y+d8y[n])){
         continue;
       } else if(flowdirs(c.x+d8x[n],c.y+d8y[n])==NO_FLOW){
         continue;
-      } else if(flowdirs.isNoData(c.x+d8x[n],c.y+d8y[n])){
+      } else if(flowdirs.is_no_data(c.x+d8x[n],c.y+d8y[n])){
         continue;
-      } else if(upslope_cells.isNoData(c.x+d8x[n],c.y+d8y[n]) && n==d8_inverse[flowdirs(c.x+d8x[n],c.y+d8y[n])]){
+      } else if(upslope_cells.is_no_data(c.x+d8x[n],c.y+d8y[n]) && n==d8_inverse[flowdirs(c.x+d8x[n],c.y+d8y[n])]){
         expansion.push(GridCell(c.x+d8x[n],c.y+d8y[n]));
         upslope_cells(c.x+d8x[n],c.y+d8y[n])=1;
       }

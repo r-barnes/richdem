@@ -11,7 +11,7 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputname, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outputname, std::string analysis, Raster<T> raster) {
   auto& elevations = raster.grid;
 
   // Orientate the raster so that x increases to the east and y to the south
@@ -20,33 +20,33 @@ int PerformAlgorithm(std::string outputname, std::string analysis, Raster<T> ras
   const bool flipV = gt[5] > 0;
 
   if (flipH) {
-    elevations.flipHorz();
+    elevations.flip_horz();
   }
   if (flipV) {
-    elevations.flipVert();
+    elevations.flip_vert();
   }
 
-  PriorityFlood_Barnes2014<Topology::D8>(elevations);
+  priority_flood_barnes2014<Topology::D8>(elevations);
 
-  elevations.printStamp(5);
+  elevations.print_stamp(5);
 
   Array2D<uint8_t> flowdirs;
 
-  ResolveFlatsFlowdirs(elevations, flowdirs);
+  resolve_flats_flowdirs(elevations, flowdirs);
 
-  flowdirs.printStamp(5);
+  flowdirs.print_stamp(5);
 
   // Restore the original orientation
   if (flipH) {
-    flowdirs.flipHorz();
+    flowdirs.flip_horz();
   }
   if (flipV) {
-    flowdirs.flipVert();
+    flowdirs.flip_vert();
   }
 
-  flowdirs.printStamp(5);
+  flowdirs.print_stamp(5);
 
-  WriteRaster(outputname, flowdirs, raster.meta, analysis);
+  write_raster(outputname, flowdirs, raster.meta, analysis);
 
   return 0;
 }
@@ -54,14 +54,14 @@ int PerformAlgorithm(std::string outputname, std::string analysis, Raster<T> ras
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3) {
     std::cerr << argv[0] << " <Input filename> <Output filename>" << std::endl;
     return -1;
   }
 
-  PerformAlgorithm(argv[1], argv[2], analysis);
+  perform_algorithm(argv[1], argv[2], analysis);
 
   return 0;
 }

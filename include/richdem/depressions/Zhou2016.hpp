@@ -23,7 +23,7 @@ namespace richdem {
 typedef char label_t;
 
 template<class elev_t>
-void ProcessTraceQue_onepass(
+void process_trace_que_onepass(
   Array2D<elev_t> &dem,
   Array2D<label_t> &labels,
   std::queue<int> &traceQueue,
@@ -35,7 +35,7 @@ void ProcessTraceQue_onepass(
 
     bool bInPQ = false;
     for(int n=1;n<=8;n++){
-      const int ni = dem.nToI(c, d8x[n], d8y[n]);
+      const int ni = dem.n_to_i(c, d8x[n], d8y[n]);
       if(ni==-1){
         continue;
       }
@@ -55,7 +55,7 @@ void ProcessTraceQue_onepass(
       if (!bInPQ) {
         bool isBoundary = true;
         for(int nn=1;nn<=8;nn++){
-          int nni = dem.nToI(ni, d8x[n], d8y[n]);
+          int nni = dem.n_to_i(ni, d8x[n], d8y[n]);
           if(nni==-1){
             continue;
           }
@@ -75,7 +75,7 @@ void ProcessTraceQue_onepass(
 }
 
 template<class elev_t>
-void ProcessPit_onepass(
+void process_pit_onepass(
   elev_t c_elev,
   Array2D<elev_t> &dem,
   Array2D<label_t> &labels,
@@ -87,7 +87,7 @@ void ProcessPit_onepass(
     depressionQue.pop();
 
     for(int n=1;n<=8;n++){
-      const int ni = dem.nToI(c, d8x[n], d8y[n]);
+      const int ni = dem.n_to_i(c, d8x[n], d8y[n]);
       if(ni==-1){
         continue;
       }
@@ -129,7 +129,7 @@ void ProcessPit_onepass(
     2. **elevations** contains no landscape depressions or digital dams.
 */
 template<class elev_t>
-void PriorityFlood_Zhou2016(
+void priority_flood_zhou2016(
   Array2D<elev_t> &dem
 ){
   std::queue<int> traceQueue;
@@ -144,12 +144,12 @@ void PriorityFlood_Zhou2016(
   Array2D<label_t> labels;
   labels.resize(dem);
 
-  labels.setAll(0);
+  labels.set_all(0);
 
   std::priority_queue<std::pair<elev_t, int>, std::vector< std::pair<elev_t, int> >, std::greater< std::pair<elev_t, int> > > priorityQueue;
 
-  SeedPriorityFlood<Topology::D8>(dem, labels, [&](const int x, const int y){
-    const int i = dem.xyToI(x,y);
+  seed_priority_flood<Topology::D8>(dem, labels, [&](const int x, const int y){
+    const int i = dem.xy_to_i(x,y);
     priorityQueue.emplace(dem(i),i);
   }, label_t(10));
 
@@ -160,7 +160,7 @@ void PriorityFlood_Zhou2016(
     labels(c.second) = 10;
 
     for(int n=1;n<=8;n++){
-      const int ni = dem.nToI(c.second, d8x[n], d8y[n]);
+      const int ni = dem.n_to_i(c.second, d8x[n], d8y[n]);
       if(ni==-1){
         continue;
       }
@@ -174,11 +174,11 @@ void PriorityFlood_Zhou2016(
       if(dem(ni)<=c.first){ //Depression cell
         dem(ni) = c.first;
         depressionQue.emplace(ni);
-        ProcessPit_onepass(c.first,dem,labels,depressionQue,traceQueue);
+        process_pit_onepass(c.first,dem,labels,depressionQue,traceQueue);
       } else {          //Slope cell
         traceQueue.emplace(ni);
       }
-      ProcessTraceQue_onepass(dem,labels,traceQueue,priorityQueue);
+      process_trace_que_onepass(dem,labels,traceQueue,priorityQueue);
     }
   }
 

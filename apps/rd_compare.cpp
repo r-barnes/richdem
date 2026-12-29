@@ -7,14 +7,14 @@
 using namespace richdem;
 
 template <typename T, typename U>
-int PerformAlgorithm(const Raster<T>& ra, const Raster<U>& rb) {
+int perform_algorithm(const Raster<T>& ra, const Raster<U>& rb) {
   const auto& a = ra.grid;
   const auto& b = rb.grid;
 
   if (ra.meta.geotransform != rb.meta.geotransform) {
     std::cout << "Geotransforms differ." << std::endl;
   }
-  if (a.hasNoData() != b.hasNoData() || (a.hasNoData() && !a.isNoDataValue(b.noData()))) {
+  if (a.has_no_data() != b.has_no_data() || (a.has_no_data() && !a.is_no_data_value(b.no_data()))) {
     std::cout << "NoData values differ." << std::endl;
   }
   if (ra.meta.projection != rb.meta.projection) {
@@ -33,7 +33,7 @@ int PerformAlgorithm(const Raster<T>& ra, const Raster<U>& rb) {
 
   uint64_t differs = 0;
   for (uint64_t i = 0; i < a.size(); i++)
-    if (a(i) != b(i) && !(a.isNoData(i) && b.isNoData(i))) {
+    if (a(i) != b(i) && !(a.is_no_data(i) && b.is_no_data(i))) {
       differs++;
     }
 
@@ -45,7 +45,7 @@ int PerformAlgorithm(const Raster<T>& ra, const Raster<U>& rb) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3) {
     std::cerr << "Determine whether, and in what ways, two rasters differ. Geotransform, NoData, Projection, Width, "
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  PerformAlgorithm(argv[1], argv[2]);
+  perform_algorithm(argv[1], argv[2]);
 
   return 0;
 }

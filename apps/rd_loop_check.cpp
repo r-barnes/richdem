@@ -8,7 +8,7 @@
 using namespace richdem;
 
 template <class flowdir_t>
-void FollowPath(
+void follow_path(
     const int x0,                       // x-coordinate of initial cell
     const int y0,                       // y-coordinate of initial cell
     const Array2D<flowdir_t>& flowdirs  // Flow directions matrix
@@ -29,14 +29,14 @@ void FollowPath(
       std::cout << x << "," << y << " with flowdir " << n << "\n";
     }
 
-    if (flowdirs.isNoData(x, y) || n == NO_FLOW) {
+    if (flowdirs.is_no_data(x, y) || n == NO_FLOW) {
       return;
     }
 
     const int nx = x + d8x[n];  // Get neighbour's x-coordinate.
     const int ny = y + d8y[n];  // Get neighbour's y-coordinate.
 
-    if (!flowdirs.inGrid(nx, ny)) {
+    if (!flowdirs.in_grid(nx, ny)) {
       return;
     }
 
@@ -50,10 +50,10 @@ void FollowPath(
 }
 
 template <class T>
-int PerformAlgorithm(Raster<T> raster) {
+int perform_algorithm(Raster<T> raster) {
   for (int32_t y = 0; y < raster.grid.height(); y++)
     for (int32_t x = 0; x < raster.grid.width(); x++)
-      FollowPath(x, y, raster.grid);
+      follow_path(x, y, raster.grid);
 
   return 0;
 }
@@ -61,7 +61,7 @@ int PerformAlgorithm(Raster<T> raster) {
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   std::string inputfile;
 
@@ -72,5 +72,5 @@ int main(int argc, char** argv) {
 
   inputfile = argv[1];
 
-  return PerformAlgorithm(inputfile);
+  return perform_algorithm(inputfile);
 }

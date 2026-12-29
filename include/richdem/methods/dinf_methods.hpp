@@ -90,7 +90,7 @@ static void area_proportion(float flowdir, int nhigh, int nlow, float &phigh, fl
 /*//TODO: Debugging code used for checking for loops. Since loops should not occur in the output of the production code, this is not needed.
 bool is_loop(const float_2d &flowdirs, int n, int x, int y, int c2x, int c2y){
   int nh,nl;
-  if(! flowdirs.inGrid(c2x, c2y) || flowdirs.isNoData(c2x,c2y) || flowdirs(c2x,c2y)==NO_FLOW)
+  if(! flowdirs.in_grid(c2x, c2y) || flowdirs.is_no_data(c2x,c2y) || flowdirs(c2x,c2y)==NO_FLOW)
     return false;
   where_do_i_flow(flowdirs(c2x,c2y),nh,nl);
   if(n==dinf_d8_inverse[nh] || (nl!=-1 && n==dinf_d8_inverse[nl])){
@@ -126,15 +126,15 @@ void dinf_upslope_area(
 
   RDLOG_PROGRESS<<"Setting up the dependency matrix...";
   dependency.resize(flowdirs);
-  dependency.setAll(0);
+  dependency.set_all(0);
 
   RDLOG_PROGRESS<<"Setting up the area matrix...";
   area.resize(flowdirs);
-  area.setAll(0);
-  area.setNoData(dinf_NO_DATA);
+  area.set_all(0);
+  area.set_no_data(dinf_NO_DATA);
 
   bool has_cells_without_flow_directions=false;
-  RDLOG_PROGRESS<<"Calculating dependency matrix & setting noData() cells...";
+  RDLOG_PROGRESS<<"Calculating dependency matrix & setting no_data() cells...";
   progress.start( flowdirs.size() );
 
   ///////////////////////
@@ -146,8 +146,8 @@ void dinf_upslope_area(
     progress.update( y*flowdirs.width() );
     for(int x=0;x<flowdirs.width();x++){
       //If the flow direction of the cell is NoData, mark its area as NoData
-      if(flowdirs.isNoData(x,y)){
-        area(x,y)       = area.noData();
+      if(flowdirs.is_no_data(x,y)){
+        area(x,y)       = area.no_data();
         dependency(x,y) = 9;  //TODO: This is an unnecessary safety precaution. This prevents the cell from ever being enqueued (an unnecessary safe guard? TODO)
         continue;             //Only necessary if there are bugs below (TODO)
       }
@@ -168,12 +168,12 @@ void dinf_upslope_area(
         nlx = x+dinf_dx[n_low];
         nly = y+dinf_dy[n_low];
       }
-      if( n_low!=-1 && flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly) ){
+      if( n_low!=-1 && flowdirs.in_grid(nlx,nly) && !flowdirs.is_no_data(nlx,nly) ){
         auto &neighbour_deps = dependency(nlx,nly);
         #pragma omp atomic //Cells handled by other threads may flow into the same neighbour
         ++neighbour_deps;
       }
-      if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) ){
+      if( flowdirs.in_grid(nhx,nhy) && !flowdirs.is_no_data(nhx,nhy) ){
         auto &neighbour_deps = dependency(nhx,nhy);
         #pragma omp atomic //Cells handled by other threads may flow into the same neighbour
         ++neighbour_deps;
@@ -195,7 +195,7 @@ void dinf_upslope_area(
   for(int y=0;y<flowdirs.height();y++){
     progress.update( y*flowdirs.width() );
     for(int x=0;x<flowdirs.width();x++)
-      if(flowdirs.isNoData(x,y)){
+      if(flowdirs.is_no_data(x,y)){
         continue;
       } else if(flowdirs(x,y)==NO_FLOW){
         continue;
@@ -215,7 +215,7 @@ void dinf_upslope_area(
   //method.
 
   RDLOG_PROGRESS<<"Calculating up-slope areas...";
-  progress.start( flowdirs.numDataCells() );
+  progress.start( flowdirs.num_data_cells() );
   long int ccount=0;
   while(sources.size()>0){
     auto c = sources.front();
@@ -223,7 +223,7 @@ void dinf_upslope_area(
 
     progress.update(ccount++);
 
-    if(flowdirs.isNoData(c.x,c.y)){  //TODO: This line shouldn't be necessary since NoData's do not get added below
+    if(flowdirs.is_no_data(c.x,c.y)){  //TODO: This line shouldn't be necessary since NoData's do not get added below
       continue;
     }
 
@@ -240,14 +240,14 @@ void dinf_upslope_area(
 
     float phigh,plow;
     area_proportion(flowdirs(c.x,c.y), n_high, n_low, phigh, plow);
-    if(flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy)){
+    if(flowdirs.in_grid(nhx,nhy) && !flowdirs.is_no_data(nhx,nhy)){
       area(nhx,nhy)+=area(c.x,c.y)*phigh;
     }
 
     if(n_low!=-1){
       nlx = c.x+dinf_dx[n_low];
       nly = c.y+dinf_dy[n_low];
-      if(flowdirs.inGrid(nlx,nly) && !flowdirs.isNoData(nlx,nly)){
+      if(flowdirs.in_grid(nlx,nly) && !flowdirs.is_no_data(nlx,nly)){
         area(nlx,nly)+=area(c.x,c.y)*plow;
         if((--dependency(nlx,nly))==0){
           sources.emplace(nlx,nly);
@@ -255,7 +255,7 @@ void dinf_upslope_area(
       }
     }
 
-    if( flowdirs.inGrid(nhx,nhy) && !flowdirs.isNoData(nhx,nhy) && (--dependency(nhx,nhy))==0){
+    if( flowdirs.in_grid(nhx,nhy) && !flowdirs.is_no_data(nhx,nhy) && (--dependency(nhx,nhy))==0){
       sources.emplace(nhx,nhy);
     }
   }

@@ -10,7 +10,7 @@ using namespace std;
 char elevations[XBIG][YBIG];
 int x_max,y_max;
 
-int PrintDEM(){
+int print_dem(){
 	ofstream fout("square_grid.dem");
 	fout<<"ncols\t\t"<<x_max<<endl;
 	fout<<"nrows\t\t"<<y_max<<endl;
@@ -26,7 +26,7 @@ int PrintDEM(){
 	fout.close();
 }
 
-int GenerateDEM(){
+int generate_dem(){
 	for(int x=0;x<x_max;x++)
 	for(int y=0;y<y_max;y++)
 		if(EDGE_GRID(x,y)){
@@ -44,6 +44,6 @@ int main(int argc, char **argv){
 		return -1;
 	}
 	x_max=y_max=atoi(argv[1]);
-	GenerateDEM();	
-	PrintDEM();
+	generate_dem();	
+	print_dem();
 }

@@ -12,7 +12,7 @@
 
 namespace richdem {
 
-CellSize RasterMetadata::cellSize() const {
+CellSize RasterMetadata::cell_size() const {
   if(!geotransform){
     return {};
   }
@@ -21,7 +21,7 @@ CellSize RasterMetadata::cellSize() const {
   return {std::hypot(gt[1], gt[4]), std::hypot(gt[2], gt[5])};
 }
 
-GDALDatasetPtr OpenRaster(const std::string &filename){
+GDALDatasetPtr open_raster(const std::string &filename){
   //GDALAllRegister() is not thread-safe, but the initialization of
   //function-local statics is
   static const bool registered = [](){ GDALAllRegister(); return true; }();
@@ -37,8 +37,8 @@ GDALDatasetPtr OpenRaster(const std::string &filename){
   return ds;
 }
 
-RasterFileInfo ReadRasterInfo(const std::string &filename){
-  const auto ds = OpenRaster(filename);
+RasterFileInfo read_raster_info(const std::string &filename){
+  const auto ds = open_raster(filename);
   auto *band    = ds->GetRasterBand(1);
 
   RasterFileInfo info;
@@ -71,7 +71,7 @@ RasterFileInfo ReadRasterInfo(const std::string &filename){
   return info;
 }
 
-GDALDatasetPtr CreateRaster(
+GDALDatasetPtr create_raster(
   const std::string &filename,
   const int32_t width,
   const int32_t height,
@@ -120,7 +120,7 @@ GDALDatasetPtr CreateRaster(
   return ds;
 }
 
-void FinishRaster(GDALDatasetPtr ds, const std::string &filename){
+void finish_raster(GDALDatasetPtr ds, const std::string &filename){
   //GDAL reports problems encountered while closing a file, such as a full disk,
   //only through its error state
   CPLErrorReset();

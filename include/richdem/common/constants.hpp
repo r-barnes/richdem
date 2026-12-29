@@ -162,7 +162,7 @@ constexpr auto get_n_diag_for_topology() {
   }
 }
 
-inline std::string TopologyName(Topology topo){
+inline std::string topology_name(Topology topo){
   switch(topo){
     case Topology::D8: return "D8";
     case Topology::D4: return "D4";

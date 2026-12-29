@@ -10,15 +10,15 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(const double zscale, std::string analysis, Raster<T> raster) {
+int perform_algorithm(const double zscale, std::string analysis, Raster<T> raster) {
   const auto& elevation = raster.grid;
-  const auto cell       = raster.meta.cellSize();
+  const auto cell       = raster.meta.cell_size();
 
-  const double sa_without_topo = elevation.numDataCells() * cell.area();
+  const double sa_without_topo = elevation.num_data_cells() * cell.area();
   const double sa_with_topo    = dem_surface_area(elevation, cell, zscale);
   const double sa_diff         = sa_with_topo - sa_without_topo;
   const double sa_increase     = 100 * (sa_with_topo - sa_without_topo) / sa_without_topo;
-  const double perim_len       = Perimeter(elevation, cell, PerimType::SQUARE_EDGE);
+  const double perim_len       = perimeter(elevation, cell, PerimType::SQUARE_EDGE);
 
   std::cout << "Surface area with topography    = " << std::fixed << std::setprecision(10) << sa_with_topo << std::endl;
 
@@ -41,7 +41,7 @@ int PerformAlgorithm(const double zscale, std::string analysis, Raster<T> raster
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 3) {
     std::cerr << "Calculate the surface area of a DEM accounting for topography." << std::endl;
@@ -50,5 +50,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  return PerformAlgorithm(argv[1], std::stod(argv[2]), analysis);
+  return perform_algorithm(argv[1], std::stod(argv[2]), analysis);
 }

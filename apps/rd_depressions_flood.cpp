@@ -11,14 +11,14 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Raster<T> raster) {
   if (max_dep_size == 0) {
-    PriorityFlood_Zhou2016(raster.grid);
+    priority_flood_zhou2016(raster.grid);
   } else {
-    PriorityFlood_Barnes2014_max_dep<Topology::D8>(raster.grid, max_dep_size);
+    priority_flood_barnes2014_max_dep<Topology::D8>(raster.grid, max_dep_size);
   }
 
-  WriteRaster(outputname, raster.grid, raster.meta, analysis);
+  write_raster(outputname, raster.grid, raster.meta, analysis);
 
   return 0;
 }
@@ -26,7 +26,7 @@ int PerformAlgorithm(std::string outputname, uint32_t max_dep_size, std::string 
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc != 4) {
     std::cerr << "Eliminate all depressions via flooding." << std::endl;
@@ -38,5 +38,5 @@ int main(int argc, char** argv) {
 
   uint32_t max_dep_size = std::stoul(argv[3]);
 
-  return PerformAlgorithm(argv[1], argv[2], max_dep_size, analysis);
+  return perform_algorithm(argv[1], argv[2], max_dep_size, analysis);
 }

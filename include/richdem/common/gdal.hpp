@@ -14,7 +14,7 @@ namespace richdem {
 
   @param[in]  filename   Filename of file whose type should be determined
 */
-GDALDataType peekGDALType(const std::string &filename);
+GDALDataType peek_gdal_type(const std::string &filename);
 
 
 
@@ -29,7 +29,7 @@ GDALDataType peekGDALType(const std::string &filename);
   @param[out] geo_trans  Returns the SIX elements of the raster's geotransform
 */
 template<class T>
-void getGDALHeader(
+void get_gdal_header(
   const   std::string &filename,
   int32_t &height,
   int32_t &width,
@@ -65,7 +65,7 @@ void getGDALHeader(
   @param[out] dtype      Data type of the file in question
   @param[out] geo_trans  Returns the SIX elements of the raster's geotransform
 */
-void getGDALDimensions(
+void get_gdal_dimensions(
   const   std::string &filename,
   int32_t &height,
   int32_t &width,
@@ -82,7 +82,7 @@ void getGDALDimensions(
   @return The GDAL datatype of T
 */
 template<class T>
-GDALDataType NativeTypeToGDAL() {
+GDALDataType native_type_to_gdal() {
   if(typeid(T)==typeid(uint8_t)){
     return GDT_Byte;
   } else if(typeid(T)==typeid(uint16_t)){

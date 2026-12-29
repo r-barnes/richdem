@@ -11,15 +11,15 @@
 namespace richdem {
 
 template<class elev_t>
-void FM_Dinfinity(
+void fm_dinfinity(
   const Array2D<elev_t> &elevations,
   Array3D<float> &props
 ){
   RDLOG_ALG_NAME<<"Tarboton (1997) Flow Accumulation (aka D-Infinity, D∞)";
   RDLOG_CITATION<<"Tarboton, D.G., 1997. A new method for the determination of flow directions and upslope areas in grid digital elevation models. Water resources research 33, 309–319.";
 
-  props.setAll(NO_FLOW_GEN);
-  props.setNoData(NO_DATA_GEN);
+  props.set_all(NO_FLOW_GEN);
+  props.set_no_data(NO_DATA_GEN);
 
   //TODO: Assumes that the width and height of grid cells are equal and scaled
   //to 1.
@@ -59,12 +59,12 @@ void FM_Dinfinity(
   for(int x=0;x<elevations.width();x++){
     ++progress;
 
-    if(elevations.isNoData(x,y)){
+    if(elevations.is_no_data(x,y)){
       props(x,y,0) = NO_DATA_GEN;
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y)){
+    if(elevations.is_edge_cell(x,y)){
       continue;
     }
 
@@ -73,16 +73,16 @@ void FM_Dinfinity(
     float  rmax = 0;
 
     for(int n=1;n<=8;n++){
-      if(!elevations.inGrid (x+dx_e1[n],y+dy_e1[n])){
+      if(!elevations.in_grid (x+dx_e1[n],y+dy_e1[n])){
         continue;
       }
-      if(elevations.isNoData(x+dx_e1[n],y+dy_e1[n])){
+      if(elevations.is_no_data(x+dx_e1[n],y+dy_e1[n])){
         continue;
       }
-      if(!elevations.inGrid (x+dx_e2[n],y+dy_e2[n])){
+      if(!elevations.in_grid (x+dx_e2[n],y+dy_e2[n])){
         continue;
       }
-      if(elevations.isNoData(x+dx_e2[n],y+dy_e2[n])){
+      if(elevations.is_no_data(x+dx_e2[n],y+dy_e2[n])){
         continue;
       }
 

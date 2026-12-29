@@ -7,7 +7,7 @@
 using namespace richdem;
 
 template <class T>
-int PerformAlgorithm(
+int perform_algorithm(
     std::string outputfile,
     std::string geo1,
     std::string geo2,
@@ -40,7 +40,7 @@ int PerformAlgorithm(
 
   raster.meta.geotransform = gt;
 
-  WriteRaster(outputfile, raster.grid, raster.meta, analysis);
+  write_raster(outputfile, raster.grid, raster.meta, analysis);
 
   return 0;
 }
@@ -48,10 +48,10 @@ int PerformAlgorithm(
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  std::string analysis = PrintRichdemHeader(argc, argv);
+  std::string analysis = print_richdem_header(argc, argv);
 
   if (argc == 2) {
-    const auto info = ReadRasterInfo(argv[1]);
+    const auto info = read_raster_info(argv[1]);
     std::cout << "Geotransform: ";
     if (info.meta.geotransform) {
       for (auto v : *info.meta.geotransform)
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  PerformAlgorithm(
+  perform_algorithm(
       std::string(argv[1]),
       std::string(argv[2]),
       std::string(argv[3]),

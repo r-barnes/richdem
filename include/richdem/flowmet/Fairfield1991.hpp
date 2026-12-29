@@ -24,7 +24,7 @@ namespace detail {
 
 ///@param[in] seed  Results are the same whenever the same seed is used
 template <Topology topo, class elev_t>
-void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed){
+void fm_fairfield_leymarie(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed){
   RDLOG_ALG_NAME<<"Fairfield (1991) Rho8/Rho4 Flow Accumulation";
   RDLOG_CITATION<<"Fairfield, J., Leymarie, P., 1991. Drainage networks from grid digital elevation models. Water resources research 27, 709–717.";
 
@@ -32,8 +32,8 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
   constexpr auto dy = get_dy_for_topology<topo>();
   constexpr auto nmax = get_nmax_for_topology<topo>();
 
-  props.setAll(NO_FLOW_GEN);
-  props.setNoData(NO_DATA_GEN);
+  props.set_all(NO_FLOW_GEN);
+  props.set_no_data(NO_DATA_GEN);
 
   ProgressBar progress;
   progress.start(elevations.size());
@@ -43,12 +43,12 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
   for(int x=0;x<elevations.width();x++){
     ++progress;
 
-    if(elevations.isNoData(x,y)){
+    if(elevations.is_no_data(x,y)){
       props(x,y,0) = NO_DATA_GEN;
       continue;
     }
 
-    if(elevations.isEdgeCell(x,y)){
+    if(elevations.is_edge_cell(x,y)){
       continue;
     }
 
@@ -60,10 +60,10 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
       const int nx = x+dx[n];
       const int ny = y+dy[n];
 
-      if(!elevations.inGrid(nx,ny)){
+      if(!elevations.in_grid(nx,ny)){
         continue;
       }
-      if(elevations.isNoData(nx,ny)){ //TODO: Don't I want water to drain this way?
+      if(elevations.is_no_data(nx,ny)){ //TODO: Don't I want water to drain this way?
         continue;
       }
 
@@ -75,9 +75,9 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
 
       double rho_slope = (e-ne);
       if(topo==Topology::D8 && n8_diag[n]){
-        rho_slope *= 1/(2-fairfield_random(seed, elevations.xyToI(x,y), n));
+        rho_slope *= 1/(2-fairfield_random(seed, elevations.xy_to_i(x,y), n));
       } else if(topo==Topology::D4 && (n==D4_NORTH || n==D4_SOUTH)){
-        rho_slope *= 1/(1/fairfield_random(seed, elevations.xyToI(x,y), n)-1);
+        rho_slope *= 1/(1/fairfield_random(seed, elevations.xy_to_i(x,y), n)-1);
       }
 
       //rho_slope is zero if the drop is tiny enough to underflow
@@ -104,17 +104,17 @@ void FM_FairfieldLeymarie(const Array2D<elev_t> &elevations, Array3D<float> &pro
 
 
 template<class elev_t>
-void FM_Rho8(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
-  //Algorithm headers are taken care of in FM_FairfieldLeymarie()
-  detail::FM_FairfieldLeymarie<Topology::D8>(elevations, props, seed);
+void fm_rho8(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
+  //Algorithm headers are taken care of in fm_fairfield_leymarie()
+  detail::fm_fairfield_leymarie<Topology::D8>(elevations, props, seed);
 }
 
 
 
 template<class elev_t>
-void FM_Rho4(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
-  //Algorithm headers are taken care of in FM_FairfieldLeymarie()
-  detail::FM_FairfieldLeymarie<Topology::D4>(elevations, props, seed);
+void fm_rho4(const Array2D<elev_t> &elevations, Array3D<float> &props, const uint64_t seed = uniform_bits<uint64_t>()){
+  //Algorithm headers are taken care of in fm_fairfield_leymarie()
+  detail::fm_fairfield_leymarie<Topology::D4>(elevations, props, seed);
 }
 
 }

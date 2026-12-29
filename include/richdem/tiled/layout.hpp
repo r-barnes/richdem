@@ -35,7 +35,7 @@ struct TileSize {
     return 2*(width+height)-4;
   }
 
-  bool onPerimeter(const int32_t x, const int32_t y) const {
+  bool on_perimeter(const int32_t x, const int32_t y) const {
     return x==0 || y==0 || x==width-1 || y==height-1;
   }
 
@@ -55,7 +55,7 @@ struct TileSize {
 
   ///Call `f(x, y)` for each cell of the perimeter, in order
   template<class F>
-  void forPerimeter(const F f) const {
+  void for_perimeter(const F f) const {
     for(int32_t x=0;x<width;x++)
       f(x, 0);
     if(height>1){
@@ -75,7 +75,7 @@ struct TileSize {
   std::vector<T> flip(const std::vector<T> &values, const bool flip_x, const bool flip_y) const {
     std::vector<T> ret;
     ret.reserve(values.size());
-    forPerimeter([&](const int32_t x, const int32_t y){
+    for_perimeter([&](const int32_t x, const int32_t y){
       ret.push_back(values.at(index(flip_x ? width-1-x : x, flip_y ? height-1-y : y)));
     });
     return ret;

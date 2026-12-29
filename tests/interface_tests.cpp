@@ -108,25 +108,25 @@ TEST_CASE_TEMPLATE("Breaching", T, double, int16_t, uint8_t){
     const int width  = 3+gen()%20;
     const int height = 3+gen()%20;
     Array2D<T> dem(width, height, 0);
-    dem.setNoData(no_data);
+    dem.set_no_data(no_data);
     for(int i=0;i<width*height;i++)
       dem(i) = gen()%10==0 ? no_data : T(gen()%20);
 
     //Breaching everything leaves nothing to fill
     auto complete = dem;
-    CompleteBreaching_Lindsay2016<Topology::D8>(complete);
-    CHECK(!HasDepressions<Topology::D8>(complete));
+    complete_breaching_lindsay2016<Topology::D8>(complete);
+    CHECK(!has_depressions_barnes2014<Topology::D8>(complete));
 
     //A limit which is never exceeded has no effect
     auto selective = dem;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(selective, width*height, 20);
+    selective_breaching_lindsay2016<Topology::D8>(selective, width*height, 20);
     CHECK(selective==complete);
 
     //No cell is lowered by more than the limit
     selective = dem;
-    SelectiveBreaching_Lindsay2016<Topology::D8>(selective, width*height, 3);
+    selective_breaching_lindsay2016<Topology::D8>(selective, width*height, 3);
     for(int i=0;i<width*height;i++)
-      if(!dem.isNoData(i)){
+      if(!dem.is_no_data(i)){
         CHECK(dem(i)-selective(i)<=3);
       }
   }
@@ -140,21 +140,21 @@ TEST_CASE("Flow directions drain flats regardless of the value of NoData"){
     const int width  = 3+gen()%20;
     const int height = 3+gen()%20;
     Array2D<double> dem(width, height, 0);
-    dem.setNoData(NAN);
+    dem.set_no_data(NAN);
     for(int i=0;i<width*height;i++)
       dem(i) = gen()%10==0 ? NAN : gen()%5;
-    FillDepressions<Topology::D8>(dem);
+    fill_depressions_in_place<Topology::D8>(dem);
 
     Array2D<d8_flowdir_t> expected;
     for(const double no_data: {-9999., 9999., static_cast<double>(NAN)}){
       auto filled = dem;
-      filled.setNoData(no_data);
+      filled.set_no_data(no_data);
       for(int i=0;i<width*height;i++)
-        if(dem.isNoData(i)){
+        if(dem.is_no_data(i)){
           filled(i) = no_data;
         }
       Array2D<d8_flowdir_t> flowdirs;
-      ResolveFlatsFlowdirs(filled, flowdirs);
+      resolve_flats_flowdirs(filled, flowdirs);
       if(no_data==-9999){
         expected = flowdirs;
       }
@@ -163,13 +163,13 @@ TEST_CASE("Flow directions drain flats regardless of the value of NoData"){
       for(int x=0;x<width;x++){
         //Follow the flow until it leaves the DEM
         int cx=x, cy=y, steps=0;
-        while(filled.inGrid(cx,cy) && !filled.isNoData(cx,cy) && flowdirs(cx,cy)!=NO_FLOW && steps<=width*height){
+        while(filled.in_grid(cx,cy) && !filled.is_no_data(cx,cy) && flowdirs(cx,cy)!=NO_FLOW && steps<=width*height){
           const int n = flowdirs(cx,cy);
           cx += d8x[n];
           cy += d8y[n];
           steps++;
         }
-        CHECK((!filled.inGrid(cx,cy) || filled.isNoData(cx,cy)));
+        CHECK((!filled.in_grid(cx,cy) || filled.is_no_data(cx,cy)));
       }
     }
   }
@@ -268,7 +268,7 @@ TEST_CASE("Every filling algorithm agrees regardless of the value of NoData"){
     for(const int no_data: {-9999, 9999}){
       const auto run = [&](const char *name, auto algorithm){
         Array2D<int> dem(width, height);
-        dem.setNoData(no_data);
+        dem.set_no_data(no_data);
         for(size_t i=0;i<original.size();i++)
           dem(i) = valid[i] ? original[i] : no_data;
         algorithm(dem);
@@ -276,7 +276,7 @@ TEST_CASE("Every filling algorithm agrees regardless of the value of NoData"){
         bool no_data_intact = true;
         std::vector<int> result(original.size());
         for(size_t i=0;i<original.size();i++){
-          no_data_intact = no_data_intact && (dem.isNoData(i)==!valid[i]);
+          no_data_intact = no_data_intact && (dem.is_no_data(i)==!valid[i]);
           result[i]      = valid[i] ? dem(i) : 0;
         }
         INFO(name);
@@ -285,14 +285,14 @@ TEST_CASE("Every filling algorithm agrees regardless of the value of NoData"){
           reference = result;
         }
         CHECK((result==reference));
-        CHECK(!HasDepressions<Topology::D8>(dem));
+        CHECK(!has_depressions_barnes2014<Topology::D8>(dem));
       };
-      run("Original", [](auto &dem){ PriorityFlood_Original  <Topology::D8>(dem); });
-      run("Improved", [](auto &dem){ PriorityFlood_Barnes2014<Topology::D8>(dem); });
-      run("Zhou",     [](auto &dem){ PriorityFlood_Zhou2016(dem); });
-      run("Wei",      [](auto &dem){ PriorityFlood_Wei2018 (dem); });
-      run("Limited",  [](auto &dem){ PriorityFlood_Barnes2014_max_dep<Topology::D8>(dem, 1000000); });
-      run("Labels",   [](auto &dem){ Array2D<int32_t> labels; PriorityFloodWatersheds_Barnes2014<Topology::D8>(dem, labels, true); });
+      run("Original", [](auto &dem){ priority_flood_original  <Topology::D8>(dem); });
+      run("Improved", [](auto &dem){ priority_flood_barnes2014<Topology::D8>(dem); });
+      run("Zhou",     [](auto &dem){ priority_flood_zhou2016(dem); });
+      run("Wei",      [](auto &dem){ priority_flood_wei2018 (dem); });
+      run("Limited",  [](auto &dem){ priority_flood_barnes2014_max_dep<Topology::D8>(dem, 1000000); });
+      run("Labels",   [](auto &dem){ Array2D<int32_t> labels; priority_flood_watersheds_barnes2014<Topology::D8>(dem, labels, true); });
     }
   }
 }

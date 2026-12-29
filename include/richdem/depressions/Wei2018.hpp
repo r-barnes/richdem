@@ -11,7 +11,7 @@
 namespace richdem {
 
 template<class T>
-static void InitPriorityQue(
+static void init_priority_que(
   Array2D<T>& dem,
   Array2D<bool>& flag,
   GridCellZ_pq<T>& priorityQueue
@@ -25,13 +25,13 @@ static void InitPriorityQue(
       continue;
     }
 
-    if (dem.isNoData(x,y)) {
+    if (dem.is_no_data(x,y)) {
       flag(x,y)=true;
       for (int n=1;n<=8; n++){
         const auto nx = x+d8x[n];
         const auto ny = y+d8y[n];
 
-        if(!dem.inGrid(nx,ny)){
+        if(!dem.in_grid(nx,ny)){
           continue;
         }
 
@@ -39,12 +39,12 @@ static void InitPriorityQue(
           continue;
         }
 
-        if (!dem.isNoData(nx, ny)){
+        if (!dem.is_no_data(nx, ny)){
           priorityQueue.emplace(nx,ny,dem(nx, ny));
           flag(nx,ny)=true;
         }
       }
-    } else if(dem.isEdgeCell(x,y)){
+    } else if(dem.is_edge_cell(x,y)){
       //on the DEM border
       priorityQueue.emplace(x,y,dem(x,y));
       flag(x,y)=true;
@@ -55,7 +55,7 @@ static void InitPriorityQue(
 
 
 template<class T>
-static void ProcessTraceQue(
+static void process_trace_que(
   Array2D<T>& dem,
   Array2D<bool>& flag,
   std::queue<GridCellZ<T> >& traceQueue,
@@ -126,7 +126,7 @@ static void ProcessTraceQue(
 
 
 template<class T>
-static void ProcessPit(
+static void process_pit(
   Array2D<T>& dem,
   Array2D<bool>& flag,
   std::queue<GridCellZ<T> >& depressionQue,
@@ -160,7 +160,7 @@ static void ProcessPit(
 
 
 template<class T>
-void PriorityFlood_Wei2018(Array2D<T> &dem){
+void priority_flood_wei2018(Array2D<T> &dem){
   std::queue<GridCellZ<T> > traceQueue;
   std::queue<GridCellZ<T> > depressionQue;
 
@@ -174,7 +174,7 @@ void PriorityFlood_Wei2018(Array2D<T> &dem){
 
   GridCellZ_pq<T> priorityQueue;
 
-  InitPriorityQue(dem,flag,priorityQueue);
+  init_priority_que(dem,flag,priorityQueue);
   while (!priorityQueue.empty()){
     const auto tmpNode = priorityQueue.top();
     priorityQueue.pop();
@@ -183,7 +183,7 @@ void PriorityFlood_Wei2018(Array2D<T> &dem){
       auto ny = tmpNode.y+d8y[n];
       auto nx = tmpNode.x+d8x[n];
 
-      if(!dem.inGrid(nx,ny)){
+      if(!dem.in_grid(nx,ny)){
         continue;
       }
 
@@ -197,13 +197,13 @@ void PriorityFlood_Wei2018(Array2D<T> &dem){
         dem(nx,ny) = tmpNode.z;
         flag(nx,ny) = true;
         depressionQue.emplace(nx,ny,tmpNode.z);
-        ProcessPit(dem,flag,depressionQue,traceQueue);
+        process_pit(dem,flag,depressionQue,traceQueue);
       } else {
         //slope cell
         flag(nx,ny) = true;
         traceQueue.emplace(nx,ny,iSpill);
       }
-      ProcessTraceQue(dem,flag,traceQueue,priorityQueue);
+      process_trace_que(dem,flag,traceQueue,priorityQueue);
     }
   }
 
