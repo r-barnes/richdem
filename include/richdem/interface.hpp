@@ -115,6 +115,9 @@ void fill_depressions_epsilon(
 /**
   @brief Fill depressions, but only if they're small
 
+  A depression is a connected set of cells which are lower than the level at which
+  water escapes from them. Those which share an outlet are measured separately.
+
   @param[in]  dem      Elevations
   @param[out] out      Elevations without small depressions
   @param[in]  max_size Greatest number of cells in a depression which is filled

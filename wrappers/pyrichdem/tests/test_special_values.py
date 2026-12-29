@@ -264,21 +264,58 @@ def test_nodata_of_files(tmp_path, dtype, gdal_type, nodata, expected):
     assert ocean.sum() == (expected is not None)
 
 
-@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
-def test_compare_large_integers(monkeypatch, tmp_path, dtype):
-    """These are equal once they're converted to float64"""
+BIG = 2**53
+
+
+@pytest.mark.parametrize(
+    "a,b,difference",
+    [
+        # These are equal once they're converted to float64
+        (np.uint64(BIG + 1), np.uint64(BIG), 1),
+        (np.int64(-BIG - 1), np.int64(-BIG), 1),
+        (np.uint64(BIG + 1), np.float64(BIG), 1),
+        (np.int64(-BIG - 1), np.float64(-BIG), 1),
+        (np.int64(BIG + 1), np.uint64(BIG), 1),
+        (np.int64(BIG + 1), np.float32(BIG), 1),
+        (np.uint64(2**64 - 1), np.float64(2**64), 1),
+        (np.int64(-1), np.float64(-1 - 2**-52), 2**-52),
+        (np.int64(-(2**63)), np.uint64(2**64 - 1), 2**63 + 2**64),
+        (np.int64(-1), np.uint64(2**64 - 1), 2**64),
+        (np.uint64(BIG + 1), np.int64(BIG + 1), 0),
+        (np.int64(-(2**63)), np.float64(-(2**63)), 0),
+        (np.int64(7), np.uint8(7), 0),
+        (np.uint8(3), np.uint8(5), 2),
+        (np.float32(np.inf), np.float64(np.inf), 0),
+        (np.float64(-np.inf), np.float64(np.inf), np.inf),
+    ],
+)
+def test_compare_types(monkeypatch, capsys, a, b, difference):
+    pytest.importorskip("rasterio")
+    from richdem import cli
+
+    rasters = {
+        name: cli.Raster(np.array([[value, 1]], value.dtype), None, None, None, {})
+        for name, value in (("a", a), ("b", b))
+    }
+    monkeypatch.setattr(cli, "read_raster", rasters.get)
+    for names in (["a", "b"], ["b", "a"]):
+        monkeypatch.setattr(sys, "argv", ["rd_compare", *names])
+        with pytest.raises(SystemExit) as error:
+            cli.compare()
+        assert error.value.code == int(difference != 0)
+        line = capsys.readouterr().out.splitlines()[0]
+        assert line == f"Absolute Max difference: {float(difference):10.6}"
+
+
+def test_nodata_of_large_integers(tmp_path):
+    """Comparing a cell with a NoData value of type float would round the cell"""
     rasterio = pytest.importorskip("rasterio")
     from richdem import cli
 
-    files = []
-    for i, value in enumerate((2**53, 2**53 + 1)):
-        files.append(str(tmp_path / f"{i}.tif"))
-        with rasterio.open(
-            files[-1], "w", driver="GTiff", height=1, width=1, count=1, dtype=dtype
-        ) as dst:
-            dst.write(np.array([[value]], dtype), 1)
-    for a, b, status in ((0, 1, 1), (1, 1, 0)):
-        monkeypatch.setattr(sys, "argv", ["rd_compare", files[a], files[b]])
-        with pytest.raises(SystemExit) as error:
-            cli.compare()
-        assert error.value.code == status
+    path = tmp_path / "dem.tif"
+    with rasterio.open(
+        path, "w", driver="GTiff", height=1, width=2, count=1, dtype="int64", nodata=-BIG
+    ) as dst:
+        dst.write(np.array([[-BIG, -BIG - 1]]), 1)
+    raster = cli.read_raster(path)
+    np.testing.assert_array_equal(raster.cells == raster.nodata, [[True, False]])

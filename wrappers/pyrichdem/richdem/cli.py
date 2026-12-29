@@ -76,6 +76,8 @@ def read_raster(filename: str) -> Raster:
             info = np.iinfo(cells.dtype)
             if not (info.min <= nodata <= info.max and nodata == int(nodata)):
                 nodata = None
+            else:
+                nodata = int(nodata)  # Comparing cells with a float would round them
         elif nodata is not None and cells.dtype == np.float32:
             if np.isfinite(nodata) and abs(nodata) > 1.000001 * float(np.finfo(np.float32).max):
                 nodata = None
@@ -264,11 +266,19 @@ def compare() -> None:
     b = read_raster(args.raster2)
     differs = False
 
-    def data(raster: Raster) -> np.ndarray:
-        ret = raster.cells.astype(np.float64)
+    def is_nodata(raster: Raster) -> np.ndarray:
+        ret = np.isnan(raster.cells)
         if raster.nodata is not None:
-            ret[raster.cells == raster.nodata] = np.nan
+            ret |= raster.cells == raster.nodata
         return ret
+
+    def parts(cells: np.ndarray) -> tuple:
+        """Two float64 arrays whose sum is exactly equal to the cells"""
+        if cells.dtype not in (np.int64, np.uint64):
+            return cells.astype(np.float64), 0.0
+        # This has the sign of the cell, so both parts do
+        low = np.fmod(cells, cells.dtype.type(2**32))
+        return (cells - low).astype(np.float64), low.astype(np.float64)
 
     def report(message: str) -> None:
         nonlocal differs
@@ -287,13 +297,15 @@ def compare() -> None:
         report("Dimensions differ")
         sys.exit(1)
 
-    da, db = data(a), data(b)
-    if np.any(np.isnan(da) != np.isnan(db)):
+    nodata_a, nodata_b = is_nodata(a), is_nodata(b)
+    if np.any(nodata_a != nodata_b):
         report("Locations of NoData cells differ")
-    # Large integers may be equal once they're converted to float64
-    both = ~np.isnan(da) & ~np.isnan(db)
-    differs = differs or bool(np.any(a.cells[both] != b.cells[both]))
-    diff = np.abs(da - db)
+    both = ~nodata_a & ~nodata_b
+    # Converting 64-bit integers to float64 would round them. Subtracting their parts is
+    # only zero if they're equal.
+    (high_a, low_a), (high_b, low_b) = parts(a.cells[both]), parts(b.cells[both])
+    diff = np.abs((high_a - high_b) + (low_a - low_b))
+    # Infinite cells which are equal have a difference of NaN
     diff = diff[~np.isnan(diff)]
     if diff.size > 0:
         differs = differs or bool(diff.max() > 0)

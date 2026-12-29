@@ -31,6 +31,11 @@ Results which differ from those of previous versions:
 * Files with 32-bit cells and a NoData value which isn't exactly representable, such as
   -9999.9, had their NoData cells treated as terrain if they were read as doubles.
 * Flow accumulation raises an error if the weight of any cell with data is negative or NaN.
+* Filling only small depressions measures each depression separately. Previously, those which
+  shared an outlet were counted as one, and a depression might not be filled if it was the
+  last to be found.
+* Surface area is accurate for very steep terrain, which previously crashed the program, and
+  for large integers.
 * Accumulating flow in integers lost precision for accumulations above 2^24.
 * `rd_no_data.exe` rejects values which the cells can't hold. Previously, it altered them: 300
   became 44 for 8-bit cells. `rd_hist.exe` and `rd_raster_display.exe` print 8-bit integers,

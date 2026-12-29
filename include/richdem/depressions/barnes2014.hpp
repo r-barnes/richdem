@@ -678,17 +678,13 @@ void priority_flood_watersheds_barnes2014(
   @brief  Fill depressions, but only if they're small
   @author Richard Barnes (rbarnes@umn.edu)
 
-    Priority-Flood starts on the edges of the DEM and then works its way
-    inwards using a priority queue to determine the lowest cell which has
-    a path to the edge. The neighbours of this cell are added to the priority
-    queue if they are higher. If they are lower, they are raised to the
-    elevation of the cell adding them, thereby filling in pits. The neighbors
-    are then added to a "pit" queue which is used to flood pits. Cells which
-    are higher than a pit being filled are added to the priority queue. In this
-    way, pits are filled without incurring the expense of the priority queue.
+    This is a Priority-Flood. Whenever it reaches a cell which is lower than the cell
+    which reached it, it has found a depression. The whole depression is explored
+    immediately and is raised to the level of its outlet if it's small enough.
 
-    When a depression is encountered this command measures its size before
-    filling it. Only small depressions are filled.
+    A depression is a connected set of cells which are lower than the level at which
+    water escapes from them. Depressions may share an outlet, but they're measured
+    separately. Depressions nested within one which is too large aren't filled.
 
   @param[in,out]  &elevations   A grid of cell elevations
   @param[in]      max_dep_size  Depression must have <=max_dep_size cells to be
@@ -713,7 +709,6 @@ void priority_flood_barnes2014_max_dep(
   uint64_t max_dep_size
 ){
   GridCellZ_pq<elev_t> open;
-  std::queue<GridCellZ<elev_t> > pit;
   uint64_t processed_cells = 0;
   uint64_t pitc            = 0;
   ProgressBar progress;
@@ -738,49 +733,55 @@ void priority_flood_barnes2014_max_dep(
 
   seed_priority_flood<topo>(elevations, closed, [&](const int x, const int y){ open.emplace(x,y,elevations(x,y)); });
 
-  elev_t dep_elev = 0;             //Elevation of the rim/spill point of the depression we're in
-  std::vector<GridCell> dep_cells; //Cells comprising the depression we're in
+  std::vector<GridCell> depression; //Cells of the depression we're exploring
+
+  //Calls func(nx,ny) for each neighbour which hasn't been reached before
+  const auto for_new_neighbours = [&](const int x, const int y, const auto func){
+    for(int n=1;n<=nmax;n++){
+      const int nx = x+dx[n];
+      const int ny = y+dy[n];
+      if(elevations.in_grid(nx,ny) && !closed(nx,ny)){
+        closed(nx,ny) = true;
+        func(nx,ny);
+      }
+    }
+  };
 
   RDLOG_PROGRESS<<"Performing the improved Priority-Flood...";
   progress.start( elevations.size() );
-  while(open.size()>0 || pit.size()>0){
-    GridCellZ<elev_t> c;
-    if(pit.size()>0){                       //There are cells inside a depression which should be processed
-      c=pit.front();                        //Get next cell of the depression
-      pit.pop();
-      dep_cells.push_back(c);               //Add cell to list of cells in depression
-    } else {                                //We're not in a depression
-      c=open.top();                         //Get next highest cell
-      open.pop();
-      if(dep_cells.size()<=max_dep_size){   //Have we just crawled out of a small depression?
-        for(const auto &pc: dep_cells)      //Loop through cells in depression
-          elevations(pc.x,pc.y) = dep_elev; //Raise each cell to the level of depression's rim/spill point
-        dep_cells.clear();                  //We're done with this depression now
-      } else if(dep_cells.size()>0) {       //Have we just crawled out of a depression?
-        dep_cells.clear();                  //Not interested in small depressions
-      }
-    }
+  while(!open.empty()){
+    const auto c = open.top();
+    open.pop();
     processed_cells++;
 
-    for(int n=1;n<=nmax;n++){
-      int nx=c.x+dx[n];
-      int ny=c.y+dy[n];
-      if(!elevations.in_grid(nx,ny)){
-        continue;
-      }
-      if(closed(nx,ny)){
-        continue;
+    for_new_neighbours(c.x, c.y, [&](const int nx, const int ny){
+      if(!(elevations(nx,ny)<c.z)){
+        open.emplace(nx,ny,elevations(nx,ny));
+        return;
       }
 
-      closed(nx,ny)=true;
-      if(elevations(nx,ny)<c.z){                //Cell <= current elev can be processed quickly with a queue
-          ++pitc;                               //Count it
-        pit.push(GridCellZ<elev_t>(nx,ny,c.z)); //Add this cell to depression-prcessing queue
-        dep_elev = c.z;                         //Note rim/spill-point elevation
-      } else{
-        open.emplace(nx,ny,elevations(nx,ny));  //Not a depression, carry on
+      //We've found a depression whose outlet is `c`. Explore all of it before looking at
+      //the outlet's other neighbours, since they may belong to other depressions.
+      depression.clear();
+      depression.emplace_back(nx,ny);
+      for(size_t i=0;i<depression.size();i++){
+        const auto d = depression[i]; //A copy, since the vector may be reallocated
+        for_new_neighbours(d.x, d.y, [&](const int ax, const int ay){
+          if(elevations(ax,ay)<c.z){
+            depression.emplace_back(ax,ay);
+          } else {
+            open.emplace(ax,ay,elevations(ax,ay));
+          }
+        });
       }
-    }
+
+      if(depression.size()<=max_dep_size){
+        for(const auto &d: depression)
+          elevations(d.x,d.y) = c.z;
+      }
+      processed_cells += depression.size();
+      pitc            += depression.size();
+    });
     progress.update(processed_cells);
   }
   RDLOG_TIME_USE<<"Succeeded in "<<std::fixed<<std::setprecision(1)<<progress.stop()<<" s";

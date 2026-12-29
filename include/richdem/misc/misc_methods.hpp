@@ -13,7 +13,9 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/progress_bar.hpp>
+#include <richdem/flowmet/elevation_drop.hpp>
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <queue>
@@ -48,14 +50,6 @@ double dem_surface_area(
   std::cerr<<"\nA DEM Surface Elevation"<<std::endl;
   std::cerr<<"C Jenness, J.S., 2004. Calculating landscape surface area from digital elevation models. Wildlife Society Bulletin 32, 829--839. doi:10.2193/0091-7648(2004)032[0829:CLSAFD]2.0.CO;2"<<std::endl;
 
-  const auto euc_dist = [](const double a, const double b){ return std::sqrt(std::pow((double)a,2.0)+std::pow((double)b,2.0)); };
-
-  //If calculate cell area is lower than actual area, but greater than "AA minus
-  //fudge_factor", we clamp the calculated area to the actual area without
-  //raising an error. If the calculated area is lower than the fudge_factor, we
-  //raise an alarm.
-  const double fudge_factor = 1e-4;
-
   //Using double as an accumulator here is important! Testing this algorithm
   //using the Boost Numeric Interval library should data such as follows:
   //Single-precision sum            = 2.14851e+09
@@ -71,10 +65,6 @@ double dem_surface_area(
   //floating-point accumulator while the double accumulator has negligible
   //uncertainty.
   double area = 0;
-
-  const double xdist            = cell.x;
-  const double ydist            = cell.y;
-  const double planar_diag_dist = euc_dist(xdist,ydist);
 
   //TODO: This algorithm would benefit from GPU integration
   progress.start(elevations.size());
@@ -111,55 +101,36 @@ double dem_surface_area(
           std::swap(dn,ndn);
         }
 
-        const double my_elev = zscale*elevations(x,y);
+        const T my_elev = elevations(x,y);
 
         //Deal with the possibility that the neighbouring cells do not exist. In
         //this case, we pretend that they do exist and are at the same height as
         //the focal cell.
-        double dn_elev;
-        if(elevations.in_grid(x+d8x[dn],y+d8y[dn]) && !elevations.is_no_data(x+d8x[dn],y+d8y[dn])){
-          dn_elev = zscale*elevations(x+d8x[dn],y+d8y[dn]);
-        } else {
-          dn_elev = my_elev;
-        }
+        const auto neighbour_elev = [&](const int d){
+          const int nx = x+d8x[d];
+          const int ny = y+d8y[d];
+          return (elevations.in_grid(nx,ny) && !elevations.is_no_data(nx,ny)) ? elevations(nx,ny) : my_elev;
+        };
+        const T dn_elev  = neighbour_elev(dn);
+        const T ndn_elev = neighbour_elev(ndn);
 
-        //Do the same for the other neighbour
-        double ndn_elev;
-        if(elevations.in_grid(x+d8x[ndn],y+d8y[ndn]) && !elevations.is_no_data(x+d8x[ndn],y+d8y[ndn])){
-          ndn_elev = zscale*elevations(x+d8x[ndn],y+d8y[ndn]);
-        } else {
-          ndn_elev = my_elev;
-        }
+        const double planar_dist_ndn = (d8y[ndn] == 0)?cell.x:cell.y; //Distance between focal cell and non-diagonal neighbour
+        const double planar_dist_bn  = (d8y[ndn] == 0)?cell.y:cell.x; //Distance between the neighbour cells
 
-        const double planar_dist_dn   = planar_diag_dist;             //Distance focal cell to diagonal neighbour
-        const double planar_dist_ndn  = (d8y[ndn] == 0)?xdist:ydist;  //Distance focal cell to non-diagonal neighbour
-        const double planar_dist_bn   = (d8y[ndn] == 0)?ydist:xdist;  //Distance between the neighbour cells
+        //Subtract before scaling so that small differences between large elevations aren't lost
+        const double elev_diff_ndn = zscale*elevation_difference(ndn_elev,my_elev); //Between focal and non-diagonal
+        const double elev_diff_bn  = zscale*elevation_difference(dn_elev,ndn_elev); //Between neighbours
 
-        const double elev_diff_dn     = dn_elev -my_elev; //Elevation drop between focal and diagonal
-        const double elev_diff_ndn    = ndn_elev-my_elev; //Elevation drop between focal and non-diagonal
-        const double elev_diff_bn     = ndn_elev-dn_elev; //Elevation drop between neighbours
+        //The triangle has a right angle when seen from above, so the cross product of
+        //these two sides is simple. Its length is twice the triangle's area. Unlike
+        //Heron's formula, this is accurate for triangles which are very steep and never
+        //gives less than the planar area.
+        const double cx = elev_diff_ndn*planar_dist_bn;
+        const double cy = elev_diff_bn *planar_dist_ndn;
+        const double cz = planar_dist_ndn*planar_dist_bn;
 
-        //Divide these distances by two to form a similar triangle constrained
-        //by the boundary of the focal cell
-        const double surf_dist_dn     = euc_dist(planar_dist_dn,elev_diff_dn)/2;   //3-space distance between center of focal and diagonal neighbour
-        const double surf_dist_ndn    = euc_dist(planar_dist_ndn,elev_diff_ndn)/2; //3-space distance between center of focal and non-diagonal neighbour
-        const double surf_dist_bn     = euc_dist(planar_dist_bn,elev_diff_bn)/2;   //3-space distance between neighbours
-
-        //Used to get area of triangle
-        const double s = (surf_dist_dn+surf_dist_ndn+surf_dist_bn)/2;
-
-        //Accumulate area of triangle to
-        const double tri_area = std::sqrt(s*(s-surf_dist_dn)*(s-surf_dist_ndn)*(s-surf_dist_bn));
-
-        cell_area += tri_area;
-      }
-
-      if(cell_area<cell.area()){
-        if(cell_area+fudge_factor>=cell.area()){
-          cell_area = cell.area();
-        } else {
-          throw std::runtime_error("A cell had a topographic surface area less than its planar surface area!");
-        }
+        //A quarter of the triangle is within the boundary of the focal cell
+        cell_area += std::sqrt(cx*cx+cy*cy+cz*cz)/8;
       }
 
       area += cell_area;
@@ -167,13 +138,13 @@ double dem_surface_area(
   }
   std::cerr<<"p Succeeded in = "<<progress.stop()<<" s"<<std::endl;
 
-  const double dem_planar_area = elevations.num_data_cells()*cell.area();
-  if(area<dem_planar_area){
-    std::cerr<<"W Topographic surface area ("+std::to_string(area)+") < planar surface area ("+std::to_string(dem_planar_area) +")! Choosing planar area.";
-    return dem_planar_area;
+  if(!std::isfinite(area)){
+    throw std::invalid_argument("The differences in elevation are too large to calculate the surface area!");
   }
 
-  return area;
+  //Rounding may put the area of flat terrain ever so slightly below this
+  const double dem_planar_area = elevations.num_data_cells()*cell.area();
+  return std::max(area, dem_planar_area);
 }
 
 

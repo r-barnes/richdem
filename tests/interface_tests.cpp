@@ -378,6 +378,112 @@ TEST_CASE("Interface: Filling small depressions"){
 
 
 
+TEST_CASE("Interface: Small depressions which share an outlet are separate"){
+  const std::vector<int> dem = {
+    9, 9, 5, 9, 9,
+    9, 1, 9, 1, 9,
+    9, 9, 9, 9, 9
+  };
+  std::vector<int> out(dem.size());
+  fill_small_depressions(cview(dem, 5), view(out, 5), 1);
+  auto expected = dem;
+  expected[6] = expected[8] = 5;
+  CHECK(out==expected);
+
+  //They're small and large
+  const std::vector<int> uneven = {
+    9, 9, 5, 9, 9, 9,
+    9, 1, 9, 1, 1, 9,
+    9, 9, 9, 9, 9, 9
+  };
+  out.resize(uneven.size());
+  fill_small_depressions(cview(uneven, 6), view(out, 6), 1);
+  expected    = uneven;
+  expected[7] = 5;
+  CHECK(out==expected);
+}
+
+
+
+TEST_CASE("Interface: Small depressions match those of filling everything"){
+  std::mt19937_64 gen(77);
+  for(int rep=0;rep<400;rep++){
+    const int width  = 1+gen()%25;
+    const int height = 1+gen()%25;
+    const int levels = 2+gen()%12; //Few levels, so that depressions often share outlets
+    const auto topology = gen()%2 ? Topology::D8 : Topology::D4;
+    const uint64_t max_size = gen()%6;
+    std::vector<int> dem(width*height);
+    for(auto &z: dem)
+      z = gen()%20==0 ? -1 : gen()%levels;
+
+    std::vector<int> filled(dem.size());
+    std::vector<int> out(dem.size());
+    fill_depressions<int>(cview(dem, width), view(filled, width), -1, topology);
+    fill_small_depressions<int>(cview(dem, width), view(out, width), max_size, -1, topology);
+
+    //Depressions are connected sets of cells which are raised by filling
+    auto expected = dem;
+    std::vector<bool> visited(dem.size(), false);
+    for(size_t start=0;start<dem.size();start++){
+      if(visited[start] || filled[start]==dem[start]){
+        continue;
+      }
+      std::vector<int> cells = {static_cast<int>(start)};
+      visited[start] = true;
+      for(size_t i=0;i<cells.size();i++){
+        const int cx = cells[i]%width;
+        const int cy = cells[i]/width;
+        for(int y=std::max(cy-1,0);y<=std::min(cy+1,height-1);y++)
+        for(int x=std::max(cx-1,0);x<=std::min(cx+1,width-1);x++){
+          const int ni = y*width+x;
+          if(topology==Topology::D4 && x!=cx && y!=cy){
+            continue;
+          }
+          if(!visited[ni] && filled[ni]!=dem[ni]){
+            visited[ni] = true;
+            cells.push_back(ni);
+          }
+        }
+      }
+      if(cells.size()<=max_size){
+        for(const auto c: cells)
+          expected[c] = filled[c];
+      }
+    }
+    REQUIRE(out==expected);
+  }
+}
+
+
+
+TEST_CASE("Interface: Surface area of extreme elevations"){
+  //Adding a constant doesn't change the area, even if elevations aren't representable as doubles
+  const auto area = [](const int64_t base){
+    std::vector<int64_t> dem;
+    for(int i=0;i<9;i++)
+      dem.push_back(base+i%3);
+    return surface_area(cview(dem, 3), {1, 1}, 1);
+  };
+  CHECK(area(0)==doctest::Approx(11.3889).epsilon(1e-5));
+  CHECK(area(int64_t(1)<<60)==area(0));
+  CHECK(area(-(int64_t(1)<<62))==area(0));
+
+  //The area of a spike is proportional to its height
+  for(const double height: {1e9, 1e12, 1e18, 1e100}){
+    std::vector<double> dem(9, 0);
+    dem[4] = height;
+    CHECK(surface_area(cview(dem, 3), {1, 1}, 1)/height==doctest::Approx(2+std::sqrt(2.)).epsilon(1e-6));
+  }
+
+  //Raise an error rather than returning infinity
+  std::vector<double> dem(9, 0);
+  dem[4] = std::numeric_limits<double>::max();
+  CHECK_THROWS_AS(surface_area(cview(dem, 3), {1, 1}, 1), std::invalid_argument);
+}
+
+
+
 TEST_CASE("Interface: Selective breaching"){
   //A channel consists of the bottom of the depression and the 5
   const std::vector<double> dem = {
