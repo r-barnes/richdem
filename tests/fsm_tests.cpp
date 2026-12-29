@@ -765,3 +765,30 @@ TEST_CASE("Depression hierarchy reports bad labels with an exception"){
 
   CHECK_THROWS_AS((get_depression_hierarchy<float, Topology::D8>(dem, labels, flowdirs)), std::runtime_error);
 }
+
+
+
+TEST_CASE("Depression hierarchy rejects NaN elevations outside the ocean"){
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+
+  Array2D<float> dem(5, 5, 1);
+  dem(2,2) = 0;
+  Array2D<dh_label_t> labels  (5, 5, NO_DEP );
+  Array2D<flowdir_t>  flowdirs(5, 5, NO_FLOW);
+  labels.set_edges(OCEAN);
+
+  SUBCASE("NaN in the ocean is fine"){
+    dem(0,0) = nan;
+    CHECK_NOTHROW((get_depression_hierarchy<float, Topology::D8>(dem, labels, flowdirs)));
+  }
+
+  SUBCASE("NaN on a slope"){
+    dem(2,1) = nan;
+    CHECK_THROWS_AS((get_depression_hierarchy<float, Topology::D8>(dem, labels, flowdirs)), std::runtime_error);
+  }
+
+  SUBCASE("NaN in a pit"){
+    dem(2,2) = nan;
+    CHECK_THROWS_AS((get_depression_hierarchy<float, Topology::D8>(dem, labels, flowdirs)), std::runtime_error);
+  }
+}

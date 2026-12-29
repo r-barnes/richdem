@@ -317,13 +317,19 @@ get_depression_hierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label,
   // Bad inputs are counted and reported after the loop, since an exception which
   // leaves a parallel loop ends the program rather than reaching the caller.
   uint64_t bad_labels = 0;
-#pragma omp parallel for collapse(2) reduction(+ : ocean_cells, bad_labels) reduction(merge : ocean_seeds)
+  uint64_t nan_cells  = 0;
+#pragma omp parallel for collapse(2) reduction(+ : ocean_cells, bad_labels, nan_cells) reduction(merge : ocean_seeds)
   for (int y = 0; y < dem.height(); y++)
     for (int x = 0; x < dem.width(); x++) {
       // Ensure the input only has OCEAN and NO_DEP labels.
       if (label(x, y) != OCEAN) {
         if (label(x, y) != NO_DEP) {
           bad_labels++;
+        }
+        // NaN isn't less than, equal to, or greater than any elevation, so a cell
+        // with it has no place in the order in which cells are flooded
+        if (dem(x, y) != dem(x, y)) {
+          nan_cells++;
         }
         continue;
       }
@@ -345,6 +351,12 @@ get_depression_hierarchy(const Array2D<elev_t>& dem, Array2D<dh_label_t>& label,
   if (bad_labels > 0) {
     throw std::runtime_error(
         "Label array given to get_depression_hierarchy must contain only NO_DEP and OCEAN labels!");
+  }
+
+  if (nan_cells > 0) {
+    throw std::runtime_error(
+        "DEM given to get_depression_hierarchy has " + std::to_string(nan_cells) +
+        " cells with NaN elevations which aren't labeled OCEAN!");
   }
 
   if (ocean_cells == 0) {
