@@ -10,8 +10,8 @@ license = "GPL-3.0-only"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "Richard Barnes", email = "rbarnes@umn.edu" }]
 keywords = ["GIS", "terrain", "hydrology", "geomorphology", "raster"]
-requires-python = ">=3.10"
-dependencies = ["numpy>=1.20"]
+requires-python = ">=3.12"
+dependencies = ["numpy>=1.26"]
 dynamic = ["version"]
 classifiers = [
   "Development Status :: 4 - Beta",
