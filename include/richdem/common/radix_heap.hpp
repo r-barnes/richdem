@@ -87,9 +87,7 @@ public:
   typedef UnsignedKeyType unsigned_key_type;
 
   inline static constexpr unsigned_key_type encode(key_type x) {
-    return raw_cast<key_type, unsigned_key_type>(x) ^
-        ((-(raw_cast<key_type, unsigned_key_type>(x) >> (std::numeric_limits<unsigned_key_type>::digits - 1))) |
-         (unsigned_key_type(1) << (std::numeric_limits<unsigned_key_type>::digits - 1)));
+    return encode_bits(raw_cast<key_type, unsigned_key_type>(x));
   }
 
   inline static constexpr key_type decode(unsigned_key_type x) {
@@ -99,6 +97,17 @@ public:
   }
 
  private:
+  //Negative zero gets the key of zero, since the two are equal. Otherwise, -0.0 has a
+  //lower key than 0.0, and pushing it after 0.0 has been popped breaks the heap. This
+  //is done on the bits so that no compiler setting about signed zeros can undo it.
+  inline static constexpr unsigned_key_type encode_bits(unsigned_key_type bits) {
+    const unsigned_key_type sign = unsigned_key_type(1) << (std::numeric_limits<unsigned_key_type>::digits - 1);
+    if(bits == sign){
+      bits = 0;
+    }
+    return bits ^ ((-(bits >> (std::numeric_limits<unsigned_key_type>::digits - 1))) | sign);
+  }
+
   template<typename T, typename U>
   union raw_cast {
    public:
