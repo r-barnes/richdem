@@ -39,6 +39,7 @@ C++:
 * `Array3D` is gone. Flow proportions are flat arrays of `float`.
 * `A2Array2D`, `TileRaster`, and `rd_merge_rasters_by_layout.exe` are gone. To merge tiles,
   use GDAL's `gdal_merge.py` or `gdalbuildvrt`.
+* `programs/tiled_flat_resolution`, which didn't compile, is gone until it's rewritten.
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.

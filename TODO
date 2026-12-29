@@ -7,8 +7,7 @@ Each is tested by comparing it with the whole-grid algorithm on random grids and
 tilings. Programs only move data around. See `richdem/tiled/fill_depressions.hpp`.
 
 *Done: depression filling and D8 flow accumulation
-*Do the same for flat resolution. `programs/tiled_flat_resolution` doesn't compile. It
- was written for `A2Array2D`, which is gone, so it needs to be rewritten
+*Do the same for flat resolution. The old program, which didn't compile, was removed
 *Offer the driver (`programs/tiled_program.hpp`) without MPI, using threads, so that
  large DEMs can be processed from Python
 
