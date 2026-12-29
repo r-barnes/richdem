@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.9)
+cmake_minimum_required (VERSION 3.12)
 
 add_executable(rd_breach_depressions.exe         rd_breach_depressions.cpp)
 add_executable(rd_compare.exe                    rd_compare.cpp)

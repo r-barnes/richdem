@@ -4,6 +4,8 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/flowmet/apportion.hpp>
 
+#include <numbers>
+
 namespace richdem {
 
 ///Neighbours receive flow in proportion to `contour_length*slope`
@@ -14,7 +16,7 @@ void fm_quinn(const Array2D<E> &elevations, float *const props){
 
   //Effective contour lengths, relative to the width of a cell
   constexpr double cardinal = 0.5;
-  constexpr double diagonal = SQRT2/4;
+  constexpr double diagonal = std::numbers::sqrt2/4;
   detail::apportion_downslope(elevations, props, [=](const double slope, const int n){
     return slope*(n8_diag[n] ? diagonal : cardinal);
   });

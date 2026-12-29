@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <type_traits>
 
 #include <richdem/flowmet/elevation_drop.hpp>
@@ -155,7 +156,7 @@ static inline double terrain_aspect(const Array2D<T> &elevations, const int x, c
   if(dzdx==0 && dzdy==0){
     return -1; //The surface is flat, so it doesn't face any direction
   }
-  double the_aspect = 180.0/M_PI*atan2(dzdy,-dzdx);
+  double the_aspect = 180.0/std::numbers::pi*atan2(dzdy,-dzdx);
   if(the_aspect<0){
     return 90-the_aspect;
   } else if(the_aspect>90.0){

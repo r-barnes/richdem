@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -66,7 +67,7 @@ int perform_algorithm(
       if (attribute == "slope_percentage") {
         result(i) = 100 * val;
       } else if (attribute == "slope_degrees") {
-        result(i) = std::atan(val) * 180 / M_PI;
+        result(i) = std::atan(val) * 180 / std::numbers::pi;
       } else if (attribute == "slope_radians") {
         result(i) = std::atan(val);
       } else {

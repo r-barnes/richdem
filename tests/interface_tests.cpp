@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -523,7 +524,7 @@ TEST_CASE("Interface: Surface area of extreme elevations"){
   for(const double height: {1e9, 1e12, 1e18, 1e100}){
     std::vector<double> dem(9, 0);
     dem[4] = height;
-    CHECK(surface_area(cview(dem, 3), {1, 1}, 1)/height==doctest::Approx(2+std::sqrt(2.)).epsilon(1e-6));
+    CHECK(surface_area(cview(dem, 3), {1, 1}, 1)/height==doctest::Approx(2+std::numbers::sqrt2).epsilon(1e-6));
   }
 
   //Raise an error rather than returning infinity

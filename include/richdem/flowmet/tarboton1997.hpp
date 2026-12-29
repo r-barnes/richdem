@@ -6,6 +6,7 @@
 #include <richdem/flowmet/apportion.hpp>
 
 #include <cmath>
+#include <numbers>
 
 namespace richdem {
 
@@ -96,8 +97,8 @@ void fm_dinfinity(
     } else if(rmax==dang){
       p[diagonal] = 1;
     } else {
-      p[cardinal] = 1-rmax/(M_PI/4.);
-      p[diagonal] = rmax/(M_PI/4.);
+      p[cardinal] = 1-rmax/(std::numbers::pi/4.);
+      p[diagonal] = rmax/(std::numbers::pi/4.);
     }
     return true;
   });

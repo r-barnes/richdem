@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.9)
+cmake_minimum_required (VERSION 3.12)
 
 # The version is defined in only one place. Drop any suffix, such as `.dev0`, since
 # CMake doesn't understand it.
@@ -20,7 +20,6 @@ find_package(Boost COMPONENTS serialization)
 
 set(CMAKE_MACOSX_RPATH 1)
 set(BUILD_SHARED_LIBS ON)
-set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 add_subdirectory(apps)
@@ -64,8 +63,7 @@ target_include_directories(richdem
 
 target_compile_features(richdem
   PUBLIC
-    cxx_auto_type
-    cxx_std_17
+    cxx_std_20
 )
 
 if(OpenMP_CXX_FOUND)

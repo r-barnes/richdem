@@ -78,7 +78,7 @@ The functions therein operate on your own arrays. For instance:
       -9999
     );
 
-See :doc:`cpp_api` for the details. C++17 or higher is necessary to compile.
+See :doc:`cpp_api` for the details. C++20 or higher is necessary to compile.
 
 There are a number of compilation options to consider. With the GCC compiler the
 flag `FLAG` is activated by passing the `-DFLAG` command-line argument.
