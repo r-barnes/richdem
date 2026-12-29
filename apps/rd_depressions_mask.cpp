@@ -1,18 +1,28 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/barnes2014.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
+
+#include "views.hpp"
 using namespace richdem;
 
 template <class T>
 int perform_algorithm(std::string output, std::string analysis, Raster<T> raster) {
-  Array2D<uint8_t> mask(raster.grid);
+  const auto& dem = raster.grid;
 
-  pit_mask<Topology::D8>(raster.grid, mask);
+  // Depressions consist of those cells which are raised by filling
+  Array2D<T> filled(dem);
+  fill_depressions<T>(view(dem), view(filled), no_data(dem));
+
+  Array2D<uint8_t> mask(dem.width(), dem.height());
+  mask.set_no_data(3);
+  for (unsigned int i = 0; i < dem.size(); i++) {
+    mask(i) = dem.is_no_data(i) ? mask.no_data() : (filled(i) > dem(i));
+  }
 
   write_raster(output, mask, raster.meta, analysis);
 

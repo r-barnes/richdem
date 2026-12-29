@@ -487,21 +487,27 @@ TEST_CASE("Checking flow accumulation") {
   // Smoke test: ensure that each of the flow metrics runs to completion on a
   // moderately-sized, depression-filled DEM
   const auto terrain = generate_perlin_terrain(300, 123);
-  Array2D<float> beauford(terrain.width(), terrain.height());
+  const auto width   = terrain.width();
+  const auto height  = terrain.height();
+  std::vector<float> dem(terrain.size());
   for(auto i=terrain.i0();i<terrain.size();i++)
-    beauford(i) = static_cast<float>(terrain(i));
-  beauford.set_no_data(-9999);
-  priority_flood_wei2018(beauford);
+    dem[i] = static_cast<float>(terrain(i));
+  const GridView<const float> elevations(dem.data(), width, height);
+  fill_depressions<float>(elevations, {dem.data(), width, height});
 
-  SUBCASE("fa_dinfinity")           {Array2D<double> accum(beauford); fa_dinfinity           (beauford, accum); }
-  SUBCASE("fa_holmgren")            {Array2D<double> accum(beauford); fa_holmgren            (beauford, accum, 0.8); }
-  SUBCASE("fa_quinn")               {Array2D<double> accum(beauford); fa_quinn               (beauford, accum); }
-  SUBCASE("fa_freeman")             {Array2D<double> accum(beauford); fa_freeman             (beauford, accum, 0.8); }
-  SUBCASE("fa_rho8")                {Array2D<double> accum(beauford); fa_rho8                (beauford, accum); }
-  SUBCASE("fa_rho4")                {Array2D<double> accum(beauford); fa_rho4                (beauford, accum); }
-  SUBCASE("fa_d8")                  {Array2D<double> accum(beauford); fa_d8                  (beauford, accum); }
-  SUBCASE("fa_d4")                  {Array2D<double> accum(beauford); fa_d4                  (beauford, accum); }
+  std::vector<float> props(9*dem.size());
+  SUBCASE("D∞")       { flow_proportions_dinf    (elevations, props.data());      }
+  SUBCASE("Holmgren") { flow_proportions_holmgren(elevations, props.data(), 0.8); }
+  SUBCASE("Quinn")    { flow_proportions_quinn   (elevations, props.data());      }
+  SUBCASE("Freeman")  { flow_proportions_freeman (elevations, props.data(), 0.8); }
+  SUBCASE("Rho8")     { flow_proportions_rho8    (elevations, props.data());      }
+  SUBCASE("Rho4")     { flow_proportions_rho4    (elevations, props.data());      }
+  SUBCASE("D8")       { flow_proportions_d8      (elevations, props.data());      }
+  SUBCASE("D4")       { flow_proportions_d4      (elevations, props.data());      }
 
+  std::vector<double> accum(dem.size());
+  flow_accumulation(props.data(), {accum.data(), width, height});
+  CHECK(*std::max_element(accum.begin(), accum.end())>1);
 }
 
 

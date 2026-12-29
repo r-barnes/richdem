@@ -43,7 +43,5 @@ int main(int argc, char** argv) {
   int new_width  = std::stoi(argv[3]);
   int new_height = std::stoi(argv[4]);
 
-  perform_algorithm(argv[1], argv[2], new_width, new_height, analysis);
-
-  return 0;
+  return perform_algorithm(argv[1], argv[2], new_width, new_height, analysis);
 }

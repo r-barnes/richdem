@@ -1,11 +1,13 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/lindsay2016.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <iostream>
 #include <optional>
 #include <string>
+
+#include "views.hpp"
 
 using namespace richdem;
 
@@ -16,13 +18,15 @@ struct Limits {
 
 template <class T>
 int perform_algorithm(std::string outputname, std::optional<Limits> limits, std::string analysis, Raster<T> raster) {
+  auto& dem = raster.grid;
+
   if (limits) {
-    selective_breaching_lindsay2016<Topology::D8>(raster.grid, limits->length, limits->depth);
+    breach_depressions_selective<T>(view(dem), view(dem), limits->length, limits->depth, no_data(dem));
   } else {
-    complete_breaching_lindsay2016<Topology::D8>(raster.grid);
+    breach_depressions<T>(view(dem), view(dem), no_data(dem));
   }
 
-  write_raster(outputname, raster.grid, raster.meta, analysis);
+  write_raster(outputname, dem, raster.meta, analysis);
 
   return 0;
 }

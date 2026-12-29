@@ -330,23 +330,6 @@ static inline double terrain_profile_curvature(const Array2D<T> &elevations, con
   }
 }
 
-template<class T>
-static inline double terrain_slope_percent(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
-  return terrain_slope_riserun(elevations,x,y,cell,zscale)*100;
-}
-
-template<class T>
-static inline double terrain_slope_radian(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
-  return std::atan(terrain_slope_riserun(elevations,x,y,cell,zscale));
-}
-
-template<class T>
-static inline double terrain_slope_degree(const Array2D<T> &elevations, const int x, const int y, const CellSize cell, const float zscale){
-  return std::atan(terrain_slope_riserun(elevations,x,y,cell,zscale))*180/M_PI;
-}
-
-
-
 /**
   @brief  Calculate a variety of terrain attributes
   @author Richard Barnes (rbarnes@umn.edu), Burrough (1998)
@@ -428,78 +411,6 @@ void ta_slope_riserun(
   RDLOG_ALG_NAME<<"Slope calculation (rise/run)";
   RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
   terrain_processor(terrain_slope_riserun<T>, elevations, cell, zscale, slopes);
-}
-
-/**
-  @brief  Calculates the slope as percentage
-  @author Richard Barnes (rbarnes@umn.edu), Horn (1981)
-
-  Calculates the slope using Horn 1981, as per Burrough 1998's
-  "Principles of Geographical Information Systems" (p. 190)
-
-  @param[in]  &elevations   An elevation grid
-  @param[out] &slopes       A slope grid
-  @param[in]   cell        Dimensions of a cell, in the units of the elevations
-  @param[in]   zscale       DEM is scaled by this factor prior to calculation
-*/
-template<class T>
-void ta_slope_percentage(
-  const Array2D<T> &elevations,
-  Array2D<float>   &slopes,
-  const CellSize cell,
-  const float zscale = 1.0f
-){
-  RDLOG_ALG_NAME<<"Slope calculation (percentage)";
-  RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  terrain_processor(terrain_slope_percent<T>, elevations, cell, zscale, slopes);
-}
-
-/**
-  @brief  Calculates the slope as degrees
-  @author Richard Barnes (rbarnes@umn.edu), Horn (1981)
-
-  Calculates the slope using Horn 1981, as per Burrough 1998's
-  "Principles of Geographical Information Systems" (p. 190)
-
-  @param[in]  &elevations   An elevation grid
-  @param[out] &slopes       A slope grid
-  @param[in]   cell        Dimensions of a cell, in the units of the elevations
-  @param[in]   zscale       DEM is scaled by this factor prior to calculation
-*/
-template<class T>
-void ta_slope_degrees(
-  const Array2D<T> &elevations,
-  Array2D<float>   &slopes,
-  const CellSize cell,
-  const float zscale = 1.0f
-){
-  RDLOG_ALG_NAME<<"Slope calculation (degrees)";
-  RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  terrain_processor(terrain_slope_degree<T>, elevations, cell, zscale, slopes);
-}
-
-/**
-  @brief  Calculates the slope as radians
-  @author Richard Barnes (rbarnes@umn.edu), Horn (1981)
-
-  Calculates the slope using Horn 1981, as per Burrough 1998's
-  "Principles of Geographical Information Systems" (p. 190)
-
-  @param[in]  &elevations   An elevation grid
-  @param[out] &slopes       A slope grid
-  @param[in]   cell        Dimensions of a cell, in the units of the elevations
-  @param[in]   zscale       DEM is scaled by this factor prior to calculation
-*/
-template<class T>
-void ta_slope_radians(
-  const Array2D<T> &elevations,
-  Array2D<float>   &slopes,
-  const CellSize cell,
-  const float zscale = 1.0f
-){
-  RDLOG_ALG_NAME<<"Slope calculation (radians)";
-  RDLOG_CITATION<<"Horn, B.K.P., 1981. Hill shading and the reflectance map. Proceedings of the IEEE 69, 14–47. doi:10.1109/PROC.1981.11918";
-  terrain_processor(terrain_slope_radian<T>, elevations, cell, zscale, slopes);
 }
 
 /**

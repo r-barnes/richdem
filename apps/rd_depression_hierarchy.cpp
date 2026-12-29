@@ -11,6 +11,10 @@
 namespace rd = richdem;
 namespace dh = richdem::dephier;
 
+// TODO: Build this on ocean_from_edge() and depression_hierarchy() from
+// richdem/interface.hpp. Note that this program treats cells whose elevation equals
+// the ocean level as ocean wherever they are, whereas ocean_from_edge() includes
+// everything at or below that level, but only if it's connected to the edge.
 int main(int argc, char** argv) {
   const std::string analysis = rd::print_richdem_header(argc, argv);
 

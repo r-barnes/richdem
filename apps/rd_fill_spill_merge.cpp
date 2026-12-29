@@ -14,6 +14,11 @@
 namespace rd = richdem;
 namespace dh = richdem::dephier;
 
+// TODO: Build this on ocean_from_edge(), depression_hierarchy(), and
+// fill_spill_merge() from richdem/interface.hpp. Note that this program only treats
+// cells whose elevation equals the ocean level as ocean, whereas ocean_from_edge()
+// includes everything at or below that level.
+// TODO: NoData cells are 0 in both outputs, rather than NoData.
 int main(int argc, char** argv) {
   CLI::App app("Fill-Spill-Merge Example Program");
 

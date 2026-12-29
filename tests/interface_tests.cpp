@@ -355,6 +355,108 @@ TEST_CASE("Interface: Fill-Spill-Merge"){
 
 
 
+TEST_CASE("Interface: Filling small depressions"){
+  //Depressions of one and two cells
+  const std::vector<int> dem = {
+    9, 9, 9, 9, 9, 9,
+    9, 1, 9, 2, 3, 9,
+    9, 9, 9, 9, 9, 9
+  };
+  auto expected = dem;
+  std::vector<int> out(dem.size());
+
+  fill_small_depressions(cview(dem, 6), view(out, 6), 0);
+  CHECK(out==expected);
+
+  expected[7] = 9;
+  fill_small_depressions(cview(dem, 6), view(out, 6), 1);
+  CHECK(out==expected);
+
+  fill_small_depressions(cview(dem, 6), view(out, 6), 2);
+  CHECK(out==std::vector<int>(dem.size(), 9));
+}
+
+
+
+TEST_CASE("Interface: Selective breaching"){
+  //A channel consists of the bottom of the depression and the 5
+  const std::vector<double> dem = {
+    9, 9, 9, 9, 9,
+    9, 2, 2, 5, 0,
+    9, 9, 9, 9, 9
+  };
+  auto breached = dem;
+  breached[8] = 2;
+  std::vector<double> out(dem.size());
+
+  breach_depressions_selective(cview(dem, 5), view(out, 5), 2, 3);
+  CHECK(out==breached);
+  breach_depressions_selective(cview(dem, 5), view(out, 5), 1, 3); //Too long
+  CHECK(out==dem);
+  breach_depressions_selective(cview(dem, 5), view(out, 5), 2, 2.9); //Too deep
+  CHECK(out==dem);
+
+  CHECK_THROWS_AS(breach_depressions_selective(cview(dem, 5), view(out, 5), 3, -1), std::invalid_argument);
+}
+
+
+
+TEST_CASE("Interface: D8 flow directions"){
+  //The flat drains to the east. The largest value is NoData.
+  const std::vector<uint8_t> dem = {
+    9, 9, 9, 9,   9,
+    9, 5, 5, 5,   1,
+    9, 9, 9, 9, 255
+  };
+  std::vector<uint8_t> flowdirs(dem.size());
+  flow_directions_d8(cview(dem, 5), view(flowdirs, 5), 255);
+  CHECK(int(flowdirs[6])==5);
+  CHECK(int(flowdirs[7])==5);
+  CHECK(int(flowdirs[8])==6); //NoData comes before lower cells
+  CHECK(int(flowdirs[14])==int(FLOWDIR_NO_DATA));
+
+  //In-place
+  auto in_place = dem;
+  flow_directions_d8(cview(in_place, 5), view(in_place, 5), 255);
+  CHECK(in_place==flowdirs);
+
+  std::vector<double> accum(dem.size());
+  flow_accumulation_from_d8(cview(flowdirs, 5), view(accum, 5), FLOWDIR_NO_DATA);
+  CHECK(std::isnan(accum[14]));
+}
+
+
+
+TEST_CASE("Interface: Surface area and perimeter"){
+  const CellSize cell{2, 3};
+  std::vector<float> dem(20, 7);
+  CHECK(surface_area(cview(dem, 5), cell)==doctest::Approx(20*6));
+  CHECK(perimeter(cview(dem, 5), cell)==doctest::Approx(2*(5*2+4*3)));
+
+  //Removing an interior cell exposes its four sides
+  dem[6] = -1;
+  CHECK(surface_area(cview(dem, 5), cell, 1, -1)==doctest::Approx(19*6));
+  CHECK(perimeter(cview(dem, 5), cell, -1)==doctest::Approx(2*(5*2+4*3)+2*(2+3)));
+
+  //Cells on the edge of a plane are treated as though the outside were level, so
+  //isolate the area of a single interior cell
+  const auto plane = [](const int64_t width, const int64_t height, const double z_scale){
+    std::vector<double> elevations(width*height);
+    for(int64_t i=0;i<width*height;i++)
+      elevations[i] = i%width;
+    return surface_area(cview(elevations, width), {}, z_scale);
+  };
+  for(const double z_scale: {1., 2.}){
+    const auto interior = plane(6,6,z_scale)+plane(5,5,z_scale)-plane(5,6,z_scale)-plane(6,5,z_scale);
+    CHECK(interior==doctest::Approx(std::sqrt(1+z_scale*z_scale)));
+  }
+
+  CHECK_THROWS_AS(surface_area(cview(dem, 5), CellSize{0, 1}, 1, -1), std::invalid_argument);
+  CHECK_THROWS_AS(perimeter(cview(dem, 5), CellSize{1, -1}, -1), std::invalid_argument);
+}
+
+
+
 TEST_CASE("Interface: Errors"){
   std::vector<double> dem(20, 1.0);
   std::vector<double> small(10);

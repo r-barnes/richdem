@@ -32,7 +32,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  perform_algorithm(std::string(argv[1]));
-
-  return 0;
+  return perform_algorithm(std::string(argv[1]));
 }

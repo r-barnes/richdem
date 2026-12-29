@@ -1,24 +1,25 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/barnes2014.hpp>
-#include <richdem/flats/flats.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
+#include "views.hpp"
+
 using namespace richdem;
 
 template <class T>
 int perform_algorithm(std::string output_prefix, std::string analysis, Raster<T> raster) {
-  auto& elevations = raster.grid;
+  auto& dem = raster.grid;
 
-  priority_flood_barnes2014<Topology::D8>(elevations);
+  fill_depressions<T>(view(dem), view(dem), no_data(dem));
 
-  Array2D<uint8_t> flowdirs;
-
-  resolve_flats_flowdirs(elevations, flowdirs);
+  Array2D<uint8_t> flowdirs(dem.width(), dem.height());
+  flowdirs.set_no_data(FLOWDIR_NO_DATA);
+  flow_directions_d8<T>(view(dem), view(flowdirs), no_data(dem));
 
   write_raster(output_prefix + "-flowdirs.tif", flowdirs, raster.meta, analysis);
 
@@ -35,7 +36,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  perform_algorithm(argv[1], argv[2], analysis);
-
-  return 0;
+  return perform_algorithm(argv[1], argv[2], analysis);
 }

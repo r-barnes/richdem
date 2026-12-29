@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
     const auto info = read_raster_info(argv[1]);
     std::cout << (info.no_data ? std::to_string(*info.no_data) : "none") << std::endl;
   } else {
-    perform_algorithm(std::string(argv[1]), argv[2], argv[3], analysis);
+    return perform_algorithm(std::string(argv[1]), argv[2], argv[3], analysis);
   }
 
   return 0;

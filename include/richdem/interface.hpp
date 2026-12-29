@@ -113,9 +113,28 @@ void fill_depressions_epsilon(
 );
 
 /**
+  @brief Fill depressions, but only if they're small
+
+  @param[in]  dem      Elevations
+  @param[out] out      Elevations without small depressions
+  @param[in]  max_size Greatest number of cells in a depression which is filled
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+  @param[in]  topology Whether water can move diagonally
+*/
+template<class T>
+void fill_small_depressions(
+  GridView<const T> dem,
+  GridView<T> out,
+  uint64_t max_size,
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8
+);
+
+/**
   @brief Carve a channel from the bottom of each depression to a lower cell
 
-  Flat areas may remain in the output.
+  Cells which are lower than all of their neighbours are first raised to the lowest
+  neighbour. Flat areas may remain in the output.
 
   @param[in]  dem      Elevations
   @param[out] out      Elevations without depressions
@@ -126,6 +145,31 @@ template<class T>
 void breach_depressions(
   GridView<const T> dem,
   GridView<T> out,
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8
+);
+
+/**
+  @brief Breach only those depressions which don't need a long or deep channel
+
+  Cells which are lower than all of their neighbours are first raised to the lowest
+  neighbour. Other depressions remain. To eliminate them, use fill_depressions() on
+  the result.
+
+  @param[in]  dem        Elevations
+  @param[out] out        Elevations with fewer depressions
+  @param[in]  max_length Greatest number of cells in a channel, including the one
+                         at the bottom of the depression
+  @param[in]  max_depth  Greatest amount by which a cell can be lowered
+  @param[in]  no_data    Value of cells which aren't part of the terrain
+  @param[in]  topology   Whether water can move diagonally
+*/
+template<class T>
+void breach_depressions_selective(
+  GridView<const T> dem,
+  GridView<T> out,
+  uint32_t max_length,
+  double max_depth,
   NoData<T> no_data = std::nullopt,
   Topology topology = Topology::D8
 );
@@ -242,6 +286,23 @@ void flow_accumulation(
 void check_flow_proportions(const float *props, int64_t width, int64_t height);
 
 /**
+  @brief Determine the direction in which each cell drains, including those of flats
+
+  Each cell drains to the steepest of its 8 neighbours. Cells in flats drain
+  towards the flat's outlet. Fill or breach depressions first.
+
+  Unlike flow proportions, cells on the edge of the grid can direct flow off of it.
+
+  @param[in]  dem      Elevations
+  @param[out] flowdirs Directions. 1-8 indicate flow to the corresponding neighbour
+                       (see constants.hpp), 0 indicates no flow, and
+                       `FLOWDIR_NO_DATA` (255) indicates NoData.
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+template<class T>
+void flow_directions_d8(GridView<const T> dem, GridView<uint8_t> flowdirs, NoData<T> no_data = std::nullopt);
+
+/**
   @brief Accumulate flow using D8 flow directions
 
   @param[in]  flowdirs Directions. 0 indicates no flow and 1-8 indicate flow to
@@ -306,6 +367,29 @@ void planform_curvature(GridView<const T> dem, GridView<float> out, double cell 
 ///See curvature() for the arguments.
 template<class T>
 void profile_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
+
+/**
+  @brief Calculate the surface area of the terrain. Jenness (2004)
+
+  @param[in]  dem      Elevations
+  @param[in]  cell     Dimensions of a cell
+  @param[in]  z_scale  Number of horizontal units in a vertical unit
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+
+  @return Area in square horizontal units
+*/
+template<class T>
+double surface_area(GridView<const T> dem, CellSize cell = {}, double z_scale = 1, NoData<T> no_data = std::nullopt);
+
+/**
+  @brief Calculate the length of the terrain's border with NoData and the edge of the grid
+
+  @param[in]  dem      Elevations
+  @param[in]  cell     Dimensions of a cell
+  @param[in]  no_data  Value of cells which aren't part of the terrain
+*/
+template<class T>
+double perimeter(GridView<const T> dem, CellSize cell = {}, NoData<T> no_data = std::nullopt);
 
 /**
   @brief Find low-lying cells which are connected to the edge of the grid

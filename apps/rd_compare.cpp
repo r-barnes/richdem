@@ -55,7 +55,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  perform_algorithm(argv[1], argv[2]);
-
-  return 0;
+  return perform_algorithm(argv[1], argv[2]);
 }

@@ -1,17 +1,19 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/barnes2014.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
+#include "views.hpp"
+
 using namespace richdem;
 
 template <class T>
 int perform_algorithm(std::string analysis, Raster<T> raster) {
-  if (has_depressions_barnes2014<Topology::D8>(raster.grid)) {
+  if (has_depressions<T>(view(raster.grid), no_data(raster.grid))) {
     std::cout << "m Depressions found." << std::endl;
   } else {
     std::cout << "m No depressions found." << std::endl;

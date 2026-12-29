@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  perform_algorithm(
+  return perform_algorithm(
       std::string(argv[1]),
       std::string(argv[2]),
       std::string(argv[3]),
@@ -83,6 +83,4 @@ int main(int argc, char** argv) {
       std::string(argv[7]),
       std::string(argv[8]),
       analysis);
-
-  return 0;
 }

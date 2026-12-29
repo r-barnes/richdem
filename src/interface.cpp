@@ -1,8 +1,10 @@
 #include <richdem/interface.hpp>
 
 #include <richdem/common/array2d.hpp>
+#include <richdem/depressions/barnes2014.hpp>
 #include <richdem/depressions/depressions.hpp>
 #include <richdem/depressions/fill_spill_merge.hpp>
+#include <richdem/depressions/lindsay2016.hpp>
 #include <richdem/flats/flats.hpp>
 #include <richdem/flowmet/fairfield1991.hpp>
 #include <richdem/flowmet/freeman1991.hpp>
@@ -12,6 +14,7 @@
 #include <richdem/flowmet/tarboton1997.hpp>
 #include <richdem/methods/flow_accumulation_generic.hpp>
 #include <richdem/methods/terrain_attributes.hpp>
+#include <richdem/misc/misc_methods.hpp>
 
 #include <array>
 #include <cmath>
@@ -168,14 +171,18 @@ void check_exponent(const double exponent){
   }
 }
 
+void check_cell_size(const CellSize cell){
+  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y)){
+    throw std::invalid_argument("Cell dimensions must be positive!");
+  }
+}
+
 ///Calculates a terrain attribute using `calculate(elevations, result, cell)`
 template<class T, class F>
 void attribute(
   const GridView<const T> &dem, const GridView<float> &out, const CellSize cell, const std::optional<T> &no_data, const F calculate
 ){
-  if(!(cell.x>0) || !(cell.y>0) || !std::isfinite(cell.x) || !std::isfinite(cell.y)){
-    throw std::invalid_argument("Cell dimensions must be positive!");
-  }
+  check_cell_size(cell);
   const auto work = to_work<T>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
   auto result = wrap(out);
@@ -223,6 +230,22 @@ void fill_depressions_epsilon(GridView<const T> dem, GridView<T> out, NoData<T> 
 
 
 template<class T>
+void fill_small_depressions(GridView<const T> dem, GridView<T> out, uint64_t max_size, NoData<T> no_data, Topology topology){
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+
+  switch(topology){
+    case Topology::D8: priority_flood_barnes2014_max_dep<Topology::D8>(work, max_size); break;
+    case Topology::D4: priority_flood_barnes2014_max_dep<Topology::D4>(work, max_size); break;
+    default: bad_enum("topology");
+  }
+
+  from_work<T>(work, out, no_data);
+}
+
+
+
+template<class T>
 void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
   auto work = to_work<T>(dem, no_data, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
@@ -230,6 +253,27 @@ void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_dat
   switch(topology){
     case Topology::D8: breach_depressions_in_place<Topology::D8>(work); break;
     case Topology::D4: breach_depressions_in_place<Topology::D4>(work); break;
+    default: bad_enum("topology");
+  }
+
+  from_work<T>(work, out, no_data);
+}
+
+
+
+template<class T>
+void breach_depressions_selective(
+  GridView<const T> dem, GridView<T> out, uint32_t max_length, double max_depth, NoData<T> no_data, Topology topology
+){
+  if(!(max_depth>=0)){
+    throw std::invalid_argument("The maximum depth must not be negative!");
+  }
+  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", out, "the output");
+
+  switch(topology){
+    case Topology::D8: selective_breaching_lindsay2016<Topology::D8>(work, max_length, max_depth); break;
+    case Topology::D4: selective_breaching_lindsay2016<Topology::D4>(work, max_length, max_depth); break;
     default: bad_enum("topology");
   }
 
@@ -362,6 +406,16 @@ void check_flow_proportions(const float *props, const int64_t width, const int64
 
 
 template<class T>
+void flow_directions_d8(GridView<const T> dem, GridView<uint8_t> flowdirs, NoData<T> no_data){
+  const auto work = to_work<T>(dem, no_data, "The DEM");
+  check_same_size(dem, "The DEM", flowdirs, "the flow directions");
+  auto out = wrap(flowdirs);
+  resolve_flats_flowdirs(work, out);
+}
+
+
+
+template<class T>
 void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accum, NoData<T> no_data, GridView<const double> weights){
   check_grid(flowdirs, "The flow directions");
   check_same_size(flowdirs, "The flow directions", accum, "the accumulation");
@@ -461,6 +515,23 @@ void planform_curvature(GridView<const T> dem, GridView<float> out, double cell,
 template<class T>
 void profile_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
   attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_profile_curvature(elevations, result, size); });
+}
+
+
+
+template<class T>
+double surface_area(GridView<const T> dem, CellSize cell, double z_scale, NoData<T> no_data){
+  check_cell_size(cell);
+  if(!std::isfinite(z_scale)){
+    throw std::invalid_argument("The z-scale must be finite!");
+  }
+  return dem_surface_area(to_work<T>(dem, no_data, "The DEM"), cell, z_scale);
+}
+
+template<class T>
+double perimeter(GridView<const T> dem, CellSize cell, NoData<T> no_data){
+  check_cell_size(cell);
+  return perimeter(to_work<T>(dem, no_data, "The DEM"), cell, PerimType::SQUARE_EDGE);
 }
 
 
@@ -576,24 +647,29 @@ void fill_spill_merge(
 
 
 
-#define RICHDEM_INSTANTIATE(T)                                                                                                     \
-  template void fill_depressions         <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                                 \
-  template void breach_depressions       <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                                 \
-  template bool has_depressions          <T>(GridView<const T>, NoData<T>, Topology);                                              \
-  template void flow_proportions_d8       <T>(GridView<const T>, float*, NoData<T>);                                               \
-  template void flow_proportions_d4       <T>(GridView<const T>, float*, NoData<T>);                                               \
-  template void flow_proportions_rho8     <T>(GridView<const T>, float*, NoData<T>, uint64_t);                                     \
-  template void flow_proportions_rho4     <T>(GridView<const T>, float*, NoData<T>, uint64_t);                                     \
-  template void flow_proportions_dinf     <T>(GridView<const T>, float*, NoData<T>);                                               \
-  template void flow_proportions_quinn    <T>(GridView<const T>, float*, NoData<T>);                                               \
-  template void flow_proportions_holmgren <T>(GridView<const T>, float*, double, NoData<T>);                                       \
-  template void flow_proportions_freeman  <T>(GridView<const T>, float*, double, NoData<T>);                                       \
-  template void flow_accumulation_from_d8<T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>);              \
-  template void slope                    <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                             \
-  template void aspect                   <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                             \
-  template void curvature                <T>(GridView<const T>, GridView<float>, double, NoData<T>);                               \
-  template void planform_curvature       <T>(GridView<const T>, GridView<float>, double, NoData<T>);                               \
-  template void profile_curvature        <T>(GridView<const T>, GridView<float>, double, NoData<T>);
+#define RICHDEM_INSTANTIATE(T)                                                                                             \
+  template void   fill_depressions            <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                    \
+  template void   fill_small_depressions      <T>(GridView<const T>, GridView<T>, uint64_t, NoData<T>, Topology);          \
+  template void   breach_depressions          <T>(GridView<const T>, GridView<T>, NoData<T>, Topology);                    \
+  template void   breach_depressions_selective<T>(GridView<const T>, GridView<T>, uint32_t, double, NoData<T>, Topology);  \
+  template bool   has_depressions             <T>(GridView<const T>, NoData<T>, Topology);                                 \
+  template void   flow_proportions_d8         <T>(GridView<const T>, float*, NoData<T>);                                   \
+  template void   flow_proportions_d4         <T>(GridView<const T>, float*, NoData<T>);                                   \
+  template void   flow_proportions_rho8       <T>(GridView<const T>, float*, NoData<T>, uint64_t);                         \
+  template void   flow_proportions_rho4       <T>(GridView<const T>, float*, NoData<T>, uint64_t);                         \
+  template void   flow_proportions_dinf       <T>(GridView<const T>, float*, NoData<T>);                                   \
+  template void   flow_proportions_quinn      <T>(GridView<const T>, float*, NoData<T>);                                   \
+  template void   flow_proportions_holmgren   <T>(GridView<const T>, float*, double, NoData<T>);                           \
+  template void   flow_proportions_freeman    <T>(GridView<const T>, float*, double, NoData<T>);                           \
+  template void   flow_directions_d8          <T>(GridView<const T>, GridView<uint8_t>, NoData<T>);                        \
+  template void   flow_accumulation_from_d8   <T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>); \
+  template void   slope                       <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                \
+  template void   aspect                      <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                \
+  template double surface_area                <T>(GridView<const T>, CellSize, double, NoData<T>);                         \
+  template double perimeter                   <T>(GridView<const T>, CellSize, NoData<T>);                                 \
+  template void   curvature                   <T>(GridView<const T>, GridView<float>, double, NoData<T>);                  \
+  template void   planform_curvature          <T>(GridView<const T>, GridView<float>, double, NoData<T>);                  \
+  template void   profile_curvature           <T>(GridView<const T>, GridView<float>, double, NoData<T>);
 
 RICHDEM_INSTANTIATE(float)
 RICHDEM_INSTANTIATE(double)

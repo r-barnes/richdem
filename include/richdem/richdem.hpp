@@ -25,7 +25,6 @@
 #include "flowmet/quinn1991.hpp"
 #include "flowmet/tarboton1997.hpp"
 
-#include "methods/flow_accumulation.hpp"
 #include "methods/flow_accumulation_generic.hpp"
 #include "methods/terrain_attributes.hpp"
 

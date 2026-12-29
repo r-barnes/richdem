@@ -44,6 +44,17 @@ C++:
   `garbrecht.hpp`, `d8_methods.hpp`, `dinf_methods.hpp`, `dinf_flowdirs.hpp`,
   `flat_resolution_dinf.hpp`, `communication_threads.hpp`, `iterators.hpp`, and
   `conversion.hpp`. Use `flow_accumulation_from_d8()` in place of `d8_flow_accum()`.
+* The interface has gained `fill_small_depressions()`, `breach_depressions_selective()`,
+  `flow_directions_d8()`, `surface_area()`, and `perimeter()`.
+* The command-line apps use the interface, except for `rd_depression_hierarchy.exe` and
+  `rd_fill_spill_merge.exe`. They report errors, including non-finite elevations which
+  aren't marked as NoData, instead of crashing or claiming success. Curvatures require
+  square cells. Flow accumulation uses NaN for NoData.
+* `rd_loop_check.exe` detects loops. Previously, it reported any path longer than the
+  width of the grid.
+* `fa_d8()` and the other `fa_` functions are gone. Use `flow_proportions_d8()` and the like
+  followed by `flow_accumulation()`. `pit_mask()`, `ta_slope_percentage()`,
+  `ta_slope_degrees()`, and `ta_slope_radians()` are gone too.
 * `rd_flow_accumulation.exe` no longer lists algorithms 7-9, which were disabled. They wrote
   an output without any flow accumulated. Unrecognised algorithms are now an error.
 * `Array2D` no longer holds filenames, projections, geotransforms, or other

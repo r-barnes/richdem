@@ -1,45 +1,72 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
-#include <richdem/methods/terrain_attributes.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string>
+
+#include "views.hpp"
 using namespace richdem;
 
 template <class T>
 int perform_algorithm(std::string output, int algorithm, float z_scale, std::string analysis, Raster<T> raster) {
   const auto& dem = raster.grid;
   const auto cell = raster.meta.cell_size();
+  const auto nd   = no_data(dem);
 
-  Array2D<float> result;
+  if (!(z_scale > 0)) {
+    throw std::invalid_argument("The z-scale must be positive!");
+  }
+  if (algorithm >= 6 && std::abs(cell.x - cell.y) > 1e-5 * cell.x) {
+    throw std::invalid_argument("Curvatures can only be calculated for square cells!");
+  }
+
+  Array2D<float> result(dem.width(), dem.height());
+  result.set_no_data(std::numeric_limits<float>::quiet_NaN());
+
+  // Slopes and curvatures are proportional to the elevations. Aspects don't change.
+  const auto convert = [&](const auto& func) {
+    for (unsigned int i = 0; i < result.size(); i++) {
+      result(i) = func(result(i) * z_scale);
+    }
+  };
 
   switch (algorithm) {
     case 1:
-      ta_slope_riserun(dem, result, cell, z_scale);
+      slope<T>(view(dem), view(result), cell, nd);
+      convert([](const double x) { return x; });
       break;
     case 2:
-      ta_slope_percentage(dem, result, cell, z_scale);
+      slope<T>(view(dem), view(result), cell, nd);
+      convert([](const double x) { return 100 * x; });
       break;
     case 3:
-      ta_slope_degrees(dem, result, cell, z_scale);
+      slope<T>(view(dem), view(result), cell, nd);
+      convert([](const double x) { return std::atan(x) * 180 / M_PI; });
       break;
     case 4:
-      ta_slope_radians(dem, result, cell, z_scale);
+      slope<T>(view(dem), view(result), cell, nd);
+      convert([](const double x) { return std::atan(x); });
       break;
-    case 5:
-      ta_aspect(dem, result, cell, z_scale);
-      break;
+    case 5: aspect<T>(view(dem), view(result), cell, nd); break;
     case 6:
-      ta_curvature(dem, result, cell, z_scale);
+      curvature<T>(view(dem), view(result), cell.x, nd);
+      convert([](const double x) { return x; });
       break;
     case 7:
-      ta_planform_curvature(dem, result, cell, z_scale);
+      planform_curvature<T>(view(dem), view(result), cell.x, nd);
+      convert([](const double x) { return x; });
       break;
     case 8:
-      ta_profile_curvature(dem, result, cell, z_scale);
+      profile_curvature<T>(view(dem), view(result), cell.x, nd);
+      convert([](const double x) { return x; });
       break;
+    default: throw std::invalid_argument("Unrecognised algorithm!");
   }
 
   write_raster(output, result, raster.meta, analysis);
@@ -64,7 +91,7 @@ int main(int argc, char** argv) {
     std::cerr << " 2: Slope (Percentage) - Horn (1981)" << std::endl;
     std::cerr << " 3: Slope (Degrees)    - Horn (1981)" << std::endl;
     std::cerr << " 4: Slope (Radians)    - Horn (1981)" << std::endl;
-    std::cerr << " 5: Apsect             - Horn (1981)" << std::endl;
+    std::cerr << " 5: Aspect             - Horn (1981)" << std::endl;
     std::cerr << " 6: Curvature          - Zevenbergen and Thorne (1987)" << std::endl;
     std::cerr << " 7: Planform Curvature - Zevenbergen and Thorne (1987)" << std::endl;
     std::cerr << " 8: Profile Curvature  - Zevenbergen and Thorne (1987)" << std::endl;

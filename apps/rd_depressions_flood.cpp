@@ -1,24 +1,27 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/barnes2014.hpp>
-#include <richdem/depressions/zhou2016.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
+#include "views.hpp"
+
 using namespace richdem;
 
 template <class T>
 int perform_algorithm(std::string outputname, uint32_t max_dep_size, std::string analysis, Raster<T> raster) {
+  auto& dem = raster.grid;
+
   if (max_dep_size == 0) {
-    priority_flood_zhou2016(raster.grid);
+    fill_depressions<T>(view(dem), view(dem), no_data(dem));
   } else {
-    priority_flood_barnes2014_max_dep<Topology::D8>(raster.grid, max_dep_size);
+    fill_small_depressions<T>(view(dem), view(dem), max_dep_size, no_data(dem));
   }
 
-  write_raster(outputname, raster.grid, raster.meta, analysis);
+  write_raster(outputname, dem, raster.meta, analysis);
 
   return 0;
 }

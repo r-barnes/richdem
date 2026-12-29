@@ -1,12 +1,14 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
-#include <richdem/misc/misc_methods.hpp>
 
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <string>
+
+#include "views.hpp"
 using namespace richdem;
 
 template <class T>
@@ -15,10 +17,10 @@ int perform_algorithm(const double zscale, std::string analysis, Raster<T> raste
   const auto cell       = raster.meta.cell_size();
 
   const double sa_without_topo = elevation.num_data_cells() * cell.area();
-  const double sa_with_topo    = dem_surface_area(elevation, cell, zscale);
+  const double sa_with_topo    = surface_area<T>(view(elevation), cell, zscale, no_data(elevation));
   const double sa_diff         = sa_with_topo - sa_without_topo;
   const double sa_increase     = 100 * (sa_with_topo - sa_without_topo) / sa_without_topo;
-  const double perim_len       = perimeter(elevation, cell, PerimType::SQUARE_EDGE);
+  const double perim_len       = perimeter<T>(view(elevation), cell, no_data(elevation));
 
   std::cout << "Surface area with topography    = " << std::fixed << std::setprecision(10) << sa_with_topo << std::endl;
 
@@ -32,8 +34,7 @@ int perform_algorithm(const double zscale, std::string analysis, Raster<T> raste
 
   std::cout << "Perimeter                       = " << std::fixed << std::setprecision(10) << perim_len << std::endl;
 
-  std::cout << "Units                           = "
-            << "Input units squared" << std::endl;
+  std::cout << "Units                           = " << "Input units squared" << std::endl;
 
   return 0;
 }

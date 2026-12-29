@@ -11,7 +11,7 @@ int perform_algorithm(std::string outputfile, std::string templatefile, std::str
   if (templatefile[0] == ':') {
     raster.meta.projection = templatefile.substr(1);  // Leave off the colon
   } else {
-    const auto info = read_raster_info(templatefile);
+    const auto info        = read_raster_info(templatefile);
     raster.meta.projection = info.meta.projection;
   }
 
@@ -34,7 +34,5 @@ int main(int argc, char** argv) {
     return -1;
   }
 
-  perform_algorithm(std::string(argv[1]), std::string(argv[2]), std::string(argv[3]), analysis);
-
-  return 0;
+  return perform_algorithm(std::string(argv[1]), std::string(argv[2]), std::string(argv[3]), analysis);
 }
