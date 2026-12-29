@@ -77,9 +77,10 @@ Tiled programs:
 * `parallel_priority_flood` accepts tiles of any size.
 * Fix a buffer overflow which made both programs crash or hang at random when using more
   than two processes.
-* `parallel_d8_accum` no longer crashes if a tile is one cell high.
-* The tiled depression-filling algorithm is available, without MPI or I/O, from
-  `richdem/tiled/fill_depressions.hpp`.
+* `parallel_d8_accum` no longer crashes if a tile is one cell high, supports tiles whose
+  perimeters are longer than 65,532 cells, and detects loops which span tiles.
+* The algorithms are available, without MPI or I/O, from
+  `richdem/tiled/fill_depressions.hpp` and `richdem/tiled/flow_accumulation.hpp`.
 
 2022-02-11 (2.3.1)
 ==================

@@ -30,9 +30,6 @@ if(Boost_FOUND)
   )
 endif()
 
-add_executable(pd8acc_test.exe test.cpp)
-target_link_libraries(pd8acc_test.exe PRIVATE richdem)
-
 #TODO
 #timing:
 #	$(MPICXX) $(CXXFLAGS) $(OPT_FLAGS) -o parallel_d8_accum.exe main.cpp -lipm $(GDAL_LIBS)

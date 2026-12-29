@@ -152,7 +152,7 @@ class Job1 {
        gridx);
   }
  public:
-  tiled::TileSummary<elev_t> summary;
+  tiled::FillSummary<elev_t> summary;
   TimeInfo time_info;
   int gridy, gridx;
   Job1(){}
@@ -171,7 +171,7 @@ class ConsumerSpecifics {
  public:
   TileRaster<elev_t>     dem;
   TileRaster<label_t>    labels;
-  tiled::TileSummary<elev_t> summary;
+  tiled::FillSummary<elev_t> summary;
   Timer timer_io;
   Timer timer_calc;
 
@@ -196,11 +196,8 @@ class ConsumerSpecifics {
     //summary needs to be: this avoids shuffling the whole tile's memory.
     labels = TileRaster<label_t>(dem,0);
     timer_calc.start();
-    summary = tiled::SummarizeTile<Topology::D8>(dem, labels);
-    if(tile.flip & FLIP_VERT)
-      summary.flipVertical();
-    if(tile.flip & FLIP_HORZ)
-      summary.flipHorizontal();
+    summary = tiled::SummarizeFill<Topology::D8>(dem, labels);
+    summary.flip(tile.flip & FLIP_HORZ, tile.flip & FLIP_VERT);
     timer_calc.stop();
   }
 
@@ -246,7 +243,7 @@ class ConsumerSpecifics {
 
   void SecondRound(const TileInfo &tile, Job2<elev_t> &job2){
     timer_calc.start();
-    tiled::FinishTile(dem, labels, job2);
+    tiled::FinishFill(dem, labels, job2);
     timer_calc.stop();
 
     //At this point we're done with the calculation! Boo-yeah!
@@ -274,7 +271,7 @@ class ProducerSpecifics {
   void Calculations(TileGrid &tiles, Job1Grid<elev_t> &jobs1){
     std::cerr<<"p Solving for the levels of all watersheds..."<<std::endl;
     timer_calc.start();
-    std::vector<tiled::TileSummary<elev_t>> summaries;
+    std::vector<tiled::FillSummary<elev_t>> summaries;
     for(auto &row: jobs1)
     for(auto &job: row)
       summaries.push_back(std::move(job.summary));
@@ -283,7 +280,7 @@ class ProducerSpecifics {
     jobs1.clear();
     jobs1.shrink_to_fit();
 
-    levels = tiled::SolveTiles<Topology::D8>(summaries, tiles[0].size());
+    levels = tiled::SolveFill<Topology::D8>(summaries, tiles[0].size());
     timer_calc.stop();
   }
 

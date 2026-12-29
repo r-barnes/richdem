@@ -14,6 +14,7 @@
 #include <richdem/methods/flow_accumulation_generic.hpp>
 #include <richdem/methods/terrain_attributes.hpp>
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -323,53 +324,53 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
   check_grid(flowdirs, "The flow directions");
   check_same_size(flowdirs, "The flow directions", accum, "the accumulation");
 
-  const auto nd = std::optional<T>(no_data);
-  const auto direction = [&](const int64_t i){
-    const T val = flowdirs.data[i];
-    for(int n=0;n<=8;n++)
-      if(val==static_cast<T>(n))
-        return n;
-    throw std::invalid_argument("Flow directions must be in the range 0-8!");
-  };
-  //Address of the cell which receives flow from cell i, or -1 if there isn't one
-  const auto receiver = [&](const int64_t i) -> int64_t {
-    if(equals_no_data<T>(flowdirs.data[i], nd))
-      return -1;
-    const int n = direction(i);
-    if(n==NO_FLOW)
-      return -1;
-    const int64_t nx = i%flowdirs.width+d8x[n];
-    const int64_t ny = i/flowdirs.width+d8y[n];
-    if(nx<0 || ny<0 || nx>=flowdirs.width || ny>=flowdirs.height)
-      return -1;
-    const int64_t ni = ny*flowdirs.width+nx;
-    return equals_no_data<T>(flowdirs.data[ni], nd) ? -1 : ni;
-  };
+  const auto nd     = std::optional<T>(no_data);
+  const auto width  = flowdirs.width;
+  const auto height = flowdirs.height;
 
-  //Number of neighbours from which each cell awaits flow
+  //Direction of the cell which receives flow from each cell, or NO_FLOW if there isn't
+  //one, and the number of neighbours from which each cell awaits flow
+  std::vector<uint8_t> directions(flowdirs.size(), NO_FLOW);
   std::vector<uint8_t> dependencies(flowdirs.size(), 0);
-  for(int64_t i=0;i<flowdirs.size();i++){
-    const auto ni = receiver(i);
-    if(ni!=-1)
-      dependencies[ni]++;
+
+  std::array<int64_t, 9> offsets;
+  for(int n=0;n<=8;n++)
+    offsets[n] = d8y[n]*width+d8x[n];
+
+  for(int64_t y=0,i=0;y<height;y++)
+  for(int64_t x=0;x<width;x++,i++){
+    const T val = flowdirs.data[i];
+    if(equals_no_data<T>(val, nd))
+      continue;
+    if(!(val>=T(0) && val<=T(8)) || static_cast<T>(static_cast<int>(val))!=val)
+      throw std::invalid_argument("Flow directions must be in the range 0-8!");
+    const int n      = static_cast<int>(val);
+    const int64_t nx = x+d8x[n];
+    const int64_t ny = y+d8y[n];
+    if(n==NO_FLOW || nx<0 || ny<0 || nx>=width || ny>=height)
+      continue;
+    if(equals_no_data<T>(flowdirs.data[i+offsets[n]], nd))
+      continue;
+    directions[i] = n;
+    dependencies[i+offsets[n]]++;
   }
 
   fill_weights(accum, weights);
 
   //Follow each flow path downstream until reaching a cell which still awaits
   //flow from another path
+  constexpr uint8_t DONE = 255;
   int64_t processed = 0;
-  std::vector<bool> done(flowdirs.size(), false);
   for(int64_t start=0;start<flowdirs.size();start++){
     int64_t c = start;
-    while(c!=-1 && !done[c] && dependencies[c]==0){
-      done[c] = true;
+    while(dependencies[c]==0){
+      dependencies[c] = DONE;
       processed++;
-      const auto ni = receiver(c);
-      if(ni!=-1){
-        accum.data[ni] += accum.data[c];
-        dependencies[ni]--;
-      }
+      if(directions[c]==NO_FLOW)
+        break;
+      const auto ni = c+offsets[directions[c]];
+      accum.data[ni] += accum.data[c];
+      dependencies[ni]--;
       c = ni;
     }
   }

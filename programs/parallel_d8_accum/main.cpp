@@ -2,9 +2,9 @@
 //    Barnes, R., 2017. Parallel non-divergent flow accumulation for trillion
 //    cell digital elevation models on desktops or clusters. Environmental
 //    Modelling & Software 92, 202–212. doi:10.1016/j.envsoft.2017.02.022
-#include "perimeters.hpp"
 
 #include <richdem/common/Array2D.hpp>
+#include <richdem/tiled/flow_accumulation.hpp>
 #include <richdem/tiled/TileRaster.hpp>
 #include <richdem/common/communication.hpp>
 #include <richdem/common/grid_cell.hpp>
@@ -21,7 +21,6 @@
 #include <iostream>
 #include <limits>
 #include <sstream> //Used for parsing the <layout_file>
-#include <stack>
 #include <string>
 #include <vector>
 
@@ -75,43 +74,12 @@ typedef double accum_t;
 //to indicate NoData. Therefore, uint8_t is appropriate.
 typedef uint8_t pd8_flowdir_t;
 
-//Links need to be able to hold values up to the length of the perimeter of a
-//tile of the DEM. uint16_t is therefore acceptable. It allows a perimeter of
-//length 65,535 (minus the constants defined below). This allows for sides of
-//~16,383.
-typedef uint16_t link_t;
-
-//Since, in a grid representation, up to eight cells may flow into a single
-//cell, uint8_t is appropriate for appropriate for tracking these dependencies.
-typedef uint8_t c_dependency_t;
-
-//In a perimeter representation, any number of cells on the perimeter may
-//ultimately flow into a single outlet cell. Therefore, we need this to uint16_t
-//for the same reasons discussed for link_t. We will assume that the top value
-//(65,535) is not usable in order to raise an assertion error if the dependency
-//count goes negative.
-typedef uint16_t p_dependency_t;
-
-///Used in the perimeter representation to indicate that a cell has no
-///downstream neighbour, for whatever reason
-const link_t FLOW_NO_DOWNSTREAM = (link_t)-1;
-
-///Used in the perimeter representation to indicate that flow going into this
-///cell will end somewhere internal to the tile. This situation arises if the
-///flow path leads to a NoData cell or a cell with NoFlow.
-const link_t FLOW_TERMINATES = (link_t)-2;
-
-///Used in the perimeter representation to indicate that this cell passes its
-///flow to a neighbouring tile, or off of the DEM entirely.
-const link_t FLOW_EXTERNAL   = (link_t)-3;
-
 class TileInfo{
  private:
   friend class cereal::access;
   template<class Archive>
   void serialize(Archive & ar){
-    ar(edge,
-       flip,
+    ar(flip,
        x,
        y,
        width,
@@ -126,7 +94,6 @@ class TileInfo{
        analysis);
   }
  public:
-  uint8_t     edge;
   uint8_t     flip;
   int32_t     x,y,gridx,gridy,width,height;
   bool        nullTile;
@@ -140,7 +107,6 @@ class TileInfo{
   }
   TileInfo(std::string filename, std::string outputname, std::string retention, int32_t gridx, int32_t gridy, int32_t x, int32_t y, int32_t width, int32_t height, bool many, std::string analysis){
     this->nullTile   = false;
-    this->edge       = 0;
     this->x          = x;
     this->y          = y;
     this->width      = width;
@@ -185,26 +151,19 @@ class TimeInfo {
   }
 };
 
-//TODO: Explain all of the variables
 template<class elev_t>
 class Job1 {
  private:
   friend class cereal::access;
   template<class Archive>
   void serialize(Archive & ar){
-    ar(links,
-       accum,
-       flowdirs,
+    ar(summary,
        time_info,
        gridy,
        gridx);
   }
  public:
-  std::vector<link_t   >      links;
-  std::vector<accum_t  >      accum;
-  std::vector<pd8_flowdir_t>  flowdirs;
-  std::vector<accum_t  >      accum_in;     //Used by produce, here for convenience, not communicated, so not serialized.
-  std::vector<p_dependency_t> dependencies; //Used by produce, here for convenience, not communicated, so not serialized.
+  tiled::AccumulationSummary summary;
   TimeInfo time_info;
   int gridy, gridx;
   Job1(){}
@@ -218,31 +177,6 @@ template<class T> using StorageType = std::map<std::pair<int,int>, std::pair< Ti
 
 
 
-int SuggestTileSize(int selected, int size, int min){
-  int best=999999999;
-  for(int x=1;x<size;x++)
-    if(size%x>min && std::abs(x-selected)<std::abs(x-best))
-      best=x;
-  return best;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 template<class T>
 class ConsumerSpecifics {
  public:
@@ -252,218 +186,7 @@ class ConsumerSpecifics {
  private:
   TileRaster<pd8_flowdir_t> flowdirs;
   TileRaster<accum_t  >  accum;
-  std::vector<link_t> links;
-
-
-  //TODO: Check this description
-  //This function takes a matrix of flow directions and an initial cell (x0,y0).
-  //Starting at the initial cell, it follows the path described by the flow
-  //direction matrix until it reaches an edge of the grid, a no_data cell, or a
-  //cell which does not flow into any neighbour.
-
-  //The initial cell is assumed to be on a top or bottom edge. If the flow path
-  //terminates at a top or bottom edge, the initial cell is marked as flowing into
-  //the terminal cell; otherwise, the initial cell is marked as terminating at an
-  //unimportant location.
-
-  //After running this function on all the top and bottom edge cells, we can
-  //quickly determine the ultimate destination of any initial cell.
-  void FollowPath(
-    const int x0,                       //x-coordinate of initial cell
-    const int y0,                       //y-coordinate of initial cell
-    const TileInfo          &tile,      //Used to determine which tile we are in
-    const Array2D<pd8_flowdir_t> &flowdirs, //Flow directions matrix
-    std::vector<link_t>      &links
-  ){
-    int x = x0;
-    int y = y0;
-
-    int path_len = 0;
-
-    int x0y0serial = xyToSerial(x0,y0,flowdirs.width(),flowdirs.height());
-
-    const int max_path_length = flowdirs.width()*flowdirs.height();
-
-    //Follow the flow path until it terminates
-    while(path_len++<max_path_length){ //Follow the flow path until we reach its end
-      const int n = flowdirs(x,y);     //Neighbour the current cell flows towards
-
-      //Show the final part of the loop path
-      if(path_len>max_path_length-10)
-        std::cerr<<"E Path: "<<x<<","<<y<<" with flowdir "<<n<<std::endl;
-
-
-      //If the neighbour this cell flows into is a no_data cell or this cell does
-      //not flow into any neighbour, then mark the initial cell from which we
-      //began this flow path as terminating somewhere unimportant: its flow cannot
-      //pass to neighbouring segments/nodes for further processing.
-      if(flowdirs.isNoData(x,y) || n==NO_FLOW){
-        links.at(x0y0serial) = FLOW_TERMINATES;
-        return;
-      }
-
-      //Flow direction was valid. Where does it lead?
-      const int nx = x+d8x[n]; //Get neighbour's x-coordinate.
-      const int ny = y+d8y[n]; //Get neighbour's y-coordinate.
-
-      //The neighbour cell is off one of the sides of the tile. Therefore, its
-      //flow may be passed on to a neighbouring tile. Thus, we need to link this
-      //flow path's initial cell to this terminal cell.
-      if(!flowdirs.inGrid(nx,ny)) {
-        if(x==x0 && y==y0) {
-          //If (x,y)==(x0,y0), then this is the first cell and it points off of
-          //the grid. Mark it as being FLOW_EXTERNAL.
-          links.at(xyToSerial(x0,y0,flowdirs.width(),flowdirs.height())) = FLOW_EXTERNAL;
-        } else {
-          //The flow path entered the grid one place and left another. We mark
-          //only the start of the flow path since the end of the flow path will be
-          //handled by another call to this function
-          links.at(xyToSerial(x0,y0,flowdirs.width(),flowdirs.height())) = xyToSerial(x,y,flowdirs.width(),flowdirs.height());
-        }
-        return;
-      }
-
-      //The flow path has not yet terminated. Continue following it.
-      x = nx;
-      y = ny;
-    }
-
-    //The loop breaks with a return. This is only reached if more cells are
-    //visited than are in the tile, which implies that a loop must exist.
-    std::cerr<<"E File '"<<tile.filename<<"' contains a loop!"<<std::endl;
-    throw std::logic_error("FollowPath() found a loop in the flow path!");
-  }
-
-  //As in the function above, we will start at an initial cell and follow its flow
-  //direction to its neighbour. Then we will follow the neighbour's flow direction
-  //to the neighbour's neighbour, and so on, until we can go no farther (as
-  //indicated by running of one of the edges of the segment or hitting a no_data
-  //cell).
-
-  //However, at this point we know how much flow accumulation to add to each cell.
-  //Therefore, we add this additional accumulation to each cell as we pass it.
-  void FollowPathAdd(
-    int x,                              //Initial x-coordinate
-    int y,                              //Initial y-coordinate
-    const Array2D<pd8_flowdir_t> &flowdirs, //Flow directions matrix
-    Array2D<accum_t>         &accum,    //Output: Accumulation matrix
-    const accum_t additional_accum      //Add this to every cell in the flow path
-  ){
-    //Follow the flow path until it terminates
-    while(true){
-      if(!flowdirs.inGrid(x,y))
-        return;
-
-      //Break when we reach a no_data cell
-      if(flowdirs.isNoData(x,y))
-        return;
-
-      //Add additional flow accumulation to this cell
-      accum(x,y) += additional_accum;
-
-      int n = flowdirs(x,y); //Get neighbour
-      if(n==NO_FLOW)          //This cell doesn't flow to a neighbour
-        return;
-
-      x += d8x[n];
-      y += d8y[n];
-    }
-  }
-
-
-  void FlowAccumulation(
-    const TileRaster<pd8_flowdir_t> &flowdirs,
-    TileRaster<accum_t>      &accum
-  ){
-    typedef Array2D<pd8_flowdir_t>::i_t i_t;
-    auto NO_I = Array2D<pd8_flowdir_t>::NO_I;
-
-    //Each cell that flows points to a neighbouring cell. But not every cell
-    //is pointed at. Cells which are not pointed at are the peaks from which
-    //flow originates. In order to calculate the flow accumulation we begin at
-    //peaks and pass flow downwards. Once flow has been passed downwards, the
-    //cell receiving the flow no longer needs to wait for the cell which
-    //passed the flow. When the receiving cell has no cells on which it is
-    //waiting, it then becomes a peak itself. The number of cells pointing at
-    //a cell is its "dependency count". In this section of the code we find
-    //each cell's dependency count.
-
-    accum.templateCopy(flowdirs);
-    accum.resize(flowdirs,0); //TODO: Is the initialization needed?
-    accum.setNoData(ACCUM_NO_DATA);
-
-    std::vector<c_dependency_t> dependencies(flowdirs.size(),0);
-
-    for(i_t i=0;i<flowdirs.size();i++){
-      if(flowdirs.isNoData(i)){    //This cell is a no_data cell
-        accum(i) = ACCUM_NO_DATA;
-        continue;
-      }
-
-      int n = flowdirs(i);         //The neighbour this cell flows into
-      if(n==NO_FLOW)               //This cell does not flow into a neighbour
-        continue;
-
-      auto ni = flowdirs.getN(i,n);
-
-      //Neighbour is not on the grid
-      if(ni==NO_I)
-        continue;
-
-      //Neighbour is valid and is part of the grid. The neighbour depends on this
-      //cell, so increment its dependency count.
-      dependencies[ni]++;
-    }
-
-    //Now that we know how many dependencies each cell has, we can determine which
-    //cells are the peaks: the sources of flow. We make a note of where the peaks
-    //are for later use.
-    std::stack<i_t> sources;
-    for(i_t i=0;i<dependencies.size();i++)
-      //Valid cell with no dependencies: a peak!
-      if(dependencies[i]==0 && !flowdirs.isNoData(i))
-        sources.emplace(i);
-
-    //Now that we know where the sources of flow are, we can start at this. Each
-    //cell will have at least an accumulation of 1: itself. It then passes this
-    //and any other accumulation it has gathered along its flow path to its
-    //neighbour and decrements the neighbours dependency count. When a neighbour
-    //has no more dependencies, it becomes a source.
-    while(!sources.empty()){         //There are sources remaining
-      auto i = sources.top();        //Grab a source. Order is not important here.
-      sources.pop();                 //We've visited this source. Discard it.
-
-      if(flowdirs.isNoData(i))       //Oh snap! This isn't a real cell!
-        continue;
-
-      accum(i)++;                    //This is a real cell, and it accumulates
-                                     //one cell's worth of flow automatically.
-
-      int n = flowdirs(i);           //Who is this source's neighbour?
-
-      if(n==NO_FLOW)                 //This cell doesn't flow anywhere.
-        continue;                    //Move on to the next source.
-
-      auto ni = flowdirs.getN(i,n);  //Okay, this cell is going somewhere.
-                                     //Make a note of where
-
-      //This cell flows of the edge of the grid. Move on to next source.
-      if(ni==NO_I)
-        continue;
-      //This cell flows into a no_data cell. Move on to next source.
-      if(flowdirs.isNoData(ni))
-        continue;
-
-      //This cell has a neighbour it flows into. Add to its accumulation.
-      accum(ni) += accum(i);
-      //Decrement the neighbour's dependencies.
-      dependencies[ni]--;
-
-      //The neighbour has no more dependencies, so it has become a source
-      if(dependencies[ni]==0)
-        sources.emplace(ni);
-    }
-  }
+  tiled::AccumulationSummary summary;
 
  public:
   void LoadFromEvict(const TileInfo &tile){
@@ -496,60 +219,14 @@ class ConsumerSpecifics {
 
     flowdirs.printStamp(5,"LoadFromEvict() after reorientation");
 
+    accum.templateCopy(flowdirs);
     timer_calc.start();
-    FlowAccumulation(flowdirs,accum);
+    summary = tiled::SummarizeAccumulation(flowdirs, accum);
     timer_calc.stop();
   }
 
-  void VerifyInputSanity(){
-    //Let's double-check that the flowdirs are valid
-    timer_calc.start();
-    for(int32_t y=0;y<flowdirs.height();y++)
-    for(int32_t x=0;x<flowdirs.width();x++)
-      if(!flowdirs.isNoData(x,y) && !(1<=flowdirs(x,y) && flowdirs(x,y)<=8) && !(flowdirs(x,y)==NO_FLOW))
-        throw std::domain_error("Invalid flow direction found: "+std::to_string(flowdirs(x,y)));
-    timer_calc.stop();
-  }
-
-  void FirstRound(const TileInfo &tile, Job1<T> &job1){
-    links.resize(perimeterSize(flowdirs.width(), flowdirs.height()), FLOW_TERMINATES);
-
-    //The following considers corner cells more than once. That's okay, though:
-    //the repeated effort merely produces the same results in the same places
-    //twice and the loss in efficiency is small since at most 4 cells are
-    //repeated.
-
-    //If we are the top segment, nothing can flow into us, so we do not need
-    //to know where flow paths originating at the top go to. On the otherhand,
-    //if we are not the top segment, then consider each cell of the top row
-    //and find out where its flow goes to.
-    timer_calc.start();
-    if(!(tile.edge & GRID_TOP))
-      for(int32_t x=0;x<flowdirs.width();x++)
-        FollowPath(x,0,tile,flowdirs,links);
-
-    //If we are the bottom segment, nothing can flow into us, so we do not
-    //need to know where flow paths originating at the bottom go to. On the
-    //otherhand, if we are not the bottom segment, then consider each cell of
-    //the bottom row and find out where its flow goes to.
-    if(!(tile.edge & GRID_BOTTOM))
-      for(int32_t x=0;x<flowdirs.width();x++)
-        FollowPath(x,flowdirs.height()-1,tile,flowdirs,links);
-
-    if(!(tile.edge & GRID_LEFT))
-      for(int32_t y=0;y<flowdirs.height();y++)
-        FollowPath(0,y,tile,flowdirs,links);
-
-    if(!(tile.edge & GRID_RIGHT))
-      for(int32_t y=0;y<flowdirs.height();y++)
-        FollowPath(flowdirs.width()-1,y,tile,flowdirs,links);
-
-    job1.links = std::move(links);
-
-    //Construct output arrays
-    GridPerimToArray(flowdirs, job1.flowdirs);
-    GridPerimToArray(accum,    job1.accum   );
-    timer_calc.stop();
+  void FirstRound(Job1<T> &job1){
+    job1.summary = std::move(summary);
   }
 
   void SecondRound(const TileInfo &tile, Job2<T> &job2){
@@ -558,16 +235,12 @@ class ConsumerSpecifics {
       std::cerr<<"d Grid tile: "<<tile.gridx<<","<<tile.gridy<<std::endl;
     #endif
 
-    auto &accum_offset = job2;
-
     timer_calc.start();
-    for(int s=0;s<(int)accum_offset.size();s++){
-      if(accum_offset.at(s)==0)
-        continue;
-      int x,y;
-      serialToXY(s, x, y, accum.width(), accum.height());
-      FollowPathAdd(x,y,flowdirs,accum,accum_offset.at(s));
-    }
+    tiled::FinishAccumulation(flowdirs, accum, job2);
+    accum.setNoData(ACCUM_NO_DATA);
+    for(auto i=accum.i0();i<accum.size();i++)
+      if(flowdirs.isNoData(i))
+        accum(i) = ACCUM_NO_DATA;
     timer_calc.stop();
 
     //At this point we're done with the calculation! Boo-yeah!
@@ -623,18 +296,6 @@ class ConsumerSpecifics {
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 template<class T>
 class ProducerSpecifics {
  public:
@@ -642,283 +303,29 @@ class ProducerSpecifics {
   Timer timer_io;
 
  private:
-  Job1Grid<T> job2s_to_dist;
+  std::vector<std::vector<accum_t>> entering; //For each tile, the flow which enters its perimeter
 
-  void DownstreamCell(
-    const Job1Grid<T> &jobs,
-    const TileGrid   &tiles,
-    const int gx,     //Grid tile x of cell we wish to find downstream cell of
-    const int gy,     //Grid tile y of cell we wish to find downstream cell of
-    const link_t s,   //Array index of the cell in the tile in question
-    link_t &ns,       //Array index of downstream cell in the tile
-    int &gnx,         //Grid tile x of downstream cell
-    int &gny          //Grid tile y of downstream cell
-  ){
-    const auto &j = jobs.at(gy).at(gx);
-
-    assert(j.links.size()==j.flowdirs.size());
-
-    ns = FLOW_NO_DOWNSTREAM;
-
-    gnx = gx;
-    gny = gy;
-
-    if(j.links.at(s)==FLOW_TERMINATES || j.flowdirs.at(s)==NO_FLOW){
-      //Flow ends somewhere internal to the tile or this particular cell has no
-      //flow direction. The TERMINATES should also take care of NoData flowdirs
-      return;
-
-    } else if(j.links.at(s)==FLOW_EXTERNAL){
-      //Flow goes into a valid neighbouring tile
-      const auto &c = tiles.at(gy).at(gx);
-
-      int x,y;
-      serialToXY(s,x,y,c.width,c.height);
-
-      const int nfd = j.flowdirs.at(s);
-      int nx        = x+d8x[nfd];
-      int ny        = y+d8y[nfd];
-
-      //Since this is a FLOW_EXTERNAL, this cell must point off of the grid
-      assert(nx==-1 || ny==-1 || nx==c.width || ny==c.height);
-
-      //Identify which neighbouring tile the flow will be going to
-      if(nx==c.width)
-        gnx += 1;
-      else if(nx==-1)
-        gnx -= 1;
-
-      if(ny==c.height)
-        gny += 1;
-      else if(ny==-1)
-        gny -= 1;
-
-      //Ensure that we are within the bounds of the grid
-      //NOTE: gridwidth=jobs.front().size() and gridheight=jobs.size()
-      if(gnx<0 || gny<0 || gnx==(int)jobs.front().size() || gny==(int)jobs.size()){
-        gnx = -1;
-        gny = -1;
-        ns  = FLOW_NO_DOWNSTREAM;
-        return;
-      }
-
-      const auto &nc = tiles.at(gny).at(gnx);
-
-      //Ensure that the neighbouring tile is not null
-      if(nc.nullTile){
-        gnx = -1;
-        gny = -1;
-        ns  = FLOW_NO_DOWNSTREAM;
-        return;
-      }
-
-      //Now that we know the neighbouring tile, set the next-x and next-y
-      //coordinates with reference to the bounds of that tile
-      if(nx==c.width)
-        nx = 0;
-      else if(nx==-1)
-        nx = nc.width-1;
-
-      if(ny==c.height)
-        ny = 0;
-      else if(ny==-1)
-        ny = nc.height-1;
-
-      //Serialize the coordinates
-      ns = xyToSerial(nx,ny,nc.width,nc.height);
-
-      assert(ns<(int)jobs.at(gny).at(gnx).flowdirs.size());
-    } else {
-      //Flow goes to somewhere else on the perimeter of the same tile
-      ns = j.links.at(s);
-    }
-  }
  public:
-  void Calculations(
-    TileGrid   &tiles,
-    Job1Grid<T> &jobs1
-  ){
+  void Calculations(TileGrid &tiles, Job1Grid<T> &jobs1){
+    std::cerr<<"p Solving for the flow between all tiles..."<<std::endl;
     timer_calc.start();
-    const int gridheight = tiles.size();
-    const int gridwidth  = tiles[0].size();
-
-    //Set initial values for all dependencies to zero
+    std::vector<tiled::AccumulationSummary> summaries;
     for(auto &row: jobs1)
-    for(auto &this_job: row){
-      this_job.dependencies.resize(this_job.links.size(),0);
-      this_job.accum_in.resize(this_job.links.size(),0);
-    }
+    for(auto &job: row)
+      summaries.push_back(std::move(job.summary));
 
-    //TODO: Used for manuscript
-    // for(size_t y=0;y<jobs1.size();y++)
-    // for(size_t x=0;x<jobs1[0].size();x++){
-    //   std::cerr<<"AccumOrig: "<<x<<" "<<y<<" ";
-    //   for(const auto x: jobs1[y][x].accum)
-    //     std::cerr<<x<<" ";
-    //   std::cerr<<"\n";
-    // }
+    //Clear the jobs1 data from memory since we no longer need it
+    jobs1.clear();
+    jobs1.shrink_to_fit();
 
-    std::cerr<<"p Calculating dependencies..."<<std::endl;
-    for(int y=0;y<gridheight;y++)
-    for(int x=0;x<gridwidth;x++){
-      if(tiles.at(y).at(x).nullTile)
-        continue;
-
-      const int flowdir_size = jobs1.at(y).at(x).flowdirs.size();
-      for(link_t s=0;s<flowdir_size;s++){
-        //Using -1 will hopefully cause problems if these variables are misused
-        link_t ns = FLOW_NO_DOWNSTREAM; //Next cell in a tile, using a serialized coordinate
-        int gnx   = -1; //Next tile, x-coordinate
-        int gny   = -1; //Next tile, y-coordinate
-        DownstreamCell(jobs1, tiles, x, y, s, ns, gnx, gny);
-        if(ns==FLOW_NO_DOWNSTREAM || tiles.at(gny).at(gnx).nullTile)
-          continue;
-
-        jobs1.at(gny).at(gnx).dependencies.at(ns)++;
-      }
-    }
-
-    //Used for storing the coordinates of cells in this perimeter representation
-    //of the grid
-    class atype {
-     public:
-      int gx;   //X-coordinate of tile
-      int gy;   //Y-coordinate of tile
-      link_t s; //Serialized coordinate of cell's position on the tile's perimeter
-      atype(int gx, int gy, link_t s) : gx(gx), gy(gy), s(s) {};
-    };
-
-    //Stack of cells which are known to have no dependencies
-    std::stack<atype> q;
-
-    //Search for cells without dependencies, these will constitute the set from
-    //which we will begin push accumulation to downstream cells
-    for(int y=0;y<gridheight;y++)
-    for(int x=0;x<gridwidth;x++){
-      if(tiles[y][x].nullTile)
-        continue;
-
-      auto &this_job = jobs1.at(y).at(x);
-
-      for(link_t s=0;s<this_job.dependencies.size();s++){
-        if(this_job.dependencies.at(s)==0)
-          q.emplace(x,y,s);
-
-        //We are just receiving information about the tiles' perimeters now. Any
-        //flow at an input cell has already been transferred to output cells.
-        //So, to prevent double-counting, we zero the inputs.
-        if(this_job.links.at(s)!=FLOW_EXTERNAL)  //TODO: NO_FLOW
-          this_job.accum.at(s) = 0;
-      }
-    }
-
-    //TODO: Used for manuscript
-    // for(size_t y=0;y<jobs1.size();y++)
-    // for(size_t x=0;x<jobs1[0].size();x++){
-    //   std::cerr<<"Accum: "<<x<<" "<<y<<" ";
-    //   for(const auto x: jobs1[y][x].accum)
-    //     std::cerr<<x<<" ";
-    //   std::cerr<<"\nLinks: "<<x<<" "<<y<<" ";
-    //   for(const auto x: jobs1[y][x].links)
-    //     std::cerr<<x<<" ";
-    //   std::cerr<<"\n";
-    // }
-
-    std::cerr<<"m Peaks found in aggregated problem = "<<q.size()<<std::endl;
-
-    //TODO: Detect loops!
-    int processed_cells = 0;
-    while(!q.empty()){
-      atype    c  = q.top();
-      Job1<T> &j  = jobs1.at(c.gy).at(c.gx);
-      q.pop();
-      processed_cells++;
-
-      assert(!tiles.at(c.gy).at(c.gx).nullTile);
-
-      link_t ns = FLOW_NO_DOWNSTREAM; //Initial value designed to cause devastation if misused
-      int gnx   = -1; //Initial value designed to cause devastation if misused
-      int gny   = -1; //Initial value designed to cause devastation if misused
-      DownstreamCell(jobs1, tiles, c.gx, c.gy, c.s, ns, gnx, gny);
-      if(ns==FLOW_NO_DOWNSTREAM || tiles.at(gny).at(gnx).nullTile)
-        continue;
-
-      jobs1.at(gny).at(gnx).accum.at(ns) += j.accum.at(c.s);
-      if(gny!=c.gy || gnx!=c.gx)
-        jobs1.at(gny).at(gnx).accum_in.at(ns) += j.accum.at(c.s);
-
-      if( (--jobs1.at(gny).at(gnx).dependencies.at(ns))==0 )
-        q.emplace(gnx,gny,ns);
-
-      //This ensures that the dependency count is >=0 for both sign and unsigned
-      //types.
-      assert(jobs1.at(gny).at(gnx).dependencies.at(ns)!=(p_dependency_t)-1);
-    }
-
-    std::cerr<<"m Perimeter cells processed = "<<processed_cells<<std::endl;
-
-    job2s_to_dist = std::move(jobs1);
+    entering = tiled::SolveAccumulation(summaries, tiles[0].size());
     timer_calc.stop();
   }
 
   Job2<T> DistributeJob2(const TileGrid &tiles, int tx, int ty){
-    auto &this_job = job2s_to_dist.at(ty).at(tx);
-    // for(size_t s=0;s<this_job.accum.size();s++)
-    //   this_job.accum[s] -= this_job.accum_orig[s];
-
-    //TODO: Used for manuscript
-    // std::cerr<<"AccumEnd: "<<tx<<" "<<ty<<" "; //TODO
-    // for(const auto x: this_job.accum_in)
-    //   std::cerr<<x<<" ";
-    // std::cerr<<"\n";
-
-    return this_job.accum_in;
+    return std::move(entering.at(ty*tiles[0].size()+tx));
   }
 };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -954,9 +361,8 @@ void Consumer(){
       job1.gridx = tile.gridx;
 
       consumer.LoadFromEvict(tile);
-      consumer.VerifyInputSanity();
 
-      consumer.FirstRound(tile, job1);
+      consumer.FirstRound(job1);
 
       if(tile.retention=="@evict"){
         //Nothing to do: it will all get overwritten
@@ -1273,22 +679,6 @@ void Preparer(
     std::cerr<<"m Total cells to be processed = "<<cell_count<<std::endl;
     std::cerr<<"m Number of tiles which were not null = "<<not_null_tiles<<std::endl;
 
-    //nullTiles imply that the tiles around them have edges, as though they
-    //are on the edge of the raster.
-    for(int y=0;y<(int)tiles.size();y++)
-    for(int x=0;x<(int)tiles[0].size();x++){
-      if(tiles[y][x].nullTile)
-        continue;
-      if(y-1>0 && x>0 && tiles[y-1][x].nullTile)
-        tiles[y][x].edge |= GRID_TOP;
-      if(y+1<(int)tiles.size() && x>0 && tiles[y+1][x].nullTile)
-        tiles[y][x].edge |= GRID_BOTTOM;
-      if(y>0 && x-1>0 && tiles[y][x-1].nullTile)
-        tiles[y][x].edge |= GRID_LEFT;
-      if(y>0 && x+1<(int)tiles[0].size() && tiles[y][x+1].nullTile)
-        tiles[y][x].edge |= GRID_RIGHT;
-    }
-
   } else if(many_or_one=="one") {
     int32_t total_height;
     int32_t total_width;
@@ -1320,17 +710,6 @@ void Preparer(
       tiles.emplace_back(std::vector<TileInfo>());
       lfout.addRow();
       for(int32_t x=0,gridx=0;x<total_width;x+=bwidth,  gridx++){
-        //if(total_height-y<100){
-        //  std::cerr<<"E At least one tile is <100 cells in height. Please change rectangle size to avoid this!"<<std::endl;
-        //  std::cerr<<"E I suggest you use bheight="<<SuggestTileSize(bheight, total_height, 100)<<std::endl;
-        //  throw std::logic_error("Tile height too small!");
-        //}
-        //if(total_width -x<100){
-        //  std::cerr<<"E At least one tile is <100 cells in width. Please change rectangle size to avoid this!"<<std::endl;
-        //  std::cerr<<"E I suggest you use bwidth="<<SuggestTileSize(bwidth, total_width, 100)<<std::endl;
-        //  throw std::logic_error("Tile width too small!");
-        //}
-
         if(retention[0]!='@' && retention.find("%n")==std::string::npos){
           std::cerr<<"E In <one> mode '%n' must be present in the retention path."<<std::endl;
           throw std::invalid_argument("'%n' not found in retention path!");
@@ -1375,17 +754,6 @@ void Preparer(
   } else {
     std::cout<<"Unrecognised option! Must be 'many' or 'one'!"<<std::endl;
     CommAbort(-1);
-  }
-
-  //If a job is on the edge of the raster, mark it as having this property so
-  //that it can be handled with elegance later.
-  for(auto &e: tiles.front())
-    e.edge |= GRID_TOP;
-  for(auto &e: tiles.back())
-    e.edge |= GRID_BOTTOM;
-  for(size_t y=0;y<tiles.size();y++){
-    tiles[y].front().edge |= GRID_LEFT;
-    tiles[y].back().edge  |= GRID_RIGHT;
   }
 
   CommBroadcast(&file_type,0);
@@ -1459,16 +827,12 @@ int main(int argc, char **argv){
           if(i+1==argc)
             throw std::invalid_argument("-w followed by no argument.");
           bwidth = std::stoi(argv[i+1]);
-          // if(bwidth<300 && bwidth!=-1) //TODO
-          //   throw std::invalid_argument("Width must be at least 500.");
           i++;
           continue;
         } else if(strcmp(argv[i],"--bheight")==0 || strcmp(argv[i],"-h")==0){
           if(i+1==argc)
             throw std::invalid_argument("-h followed by no argument.");
           bheight = std::stoi(argv[i+1]);
-          // if(bheight<300 && bheight!=-1) //TODO
-          //   throw std::invalid_argument("Height must be at least 500.");
           i++;
           continue;
         } else if(strcmp(argv[i],"--help")==0){

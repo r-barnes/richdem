@@ -6,8 +6,7 @@ The programs must be built first. Point RICHDEM_BUILD at the build directory:
     pip install numpy pytest rasterio
     RICHDEM_BUILD=build pytest programs/test_programs.py
 
-The algorithm for filling tiles has its own, far more thorough, tests in
-`tests/tiled_tests.cpp`. These tests are of reading, writing, and communicating.
+The algorithms have their own, far more thorough, tests in `tests/tiled_tests.cpp`. These tests are of reading, writing, and communicating.
 """
 
 import heapq
@@ -149,16 +148,8 @@ def test_fill(tmp_path, retention, processes, tile, dtype, nodata):
     np.testing.assert_array_equal(result, fill(dem, nodata)[0])
 
 
-@pytest.mark.parametrize("flipped", (False, True))
-def test_fill_layout(tmp_path, flipped):
-    """Tiles from separate files. Some are missing. North can be at the bottom."""
-    nodata = -9999
-    tile = 20
-    dem = terrain((60, 80), "float32", nodata)
-    missing = {(0, 0), (1, 2)}
-    for ty, tx in missing:
-        dem[ty * tile : (ty + 1) * tile, tx * tile : (tx + 1) * tile] = nodata
-
+def split(tmp_path, dem, nodata, tile, missing, flipped):
+    """Write a 3x4 grid of tiles and a layout file"""
     step = -1 if flipped else 1
     layout = []
     for ty in range(3):
@@ -174,11 +165,9 @@ def test_fill_layout(tmp_path, flipped):
         layout.append(",".join(row))
     (tmp_path / "in.layout").write_text("\n".join(layout) + "\n")
 
-    out = tmp_path / "out"
-    out.mkdir()
-    mpirun(3, FILL, "many", "@evict", tmp_path / "in.layout", out / "%f.tif")
 
-    expected = fill(dem, nodata)[0]
+def check_layout(out, expected, tile, missing, flipped):
+    step = -1 if flipped else 1
     for ty in range(3):
         for tx in range(4):
             if (ty, tx) in missing:
@@ -187,6 +176,24 @@ def test_fill_layout(tmp_path, flipped):
                 result = src.read(1)[::step]
             want = expected[ty * tile : (ty + 1) * tile, tx * tile : (tx + 1) * tile]
             np.testing.assert_array_equal(result, want)
+
+
+@pytest.mark.parametrize("flipped", (False, True))
+def test_fill_layout(tmp_path, flipped):
+    """Tiles from separate files. Some are missing. North can be at the bottom."""
+    nodata = -9999
+    tile = 20
+    dem = terrain((60, 80), "float32", nodata)
+    missing = {(0, 0), (1, 2)}
+    for ty, tx in missing:
+        dem[ty * tile : (ty + 1) * tile, tx * tile : (tx + 1) * tile] = nodata
+
+    out = tmp_path / "out"
+    out.mkdir()
+    split(tmp_path, dem, nodata, tile, missing, flipped)
+    mpirun(3, FILL, "many", "@evict", tmp_path / "in.layout", out / "%f.tif")
+
+    check_layout(out, fill(dem, nodata)[0], tile, missing, flipped)
 
 
 @pytest.mark.parametrize("retention", ("@evict", "@retain", "disk"))
@@ -208,3 +215,24 @@ def test_accumulate(tmp_path, retention, tile):
     data = flowdirs != nodata
     np.testing.assert_array_equal(result[data], accumulate(flowdirs, nodata)[data])
     assert len(np.unique(result[~data])) == 1
+
+
+@pytest.mark.parametrize("flipped", (False, True))
+def test_accumulate_layout(tmp_path, flipped):
+    """Tiles from separate files. Some are missing. North can be at the bottom."""
+    nodata = 255
+    tile = 20
+    dem = terrain((60, 80), "float32", -9999)
+    missing = {(0, 0), (1, 2)}
+    for ty, tx in missing:
+        dem[ty * tile : (ty + 1) * tile, tx * tile : (tx + 1) * tile] = -9999
+    flowdirs = fill(dem, -9999)[1]
+
+    out = tmp_path / "out"
+    out.mkdir()
+    split(tmp_path, flowdirs, nodata, tile, missing, flipped)
+    mpirun(3, ACCUMULATE, "many", "@evict", tmp_path / "in.layout", out / "%f.tif")
+
+    expected = accumulate(flowdirs, nodata)
+    expected[flowdirs == nodata] = -1
+    check_layout(out, expected, tile, missing, flipped)

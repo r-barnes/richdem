@@ -6,9 +6,7 @@ summarize a tile, solve for all of the tiles using the summaries, and finish a t
 Each is tested by comparing it with the whole-grid algorithm on random grids and
 tilings. Programs only move data around. See `richdem/tiled/fill_depressions.hpp`.
 
-*Done: depression filling, used by `parallel_priority_flood`
-*Do the same for D8 flow accumulation. `parallel_d8_accum` gives the right answers, but
- the algorithm is mixed in with MPI and I/O
+*Done: depression filling and D8 flow accumulation
 *Do the same for flat resolution. `programs/tiled_flat_resolution` doesn't compile
 *The two programs share most of their code: `TileInfo`, `TimeInfo`, `Consumer`,
  `Producer`, `Preparer`, `main`. Replace it with one driver which takes an algorithm
@@ -31,10 +29,8 @@ Design decisions which keep this possible:
 *The core operates on flat arrays it doesn't own and doesn't modify its inputs
 *One function per algorithm, taking only its own arguments. Each can then have its
  own backward pass.
-*Don't store status codes amongst numbers. Flow proportions do this now: element 0 is
- a status and the others can be negative. Consider returning 8 plain proportions, with
- 0 meaning no flow, and handling NoData separately. This is a breaking change, so
- decide before 3.0.
+*Element 0 of the flow proportions is a status and the others can be negative. This was
+ kept deliberately; a PyTorch interface will have to convert it.
 *Randomness comes from an explicit seed
 
 What it would need:

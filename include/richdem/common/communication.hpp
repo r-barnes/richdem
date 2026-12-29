@@ -8,6 +8,9 @@
 #pragma once
 
 #include <mpi.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <cereal/types/string.hpp>
 #include <cereal/types/vector.hpp>
 #include <cereal/types/map.hpp>
@@ -17,6 +20,7 @@
 #include <iterator>
 #include <sstream>
 #include <cassert>
+#include <cstdlib>
 #include <iostream>
 
 //For non-busy looping
@@ -35,6 +39,12 @@ static comm_count_type bytes_recv = 0; ///< Number of bytes received
 ///@brief Initiate communication (wrapper for MPI_Init)
 void CommInit(int *argc, char ***argv){
   MPI_Init(argc,argv);
+  //The processes already keep all of the cores busy. If each also started a thread per
+  //core, they'd slow each other down. An explicit OMP_NUM_THREADS is respected.
+  #ifdef _OPENMP
+  if(std::getenv("OMP_NUM_THREADS")==nullptr)
+    omp_set_num_threads(1);
+  #endif
 }
 
 ///@brief Convert up to two objects into a combined serialized representation.
