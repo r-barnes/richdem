@@ -273,6 +273,22 @@ def test_least_cost_flowdirs_and_watersheds(tmp_path):
     assert labels[1, 1] == labels[2, 2] == labels[2, 4] != labels[0, 0]
 
 
+def test_upslope_cells(tmp_path):
+    dem = write(tmp_path / "dem.tif", [[5, 4, 3, 4, 5, N]])
+    out = tmp_path / "out.tif"
+    run("rd_upslope_cells", dem, write(tmp_path / "a.tif", [[0, 0, 0, 0, 1, N]]), out)
+    np.testing.assert_array_equal(read(out), [[0, 0, 0, 0, 1, np.nan]])
+    wrong = write(tmp_path / "b.tif", [[1, 1]])
+    assert "dimensions" in run("rd_upslope_cells", dem, wrong, out, fails=True)
+    # Water leaves a pit even though it isn't filled, unless a flow metric is given
+    dem = write(tmp_path / "dem.tif", [[9] * 5, [9, 1, 3, 2, 0], [9] * 5])
+    targets = write(tmp_path / "c.tif", [[0] * 5, [0, 0, 0, 0, 1], [0] * 5])
+    run("rd_upslope_cells", dem, targets, out)
+    np.testing.assert_array_equal(read(out)[1], [0, 1, 1, 1, 1])
+    run("rd_upslope_cells", dem, targets, out, "-m", "D8")
+    np.testing.assert_array_equal(read(out)[1], [0, 0, 0, 1, 1])
+
+
 @pytest.mark.parametrize("nodata", (-9999, np.nan))
 def test_flow_indices(tmp_path, nodata):
     """Files can use any value of NoData. Accumulations are in cells."""

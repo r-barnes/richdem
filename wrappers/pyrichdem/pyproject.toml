@@ -39,6 +39,7 @@ rd_flow_directions_least_cost = "richdem.cli:flow_directions_least_cost"
 rd_watersheds = "richdem.cli:watersheds"
 rd_topographic_wetness_index = "richdem.cli:topographic_wetness_index"
 rd_stream_power_index = "richdem.cli:stream_power_index"
+rd_upslope_cells = "richdem.cli:upslope_cells"
 rd_info = "richdem.cli:info"
 rd_compare = "richdem.cli:compare"
 

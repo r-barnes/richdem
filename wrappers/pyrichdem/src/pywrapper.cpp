@@ -330,6 +330,30 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
+  m.def("upslope_cells", [](const CArray<float> &props, const CArray<uint8_t> &targets){
+    const float *const pv = proportions_view(props);
+    const auto tv = view(targets);
+    if(props.shape(0)!=targets.shape(0) || props.shape(1)!=targets.shape(1)){
+      throw std::invalid_argument("The flow proportions and the targets have different dimensions!");
+    }
+    auto upslope = new_grid<uint8_t>(targets);
+    const auto uv = mutable_view(upslope);
+    { py::gil_scoped_release release; upslope_cells(pv, tv, uv); }
+    return upslope;
+  });
+
+  m.def("upslope_cells_from_d8", [](const py::array &flowdirs, const CArray<uint8_t> &targets, const py::object &no_data){
+    return dispatch(flowdirs, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      using T = CellType<decltype(in)>;
+      auto upslope = new_grid<uint8_t>(in);
+      const auto iv = view(in);
+      const auto tv = view(targets);
+      const auto uv = mutable_view(upslope);
+      { py::gil_scoped_release release; upslope_cells_from_d8<T>(iv, tv, uv, nd); }
+      return upslope;
+    });
+  });
+
   m.def("topographic_wetness_index", [](const CArray<double> &accum, const CArray<float> &slope, double cell_x, double cell_y, double min_slope){
     auto out = new_grid<float>(accum);
     const auto av = view(accum);

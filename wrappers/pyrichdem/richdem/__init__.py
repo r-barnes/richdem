@@ -72,6 +72,8 @@ __all__ = [
     "stream_power_index",
     "surface_area",
     "topographic_wetness_index",
+    "upslope_cells",
+    "upslope_cells_from_d8",
     "watersheds",
 ]
 
@@ -577,6 +579,60 @@ def watersheds(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
     """
     dem = _grid(dem, "DEM")
     return _richdem.watersheds(dem, _nodata(nodata, dem.dtype))
+
+
+def upslope_cells(proportions: np.ndarray, targets: np.ndarray) -> np.ndarray:
+    """Find the cells from which any flow reaches a set of targets.
+
+    With a metric which divides flow between neighbours, the upslope cells of different
+    targets can overlap. Water stops at the bottom of depressions, so fill or breach them
+    first, or use :py:func:`upslope_cells_from_d8`.
+
+    For instance, to find the cells which contribute to the one at ``row, column``::
+
+        targets = np.zeros(dem.shape, bool)
+        targets[row, column] = True
+        proportions = rd.flow_proportions_quinn(dem, nodata=-9999)
+        upslope = rd.upslope_cells(proportions, targets)
+
+    Args:
+        proportions: Array of shape ``(height, width, 9)`` from one of the
+            ``flow_proportions`` functions. Cells on the edge of the grid don't direct
+            flow anywhere, so they're only included if they're targets.
+        targets: Cells which aren't zero are targets. They can be NoData, such as those
+            of a lake.
+
+    Returns:
+        A boolean array which is true for the targets and the cells upslope of them
+    """
+    targets = _grid(targets, "targets").astype(bool)
+    return _richdem.upslope_cells(np.asarray(proportions), targets).astype(bool)
+
+
+def upslope_cells_from_d8(
+    flowdirs: np.ndarray, targets: np.ndarray, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Find the cells from which flow reaches a set of targets using D8 flow directions.
+
+    Use :py:func:`flow_directions_least_cost` to include cells whose water has to leave a
+    depression first::
+
+        flowdirs = rd.flow_directions_least_cost(dem, nodata=-9999)
+        upslope = rd.upslope_cells_from_d8(flowdirs, targets, nodata=255)
+
+    Args:
+        flowdirs: Directions from 0 (no flow) to 8
+        targets: Cells which aren't zero are targets. They can be NoData, such as those
+            of a lake.
+        nodata: Value of NoData cells in ``flowdirs``
+
+    Returns:
+        A boolean array which is true for the targets and the cells upslope of them
+    """
+    flowdirs = _grid(flowdirs, "flow directions")
+    targets = _grid(targets, "targets").astype(bool)
+    nodata = _nodata(nodata, flowdirs.dtype)
+    return _richdem.upslope_cells_from_d8(flowdirs, targets, nodata).astype(bool)
 
 
 def d8_from_arcgis(flowdirs: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:

@@ -7,6 +7,7 @@
     - -2, as the first value of flow proportions
     - 255, by D8 flow directions
     - -1, by watershed labels
+    - nothing, by functions which return booleans
     - NaN, by everything else, since any number might be a genuine result
 - The type of the output doesn't depend on that of the input, except that functions
   which return elevations return the type they were given.
@@ -32,7 +33,7 @@ def flowdirs(dem, nodata):
     return np.where(valid, np.array(5, dem.dtype), dem)
 
 
-# name: (function, value of NoData cells, type of the output)
+# name: (function, value of NoData cells or None if they aren't marked, type of the output)
 FUNCTIONS = {
     "fill_depressions": (rd.fill_depressions, SAME, SAME),
     "fill_small_depressions": (
@@ -55,6 +56,11 @@ FUNCTIONS = {
         lambda d, nd: rd.flow_accumulation_from_d8(flowdirs(d, nd), nd),
         -1,
         np.float64,
+    ),
+    "upslope_cells_from_d8": (
+        lambda d, nd: rd.upslope_cells_from_d8(flowdirs(d, nd), np.eye(*d.shape), nd),
+        None,
+        bool,
     ),
     "flow_directions_d8": (rd.flow_directions_d8, 255, np.uint8),
     "flow_directions_least_cost": (rd.flow_directions_least_cost, 255, np.uint8),
@@ -120,7 +126,7 @@ CASES = [
     for dtype in dtypes
     for nodata in nodata_values(dtype)
     # 0 is a flow direction
-    if not (name == "flow_accumulation_from_d8" and nodata == 0)
+    if not (name.endswith("_from_d8") and nodata == 0)
 ]
 
 
@@ -132,8 +138,9 @@ def test_nodata(name, dtype, nodata):
 
     assert result.dtype == (dtype if out_type is SAME else out_type)
     marks = result[..., 0] if result.ndim == 3 else result
-    expected = dem[missing] if marker is SAME else np.full(missing.sum(), marker)
-    np.testing.assert_array_equal(marks[missing], expected)
+    if marker is not None:
+        expected = dem[missing] if marker is SAME else np.full(missing.sum(), marker)
+        np.testing.assert_array_equal(marks[missing], expected)
 
     # Other cells have finite values which don't depend on the type or value of NoData
     reference_type = dtype if name in FLOAT_FUNCTIONS else np.float64
@@ -177,6 +184,10 @@ def test_unmarked_special_values_are_errors(name, dtype, value):
     dem[1, 1] = value
     if name == "flow_accumulation_from_d8":
         function = rd.flow_accumulation_from_d8
+    elif name == "upslope_cells_from_d8":
+
+        def function(directions, nodata):
+            return rd.upslope_cells_from_d8(directions, np.eye(*dem.shape), nodata)
     else:
         function = {**FUNCTIONS, **FLOAT_FUNCTIONS}[name][0]
     with pytest.raises(ValueError):

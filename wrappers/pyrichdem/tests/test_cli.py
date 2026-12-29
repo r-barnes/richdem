@@ -127,6 +127,32 @@ def test_indices(monkeypatch, tmp_path, dem):
             assert src.transform == TRANSFORM
 
 
+def test_upslope_cells(monkeypatch, tmp_path, dem):
+    path, cells = dem
+    targets = tmp_path / "targets.tif"
+    mask = np.zeros(cells.shape, np.float32)
+    mask[10, 10] = 1
+    mask[0, 0] = -5  # NoData, so this isn't a target
+    with rasterio.open(
+        targets, "w", driver="GTiff", height=20, width=30, count=1, dtype="float32", nodata=-5
+    ) as dst:
+        dst.write(mask, 1)
+    mask = mask > 0
+    flowdirs = rd.flow_directions_least_cost(cells, -9999)
+    for args, expected in (
+        ([], rd.upslope_cells_from_d8(flowdirs, mask, 255)),
+        (["-m", "Quinn"], rd.upslope_cells(rd.flow_proportions_quinn(cells, -9999), mask)),
+    ):
+        run(monkeypatch, cli.upslope_cells, path, targets, tmp_path / "out.tif", *args)
+        with rasterio.open(tmp_path / "out.tif") as src:
+            assert src.nodata == 255
+            np.testing.assert_array_equal(src.read(1), np.where(cells == -9999, 255, expected))
+    for args in (["-e", 4], ["-s", 1]):  # These need a method
+        with pytest.raises(SystemExit) as error:
+            run(monkeypatch, cli.upslope_cells, path, targets, tmp_path / "out.tif", *args)
+        assert error.value.code == 2
+
+
 def test_history_grows(monkeypatch, tmp_path, dem, capsys):
     run(monkeypatch, cli.breach_depressions, dem[0], tmp_path / "a.tif")
     run(monkeypatch, cli.flow_accumulation, tmp_path / "a.tif", tmp_path / "b.tif", "-m", "D8")

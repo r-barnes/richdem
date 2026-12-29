@@ -53,6 +53,9 @@ The apps are as follows:
 
 **rd_watersheds**: Label the cells which drain to the same place.
 
+**rd_upslope_cells**: Find the cells from which water reaches any of a set of
+                      targets.
+
 **rd_surface_area**: Calculate surface area of a digital elevation model 
                      accounting for topography.
 

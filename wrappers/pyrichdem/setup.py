@@ -13,8 +13,8 @@ from setuptools.command.build_ext import build_ext as _build_ext
 RICHDEM = "lib/richdem"
 
 COMPILE_ARGS = {
-    "msvc": ["/std:c++17", "/O2"],
-    "unix": ["-std=c++17", "-O3", "-fvisibility=hidden", "-Wno-unknown-pragmas"],
+    "msvc": ["/std:c++20", "/O2"],
+    "unix": ["-std=c++20", "-O3", "-fvisibility=hidden", "-Wno-unknown-pragmas"],
 }
 LINK_ARGS = {"msvc": [], "unix": []}
 
@@ -64,7 +64,6 @@ setuptools.setup(
                 ("RICHDEM_COMPILE_TIME", f'"{git("log", "-1", "--pretty=%ci")}"'),
                 ("RICHDEM_GIT_HASH", f'"{git("log", "-1", "--pretty=%h")}"'),
                 ("RICHDEM_NO_PROGRESS", None),
-                ("_USE_MATH_DEFINES", None),  # Makes MSVC define M_PI
             ],
         )
     ],

@@ -7,7 +7,6 @@ add_executable(richdem_unittests
 )
 
 target_link_libraries(richdem_unittests PRIVATE richdem)
-target_compile_features(richdem_unittests PRIVATE cxx_std_17)
 # Progress bars make the randomized tests dramatically slower
 target_compile_definitions(richdem_unittests PRIVATE RICHDEM_NO_PROGRESS)
 

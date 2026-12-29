@@ -204,6 +204,47 @@ void topographic_index(
   }
 }
 
+///Raises an error if a value isn't a D8 flow direction
+template<class T>
+void check_direction(const T val){
+  if(!(val>=T(0) && val<=T(8)) || static_cast<T>(static_cast<int>(val))!=val){
+    throw std::invalid_argument("Flow directions must be in the range 0-8!");
+  }
+}
+
+///Moves upslope from the targets. `flows(i,n)` is whether cell `i` directs flow to its
+///nth neighbour.
+template<class F>
+void find_upslope_cells(const GridView<const uint8_t> &targets, const GridView<uint8_t> &upslope, const F flows){
+  const auto width  = upslope.width;
+  const auto height = upslope.height;
+
+  std::vector<int64_t> unexplored;
+  for(int64_t i=0;i<upslope.size();i++){
+    upslope.data[i] = targets.data[i]!=0;
+    if(upslope.data[i]){
+      unexplored.push_back(i);
+    }
+  }
+
+  while(!unexplored.empty()){
+    const auto i = unexplored.back();
+    unexplored.pop_back();
+    for(int n=1;n<=8;n++){
+      const int64_t nx = i%width+d8x[n];
+      const int64_t ny = i/width+d8y[n];
+      if(nx<0 || ny<0 || nx>=width || ny>=height){
+        continue;
+      }
+      const auto ni = ny*width+nx;
+      if(!upslope.data[ni] && flows(ni, d8_inverse[n])){
+        upslope.data[ni] = 1;
+        unexplored.push_back(ni);
+      }
+    }
+  }
+}
+
 [[noreturn]] void bad_enum(const std::string &name){
   throw std::invalid_argument("Unrecognised "+name+"!");
 }
@@ -489,9 +530,7 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
       directions[i] = NO_DATA;
       continue;
     }
-    if(!(val>=T(0) && val<=T(8)) || static_cast<T>(static_cast<int>(val))!=val){
-      throw std::invalid_argument("Flow directions must be in the range 0-8!");
-    }
+    check_direction(val);
     const int n      = static_cast<int>(val);
     const int64_t nx = x+d8x[n];
     const int64_t ny = y+d8y[n];
@@ -586,6 +625,37 @@ template<class T>
 double perimeter(GridView<const T> dem, CellSize cell, NoData<T> no_data){
   check_cell_size(cell);
   return dem_perimeter(to_work<T>(dem, no_data, "The DEM"), cell);
+}
+
+
+
+void upslope_cells(const float *const props, GridView<const uint8_t> targets, GridView<uint8_t> upslope){
+  if(props==nullptr){
+    throw std::invalid_argument("The proportions have no data!");
+  }
+  check_grid(targets, "The targets");
+  check_same_size(targets, "The targets", upslope, "the output");
+  find_upslope_cells(targets, upslope, [&](const int64_t i, const int n){
+    return props[9*i]!=NO_DATA_GEN && props[9*i+n]>0;
+  });
+}
+
+
+
+template<class T>
+void upslope_cells_from_d8(GridView<const T> flowdirs, GridView<const uint8_t> targets, GridView<uint8_t> upslope, NoData<T> no_data){
+  check_grid(flowdirs, "The flow directions");
+  check_same_size(flowdirs, "The flow directions", targets, "the targets");
+  check_same_size(flowdirs, "The flow directions", upslope, "the output");
+  const auto nd = std::optional<T>(no_data);
+  for(int64_t i=0;i<flowdirs.size();i++){
+    if(!equals_no_data<T>(flowdirs.data[i], nd)){
+      check_direction(flowdirs.data[i]);
+    }
+  }
+  find_upslope_cells(targets, upslope, [&](const int64_t i, const int n){
+    return !equals_no_data<T>(flowdirs.data[i], nd) && flowdirs.data[i]==static_cast<T>(n);
+  });
 }
 
 
@@ -735,6 +805,7 @@ void fill_spill_merge(
   template void   flow_directions_d8          <T>(GridView<const T>, GridView<uint8_t>, NoData<T>);                        \
   template void   flow_directions_least_cost  <T>(GridView<const T>, GridView<uint8_t>, NoData<T>);                        \
   template int32_t watersheds                 <T>(GridView<const T>, GridView<int32_t>, NoData<T>);                        \
+  template void   upslope_cells_from_d8       <T>(GridView<const T>, GridView<const uint8_t>, GridView<uint8_t>, NoData<T>); \
   template void   flow_accumulation_from_d8   <T>(GridView<const T>, GridView<double>, NoData<T>, GridView<const double>); \
   template void   slope                       <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                \
   template void   aspect                      <T>(GridView<const T>, GridView<float>, CellSize, NoData<T>);                \

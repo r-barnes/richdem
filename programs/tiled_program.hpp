@@ -179,16 +179,16 @@ inline Options parse_options(const int argc, char **argv){
 }
 
 ///Replace '%n' with a tile's coordinates or '%f' with the name of its file
-inline std::string format(std::string format, const std::string &coordinates, const std::string &name){
-  const auto n = format.find("%n");
+inline std::string fill_template(std::string text, const std::string &coordinates, const std::string &name){
+  const auto n = text.find("%n");
   if(n!=std::string::npos){
-    return format.replace(n, 2, coordinates);
+    return text.replace(n, 2, coordinates);
   }
-  const auto f = format.find("%f");
+  const auto f = text.find("%f");
   if(f!=std::string::npos){
-    return format.replace(f, 2, name);
+    return text.replace(f, 2, name);
   }
-  return format;
+  return text;
 }
 
 ///List the tiles. Every process does this for itself and gets the same answer.
@@ -200,7 +200,7 @@ inline TileGrid find_tiles(const Options &options){
     const auto name        = get_base_name(input);
     ret.tiles.push_back({
       static_cast<size_t>(y)*ret.grid_width+x, input, window,
-      format(options.output, coordinates, name), format(options.retention, coordinates, name)
+      fill_template(options.output, coordinates, name), fill_template(options.retention, coordinates, name)
     });
   };
 
@@ -242,7 +242,7 @@ inline void write_layout(const Options &options, const TileGrid &grid){
   std::vector<std::string> outputs(static_cast<size_t>(grid.grid_width)*grid.grid_height);
   for(const auto &tile: grid.tiles)
     outputs[tile.position] = tile.output;
-  LayoutfileWriter lf(format(options.output, "layout", "layout"));
+  LayoutfileWriter lf(fill_template(options.output, "layout", "layout"));
   for(size_t i=0;i<outputs.size();i++){
     if(i%grid.grid_width==0){
       lf.add_row();

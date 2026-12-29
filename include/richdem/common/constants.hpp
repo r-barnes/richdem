@@ -24,14 +24,11 @@
 
 #include <array>
 #include <cstdint>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
 namespace richdem {
-
-///sqrt(2), used to generate distances from a central cell to its neighbours
-constexpr double SQRT2 = 1.414213562373095048801688724209698078569671875376948;
-
 
 ///Dimensions of a grid cell, in the same units as the elevations
 struct CellSize {
@@ -49,7 +46,14 @@ typedef int8_t  flowdir_t;
 //Facet                 0   1   2   3   4  5  6  7   8
 constexpr std::array<int, 9> d8x = {0, -1, -1,  0,  1, 1, 1, 0, -1}; ///< x offsets of D8 neighbours, from a central cell
 constexpr std::array<int, 9> d8y = {0,  0, -1, -1, -1, 0, 1, 1,  1}; ///< y offsets of D8 neighbours, from a central cell
-constexpr double d8r[9]  = {0,1,SQRT2,1,SQRT2,1,SQRT2,1,SQRT2};
+///Distances from a central cell to each of its D8 neighbours
+constexpr std::array<double, 9> d8r = {
+  0,
+  1, std::numbers::sqrt2,
+  1, std::numbers::sqrt2,
+  1, std::numbers::sqrt2,
+  1, std::numbers::sqrt2
+};
 constexpr std::array<bool, 9> n8_diag = {false,  false,  true,  false,  true, false, true, false,  true}; ///< True along diagonal directions, false along north, south, east, west
 constexpr int D8_WEST    = 1;
 constexpr int D8_NORTH   = 3;
@@ -73,9 +77,6 @@ constexpr int D4_SOUTH = 4;
 constexpr std::array<int, 9> d8_inverse = {0,5,6,7,8,1,2,3,4};
 
 constexpr std::array<int, 5> d4_inverse = {0, 3, 4, 1, 2};
-
-///Distances from a central cell to each of its 8 neighbours
-constexpr std::array<double, 9> dr = {0,1,SQRT2,1,SQRT2,1,SQRT2,1,SQRT2}; //TODO: Check these for new D8 directions
 
 ///Convert from RichDEM flowdirs to ArcGIS flowdirs
 constexpr uint8_t d8_arcgis[9] = {0,16,32,64,128,1,2,4,8};

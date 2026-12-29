@@ -41,6 +41,7 @@ Tool                             Purpose
 `rd_flow_accumulation`           Calculate flow accumulation
 `rd_flow_directions_least_cost`  Determine flow directions without altering the terrain
 `rd_watersheds`                  Label watersheds
+`rd_upslope_cells`               Find the cells from which water reaches a target
 `rd_terrain_attribute`           Calculate slope, aspect, or curvature
 `rd_topographic_wetness_index`   Calculate where water tends to gather
 `rd_stream_power_index`          Calculate the erosive power of flowing water
@@ -78,7 +79,7 @@ The functions therein operate on your own arrays. For instance:
       -9999
     );
 
-See :doc:`cpp_api` for the details. C++17 or higher is necessary to compile.
+See :doc:`cpp_api` for the details. C++20 or higher is necessary to compile.
 
 There are a number of compilation options to consider. With the GCC compiler the
 flag `FLAG` is activated by passing the `-DFLAG` command-line argument.

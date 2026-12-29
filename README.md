@@ -75,7 +75,7 @@ accum  = rd.flow_accumulation(props)
 slope  = rd.slope(dem, cell_size=30, nodata=-9999)
 ```
 
-To install it from source, you will need Python 3.12+ and a C++17 compiler:
+To install it from source, you will need Python 3.12+ and a C++20 compiler:
 
     git clone https://github.com/r-barnes/richdem
     pip install ./richdem/wrappers/pyrichdem
@@ -117,7 +117,7 @@ richdem::fill_depressions<float>(
 functions. Prefer it to RichDEM's other headers, which are implementation details and
 may change.
 
-To compile RichDEM you will need a C++17 compiler, *cmake*, and, optionally, GDAL
+To compile RichDEM you will need a C++20 compiler, *cmake*, and, optionally, GDAL
 (for reading and writing rasters) and MPI (for the programs which process extremely
 large DEMs). On Debian and Ubuntu, these can be installed with:
 

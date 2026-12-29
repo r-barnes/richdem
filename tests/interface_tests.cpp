@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -353,6 +354,15 @@ TEST_CASE("Interface: Least-cost flow directions and watersheds"){
 
 
 
+TEST_CASE("Interface: Upslope cells can be written over the targets"){
+  const std::vector<int8_t> flowdirs = {5, 5, 0, 1, -1};
+  std::vector<uint8_t> cells = {0, 0, 7, 0, 0};
+  upslope_cells_from_d8<int8_t>(cview(flowdirs, 5), cview(cells, 5), view(cells, 5), -1);
+  CHECK(cells==std::vector<uint8_t>{1, 1, 1, 1, 0});
+}
+
+
+
 TEST_CASE("Interface: Perimeter"){
   const std::vector<int> dem = {
     1,  1, 1,
@@ -523,7 +533,7 @@ TEST_CASE("Interface: Surface area of extreme elevations"){
   for(const double height: {1e9, 1e12, 1e18, 1e100}){
     std::vector<double> dem(9, 0);
     dem[4] = height;
-    CHECK(surface_area(cview(dem, 3), {1, 1}, 1)/height==doctest::Approx(2+std::sqrt(2.)).epsilon(1e-6));
+    CHECK(surface_area(cview(dem, 3), {1, 1}, 1)/height==doctest::Approx(2+std::numbers::sqrt2).epsilon(1e-6));
   }
 
   //Raise an error rather than returning infinity
