@@ -9,7 +9,7 @@
 */
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/gdal.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/version.hpp>

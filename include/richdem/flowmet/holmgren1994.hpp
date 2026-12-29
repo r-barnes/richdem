@@ -1,8 +1,8 @@
 #pragma once
 
 #include <richdem/common/logger.hpp>
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/Array3D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/array3d.hpp>
 #include <richdem/flowmet/downslope.hpp>
 
 #include <cmath>

@@ -117,7 +117,7 @@ As A Library
 Upon compilation, point your library search path to the `include` directory.
 Include various files using, e.g.
 
-    #include "richdem/common/Array2D.hpp"
+    #include "richdem/common/array2d.hpp"
 
 All files include extensive documentation. At this stage the location of certain
 functions may be subject to change. This will be noted in the `NEWS` file. (TODO)

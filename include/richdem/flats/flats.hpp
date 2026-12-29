@@ -1,6 +1,6 @@
 #pragma once
 
-#include <richdem/flats/Barnes2014.hpp>
+#include <richdem/flats/barnes2014.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
 
 namespace richdem {

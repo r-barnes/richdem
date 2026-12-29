@@ -11,10 +11,10 @@
 */
 #pragma once
 
-#include <richdem/common/Array3D.hpp>
+#include <richdem/common/array3d.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/constants.hpp>
-#include <richdem/common/ManagedVector.hpp>
+#include <richdem/common/managed_vector.hpp>
 
 #ifdef RICHDEM_USE_BOOST_SERIALIZATION
 #include <boost/archive/binary_oarchive.hpp>

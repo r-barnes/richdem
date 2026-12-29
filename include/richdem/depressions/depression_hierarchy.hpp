@@ -1,7 +1,7 @@
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/progress_bar.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/disjoint_dense_int_set.hpp>
 #include <richdem/common/grid_cell.hpp>

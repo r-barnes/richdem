@@ -17,7 +17,7 @@
 
 #ifdef USEGDAL
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/gdal.hpp>
 

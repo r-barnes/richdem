@@ -1,7 +1,7 @@
 #include "doctest.h"
 
 #include <richdem/common/constants.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/io/raster.hpp>
 #include <richdem/misc/misc_methods.hpp>
 #include <richdem/richdem.hpp>

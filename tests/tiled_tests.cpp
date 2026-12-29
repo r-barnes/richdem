@@ -1,6 +1,6 @@
 #include "doctest.h"
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/depressions/depressions.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/tiled/fill_depressions.hpp>

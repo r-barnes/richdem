@@ -1,13 +1,13 @@
 #pragma once
 
-#include <richdem/flowmet/Fairfield1991.hpp>
-#include <richdem/flowmet/Freeman1991.hpp>
-#include <richdem/flowmet/Holmgren1994.hpp>
-#include <richdem/flowmet/OCallaghan1984.hpp>
-#include <richdem/flowmet/Orlandini2003.hpp>
-#include <richdem/flowmet/Quinn1991.hpp>
-#include <richdem/flowmet/Seibert2007.hpp>
-#include <richdem/flowmet/Tarboton1997.hpp>
+#include <richdem/flowmet/fairfield1991.hpp>
+#include <richdem/flowmet/freeman1991.hpp>
+#include <richdem/flowmet/holmgren1994.hpp>
+#include <richdem/flowmet/ocallaghan1984.hpp>
+#include <richdem/flowmet/orlandini2003.hpp>
+#include <richdem/flowmet/quinn1991.hpp>
+#include <richdem/flowmet/seibert2007.hpp>
+#include <richdem/flowmet/tarboton1997.hpp>
 #include <richdem/methods/flow_accumulation_generic.hpp>
 
 namespace richdem {

@@ -12,9 +12,9 @@
 #include <cmath>
 #include <queue>
 #include <richdem/common/logger.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/progress_bar.hpp>
 #include <richdem/common/grid_cell.hpp>
 
 namespace richdem {

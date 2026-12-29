@@ -34,7 +34,7 @@ namespace richdem {
 ///
 ///Defining the global `RICHDEM_NO_PROGRESS` will
 ///disable all progress operations, potentially speeding up a program. The look
-///of the progress bar is shown in ProgressBar.hpp.
+///of the progress bar is shown in progress_bar.hpp.
 class ProgressBar{
   private:
     uint32_t total_work_;    ///< Total work to be accomplished

@@ -18,10 +18,10 @@
 #include <typeinfo>
 #include <stdexcept>
 #include <limits>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/constants.hpp>
-#include <richdem/common/ManagedVector.hpp>
+#include <richdem/common/managed_vector.hpp>
 
 
 namespace richdem {

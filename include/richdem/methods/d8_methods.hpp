@@ -7,11 +7,11 @@
 //TODO: Curvature may be "Least Squares Fitted Plane" per http://gis.stackexchange.com/questions/37066/how-to-calculate-terrain-curvature
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/common/logger.hpp>
-#include <richdem/common/ProgressBar.hpp>
+#include <richdem/common/progress_bar.hpp>
 
 #include <queue>
 #include <stdexcept>

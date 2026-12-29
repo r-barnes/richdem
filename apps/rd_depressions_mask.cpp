@@ -1,6 +1,6 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/depressions/barnes2014.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <cstdlib>

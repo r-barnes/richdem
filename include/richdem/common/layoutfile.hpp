@@ -68,7 +68,7 @@ static std::string get_base_name(std::string filename){
 ///
 ///The class acts as a generator. The layoutfile is read on construction and its
 ///contents retrieved with next(). The Layoutfile specification can be found in
-///Layoutfile.hpp.
+///layoutfile.hpp.
 class LayoutfileReader {
  private:
   ///Stores the grid of filenames extracted from the layoutfile
@@ -227,7 +227,7 @@ class LayoutfileReader {
 ///
 ///The class acts as an inverse generator. The layoutfile is created on
 ///construction and its contents appended to with add_entry(). The Layoutfile
-///specification can be found in Layoutfile.hpp.
+///specification can be found in layoutfile.hpp.
 class LayoutfileWriter {
  private:
   int gridx;           ///Current column being written to

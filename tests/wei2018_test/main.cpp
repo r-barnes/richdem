@@ -11,7 +11,7 @@
 #include "perlin.h"
 
 #include <richdem/depressions/depressions.hpp>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/io/raster.hpp>
 #include <stdexcept>
 
@@ -56,14 +56,14 @@ int main(int argc, char* argv[]){
 
 	auto dem2 = dem;
 
-  write_raster("/z/before.tif", dem, {}, "wei2018-test");
+  write_raster("/z/before.tif", dem, {}, "wei2018_test");
 
   richdem::priority_flood_wei2018(dem);
 
   richdem::fill_depressions_in_place(dem2);
 
-	write_raster("/z/after_wei.tif", dem, {}, "wei2018-test");
-	write_raster("/z/after_richdem.tif", dem2, {}, "wei2018-test");
+	write_raster("/z/after_wei.tif", dem, {}, "wei2018_test");
+	write_raster("/z/after_richdem.tif", dem2, {}, "wei2018_test");
 
 	dem2.set_no_data(dem.no_data());
 

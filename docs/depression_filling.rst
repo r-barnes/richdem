@@ -13,7 +13,7 @@ Depressions, Pits, and Sinks
 Depressions have been called by a variety of names. To clarify this mess,
 Lindsay (2016) provides a typology. This typology is followed here.
 
-.. image:: imgs/Lindsay2016_depression_typology.png
+.. image:: imgs/lindsay2016_depression_typology.png
 
 
 Original DEM

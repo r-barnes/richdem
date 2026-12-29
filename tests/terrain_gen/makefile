@@ -8,4 +8,4 @@ export CXXFLAGS=$(GDAL_CFLAGS) -DUSEGDAL --std=c++17 -O3 -Wall -Wno-unknown-prag
 #-DNOPROGRESS -DNDEBUG
 
 terrain_gen:
-	$(CXX) $(CXXFLAGS) terrain_gen.cpp PerlinNoise.cpp -o terrain_gen.exe $(GDAL_LIBS)
+	$(CXX) $(CXXFLAGS) terrain_gen.cpp perlin_noise.cpp -o terrain_gen.exe $(GDAL_LIBS)

@@ -27,6 +27,7 @@ Results which differ from those of previous versions:
 C++:
 
 * Add `richdem/interface.hpp`, a generic interface which operates on flat arrays.
+* Header names are lower case, such as `richdem/common/array2d.hpp`.
 * Functions and methods have lower-case names with underscores, such as `read_raster()` and
   `is_no_data()`. Functions which modify an `Array2D` and share a name with one in
   `interface.hpp` end with `_in_place`, such as `fill_depressions_in_place()`.

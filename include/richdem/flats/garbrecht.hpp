@@ -3,7 +3,7 @@
 #include <deque>
 #include <cstdint>
 #include <iostream>
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/grid_cell.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
 #include <richdem/common/logger.hpp>

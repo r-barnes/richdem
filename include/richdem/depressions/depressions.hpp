@@ -1,10 +1,10 @@
 #pragma once
 
 #include <richdem/common/constants.hpp>
-#include <richdem/depressions/Barnes2014.hpp>
-#include <richdem/depressions/Lindsay2016.hpp>
-#include <richdem/depressions/Wei2018.hpp>
-#include <richdem/depressions/Zhou2016.hpp>
+#include <richdem/depressions/barnes2014.hpp>
+#include <richdem/depressions/lindsay2016.hpp>
+#include <richdem/depressions/wei2018.hpp>
+#include <richdem/depressions/zhou2016.hpp>
 #include <stdexcept>
 
 namespace richdem {

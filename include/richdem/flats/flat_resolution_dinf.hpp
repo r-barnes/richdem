@@ -5,7 +5,7 @@
 */
 #pragma once
 
-#include <richdem/flats/Barnes2014.hpp>
+#include <richdem/flats/barnes2014.hpp>
 #include <richdem/flowmet/dinf_flowdirs.hpp>
 #include <richdem/common/logger.hpp>
 

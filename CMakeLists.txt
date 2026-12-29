@@ -50,7 +50,7 @@ add_library(richdem
   src/interface.cpp
 
   src/terrain_generation/terrain_generation.cpp
-  src/terrain_generation/PerlinNoise.cpp
+  src/terrain_generation/perlin_noise.cpp
 )
 
 # set_target_properties(richdem PROPERTIES VERSION ${PROJECT_VERSION})

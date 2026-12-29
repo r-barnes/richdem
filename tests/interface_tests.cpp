@@ -3,11 +3,11 @@
 //using it from C++ and algorithms which it doesn't expose.
 #include "doctest.h"
 
-#include <richdem/depressions/Barnes2014.hpp>
+#include <richdem/depressions/barnes2014.hpp>
 #include <richdem/depressions/depressions.hpp>
-#include <richdem/depressions/Lindsay2016.hpp>
-#include <richdem/depressions/Wei2018.hpp>
-#include <richdem/depressions/Zhou2016.hpp>
+#include <richdem/depressions/lindsay2016.hpp>
+#include <richdem/depressions/wei2018.hpp>
+#include <richdem/depressions/zhou2016.hpp>
 #include <richdem/flats/flats.hpp>
 #include <richdem/flowmet/d8_flowdirs.hpp>
 #include <richdem/interface.hpp>

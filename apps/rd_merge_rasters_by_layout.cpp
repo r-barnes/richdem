@@ -1,8 +1,8 @@
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/Layoutfile.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/layoutfile.hpp>
 #include <richdem/common/constants.hpp>
 #include <richdem/common/timer.hpp>
-#include <richdem/tiled/A2Array2D.hpp>
+#include <richdem/tiled/a2array2d.hpp>
 
 #include <csignal>
 #include <iomanip>

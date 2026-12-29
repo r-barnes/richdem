@@ -33,9 +33,9 @@
 */
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/communication.hpp>
-#include <richdem/common/Layoutfile.hpp>
+#include <richdem/common/layoutfile.hpp>
 #include <richdem/common/memory.hpp>
 #include <richdem/common/timer.hpp>
 #include <richdem/common/version.hpp>

@@ -1,16 +1,16 @@
 #include <richdem/interface.hpp>
 
-#include <richdem/common/Array2D.hpp>
-#include <richdem/common/Array3D.hpp>
+#include <richdem/common/array2d.hpp>
+#include <richdem/common/array3d.hpp>
 #include <richdem/depressions/depressions.hpp>
 #include <richdem/depressions/fill_spill_merge.hpp>
 #include <richdem/flats/flats.hpp>
-#include <richdem/flowmet/Fairfield1991.hpp>
-#include <richdem/flowmet/Freeman1991.hpp>
-#include <richdem/flowmet/Holmgren1994.hpp>
-#include <richdem/flowmet/OCallaghan1984.hpp>
-#include <richdem/flowmet/Quinn1991.hpp>
-#include <richdem/flowmet/Tarboton1997.hpp>
+#include <richdem/flowmet/fairfield1991.hpp>
+#include <richdem/flowmet/freeman1991.hpp>
+#include <richdem/flowmet/holmgren1994.hpp>
+#include <richdem/flowmet/ocallaghan1984.hpp>
+#include <richdem/flowmet/quinn1991.hpp>
+#include <richdem/flowmet/tarboton1997.hpp>
 #include <richdem/methods/flow_accumulation_generic.hpp>
 #include <richdem/methods/terrain_attributes.hpp>
 

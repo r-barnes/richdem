@@ -1,6 +1,6 @@
-#include <richdem/common/Array2D.hpp>
+#include <richdem/common/array2d.hpp>
 #include <richdem/common/version.hpp>
-#include <richdem/depressions/Lindsay2016.hpp>
+#include <richdem/depressions/lindsay2016.hpp>
 #include <richdem/io/raster.hpp>
 
 #include <iostream>
