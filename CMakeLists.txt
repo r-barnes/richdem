@@ -34,7 +34,14 @@ endif()
 option(USE_GDAL "Whether or not to compile with GDAL." ON)
 option(RICHDEM_NO_PROGRESS "Whether or not to show progress bars." OFF)
 option(RICHDEM_LOGGING "Whether or not to compile with logging enabled." OFF)
-option(WITH_TESTS "Build unit test executable" ON)
+# Tests are built by default only if RichDEM is the project being built, not if it's
+# included in another project with add_subdirectory(). Otherwise, the other project's
+# `ctest` would list RichDEM's tests, which fail unless it builds them too.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  option(WITH_TESTS "Build unit test executable" ON)
+else()
+  option(WITH_TESTS "Build unit test executable" OFF)
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/")
 include(GetGitRevisionDescription)
