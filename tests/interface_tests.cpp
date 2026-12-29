@@ -645,6 +645,31 @@ TEST_CASE("Interface: Surface area and perimeter"){
 
 
 
+TEST_CASE("Interface: Small curvatures aren't lost beside large ones"){
+  const auto check = [](const auto elevation, const double low, const double high){
+    std::vector<int64_t> dem;
+    for(int64_t y=-1;y<=1;y++)
+    for(int64_t x=-1;x<=1;x++)
+      dem.push_back(elevation(x,y));
+    std::vector<float> minimum(9), maximum(9);
+    minimum_curvature(cview(dem, 3), view(minimum, 3));
+    maximum_curvature(cview(dem, 3), view(maximum, 3));
+    CHECK(minimum[4]==static_cast<float>(low));
+    CHECK(maximum[4]==static_cast<float>(high));
+  };
+  constexpr int64_t K = 1'000'000'000'000'000'000;
+  for(const int64_t small: {-1, 1}){
+    check([&](int64_t x, int64_t y){ return  K*x*x+small*y*y; }, -200.*K, -200.*small);
+    check([&](int64_t x, int64_t y){ return -K*x*x+small*y*y; }, -200.*small, 200.*K);
+    //The same at 45 degrees, for which the second derivatives are 4M and 4*small
+    constexpr int64_t M = int64_t(1)<<50;
+    check([&](int64_t x, int64_t y){ return  M*(x+y)*(x+y)+small*(x-y)*(x-y); }, -400.*M, -400.*small);
+    check([&](int64_t x, int64_t y){ return -M*(x+y)*(x+y)+small*(x-y)*(x-y); }, -400.*small, 400.*M);
+  }
+}
+
+
+
 TEST_CASE("Interface: D8 directions and equivalent proportions accumulate the same flow"){
   std::mt19937 gen(7);
   int loops = 0;

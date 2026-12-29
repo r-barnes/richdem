@@ -15,7 +15,10 @@ namespace richdem {
   @brief  Pass flow downstream, regardless of how its directions are stored
 
   Each cell passes on its flow once it has received flow from every cell upstream. This
-  takes linear time and, besides the accumulation, about one byte per cell.
+  takes linear time and, besides the accumulation, one byte per cell plus four for each
+  cell which is waiting in `ready`. If each cell has at most one receiver, none ever do.
+  If flow divides, there are usually few, but in the worst case they're proportional to
+  the size of the grid: say, a long channel whose cells each also feed a separate sink.
 
   @param[in,out] accum          Initially, the flow each cell generates. Afterwards, the
                                 flow passing through it, or ACCUM_NO_DATA.
@@ -47,7 +50,7 @@ void pass_flow_downstream(A *const accum, const int64_t size, const N is_no_data
   //may become ready. The rest are set aside.
   constexpr int64_t NONE = -1;
   int64_t processed = 0;
-  std::vector<int64_t> ready;
+  std::vector<uint32_t> ready; //Array2D has 32-bit indices
   for(int64_t start=0;start<size;start++){
     int64_t c = dependencies[start]==0 ? start : NONE;
     while(c!=NONE){
@@ -63,7 +66,7 @@ void pass_flow_downstream(A *const accum, const int64_t size, const N is_no_data
         if(next==NONE){
           next = ni;
         } else {
-          ready.push_back(ni);
+          ready.push_back(static_cast<uint32_t>(ni));
         }
       });
       if(next==NONE && !ready.empty()){

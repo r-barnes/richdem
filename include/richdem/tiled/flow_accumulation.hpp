@@ -217,9 +217,15 @@ inline std::vector<std::vector<double>> solve_accumulation(const std::vector<Acc
 /**
   @brief Finish accumulating flow within a tile
 
-  Paths from the perimeter often join, so flow is held at each junction until all of it has
-  arrived. This way, no cell is updated twice. The time taken is proportional to the
-  perimeter plus the number of cells which receive flow from other tiles.
+  Each cell's entering flow is added to every cell downstream of it. If this is only a
+  small part of the tile's size in work, that's all there is to it, and the time taken is
+  proportional to the perimeter plus the lengths of the paths.
+
+  But many paths may join and share a long tail. So, once the work exceeds a fixed fraction
+  of the tile's size, the paths which remain are counted at each cell and their flow is held
+  at each junction until all of it has arrived. This visits each cell at most twice, but
+  needs a byte for each of the tile's cells. Either way, the time taken is at most
+  proportional to the tile's size.
 
   @param[in]     flowdirs  The tile's flow directions
   @param[in,out] accum     Accumulation from summarize_accumulation()
@@ -258,6 +264,22 @@ void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, con
     c = flowdirs.xy_to_i(nx,ny);
     return true;
   };
+
+  //Clearing `arrivals` and visiting cells twice costs more than this many steps
+  const int64_t max_steps = flowdirs.size()/32;
+  int64_t steps = 0;
+  size_t first  = 0; //First entry which hasn't been dealt with
+  for(;first<entries.size() && steps<=max_steps;first++){
+    auto c = entries[first].cell;
+    do {
+      accum(c) += entries[first].flow;
+      steps++;
+    } while(advance(c));
+  }
+  entries.erase(entries.begin(), entries.begin()+first);
+  if(entries.empty()){
+    return;
+  }
 
   //Number of paths which arrive at each cell, whether from upstream or another tile. HELD
   //is added if some of their flow is waiting there.

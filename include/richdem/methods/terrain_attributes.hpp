@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <type_traits>
+#include <utility>
 
 #include <richdem/flowmet/elevation_drop.hpp>
 #include <richdem/common/logger.hpp>
@@ -210,19 +212,45 @@ static inline double terrain_profile_curvature(const Array2D<T> &elevations, con
   }
 }
 
+///The least and greatest curvatures of a surface.
+///
 ///The surface which terrain_curvature_setup() fits has second derivatives of 2D and 2E
 ///along the axes and a mixed derivative of F. The extremes of its curvature are the
-///eigenvalues of these. As in terrain_curvature(), convex surfaces are positive.
+///eigenvalues of these: D+E+R and D+E-R, where R=hypot(D-E,F). As in terrain_curvature(),
+///convex surfaces are positive.
+///
+///One of these is a difference of numbers which may be nearly equal, so all of its digits
+///could be lost. Since the product of the eigenvalues is 4DE-F^2, it's found from the other.
+static inline std::pair<double, double> terrain_extreme_curvatures(const TA_Setup_Curves_Vars &p){
+  const double largest = std::max({std::abs(p.D), std::abs(p.E), std::abs(p.F)});
+  if(largest==0){
+    return {0, 0};
+  }
+
+  //Scaling prevents the products from overflowing. Powers of two do so without rounding.
+  const int exponent = std::ilogb(largest);
+  const double d = std::scalbn(p.D, -exponent);
+  const double e = std::scalbn(p.E, -exponent);
+  const double f = std::scalbn(p.F, -exponent);
+
+  const double larger = d+e+std::copysign(std::hypot(d-e,f), d+e);
+  //4de-f^2, without losing digits if the terms are nearly equal
+  const double ff      = f*f;
+  const double product = std::fma(4*d, e, -ff)-std::fma(f, f, -ff);
+  const double smaller = product/larger;
+
+  const auto scale = [&](const double x){ return -100*std::scalbn(x, exponent); };
+  return std::minmax({scale(larger), scale(smaller)});
+}
+
 template<class T>
 static inline double terrain_minimum_curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell){
-  const auto p = terrain_curvature_setup(elevations,x,y,cell);
-  return -100*(p.D+p.E+std::hypot(p.D-p.E,p.F));
+  return terrain_extreme_curvatures(terrain_curvature_setup(elevations,x,y,cell)).first;
 }
 
 template<class T>
 static inline double terrain_maximum_curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell){
-  const auto p = terrain_curvature_setup(elevations,x,y,cell);
-  return -100*(p.D+p.E-std::hypot(p.D-p.E,p.F));
+  return terrain_extreme_curvatures(terrain_curvature_setup(elevations,x,y,cell)).second;
 }
 
 /**
