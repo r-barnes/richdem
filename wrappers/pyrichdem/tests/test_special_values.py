@@ -189,6 +189,28 @@ def test_weights_of_nodata_cells_are_irrelevant():
             np.testing.assert_array_equal(accumulate(weights), expected)
 
 
+@pytest.mark.parametrize("value", (-1, -1e-300, -np.inf, np.nan))
+def test_weights_must_not_be_negative(value):
+    """Otherwise, an accumulation could be mistaken for NoData"""
+    dem, missing = terrain(np.float64, np.nan)
+    props = rd.flow_proportions_quinn(dem, nodata=np.nan)
+    directions = np.where(missing, 255, 5)
+    weights = np.ones(dem.shape)
+    weights[tuple(np.argwhere(~missing)[-1])] = value
+    with pytest.raises(ValueError, match="must not be negative"):
+        rd.flow_accumulation(props, weights)
+    with pytest.raises(ValueError, match="must not be negative"):
+        rd.flow_accumulation_from_d8(directions, 255, weights)
+
+
+def test_weights_can_be_zero():
+    dem, missing = terrain(np.float64, np.nan)
+    props = rd.flow_proportions_quinn(dem, nodata=np.nan)
+    for zero in (0.0, -0.0):
+        accum = rd.flow_accumulation(props, np.full(dem.shape, zero))
+        np.testing.assert_array_equal(accum, np.where(missing, -1, 0))
+
+
 def test_arcgis_nodata():
     for dtype, nodata in [(np.uint8, 255), (np.int16, -1), (np.float32, np.nan)]:
         result = rd.d8_from_arcgis(np.array([[1, 0, nodata]], dtype), nodata)

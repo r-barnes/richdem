@@ -19,13 +19,14 @@ namespace richdem {
                          flowmet/apportion.hpp. Proportions which aren't positive,
                          including NaN, indicate no flow. Cells on the edge of the
                          grid must not direct flow off of it; this isn't checked.
-  @param[in,out] accum   Initially, the amount of flow each cell generates. A good
+  @param[in,out] accum   Initially, the amount of flow each cell generates. This must
+                         not be negative or NaN, except in NoData cells. A good
                          default is 1, in which case the result is the number of
                          cells whose flow passes through each cell. Afterwards, the
                          flow passing through each cell, including the flow
                          generated within the cell itself.
 
-  Throws `std::invalid_argument` if flow goes in a loop.
+  Throws `std::invalid_argument` if flow goes in a loop or a cell generates negative flow.
 */
 template<class A>
 void flow_accumulation_in_place(const float *const props, Array2D<A> &accum){
@@ -54,6 +55,12 @@ void flow_accumulation_in_place(const float *const props, Array2D<A> &accum){
       }
     }
   };
+
+  //A negative accumulation could be mistaken for NoData
+  for(i_t i=0;i<size;i++)
+    if(!(accum(i)>=0) && !is_no_data(i)){ //True for NaN
+      throw std::invalid_argument("The weights must not be negative or NaN!");
+    }
 
   //Create dependencies array
   RDLOG_PROGRESS<<"Creating dependencies array..."<<std::endl;

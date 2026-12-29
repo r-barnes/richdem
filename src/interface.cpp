@@ -449,6 +449,14 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
 
   fill_weights(accum, weights);
 
+  //A negative accumulation could be mistaken for NoData
+  if(weights.data!=nullptr){
+    for(int64_t i=0;i<accum.size();i++)
+      if(!(accum.data[i]>=0) && directions[i]!=NO_DATA){ //True for NaN
+        throw std::invalid_argument("The weights must not be negative or NaN!");
+      }
+  }
+
   //Follow each flow path downstream until reaching a cell which still awaits
   //flow from another path
   constexpr uint8_t DONE = 255;

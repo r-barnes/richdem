@@ -3,6 +3,7 @@
 #include <richdem/common/version.hpp>
 #include <richdem/depressions/depression_hierarchy.hpp>
 #include <richdem/io/raster.hpp>
+#include <richdem/ui/cli_options.hpp>
 
 #include <iostream>
 #include <stdexcept>
@@ -16,20 +17,23 @@ namespace dh = richdem::dephier;
 // the ocean level as ocean wherever they are, whereas ocean_from_edge() includes
 // everything at or below that level, but only if it's connected to the edge.
 int main(int argc, char** argv) {
+  CLI::App app("Find the depressions of a DEM and how they nest within and spill into each other");
+
+  std::string in_name;
+  std::string out_name;
+  float ocean_level;
+  app.add_option("input", in_name, "Elevation model")->required();
+  app.add_option("output_prefix", out_name, "Writes <prefix>-graph.csv and <prefix>-label.tif")->required();
+  app.add_option("ocean_level", ocean_level, "Cells with exactly this elevation are ocean, as are NoData cells")
+      ->required();
+
+  CLI11_PARSE(app, argc, argv);
+
   const std::string analysis = rd::print_richdem_header(argc, argv);
 
-  if (argc != 4) {
-    std::cout << "Syntax: " << argv[0] << " <Input> <Output Prefix> <Ocean Level>" << std::endl;
-    return -1;
-  }
-
-  const std::string in_name  = argv[1];
-  const std::string out_name = argv[2];
-  const float ocean_level    = std::stod(argv[3]);
-
-  std::cout << "m Processing    = " << argv[1] << std::endl;
-  std::cout << "m Output prefix = " << argv[2] << std::endl;
-  std::cout << "m Ocean level   = " << argv[3] << std::endl;
+  std::cout << "m Processing    = " << in_name << std::endl;
+  std::cout << "m Output prefix = " << out_name << std::endl;
+  std::cout << "m Ocean level   = " << ocean_level << std::endl;
 
   rd::Timer timer_io;
   timer_io.start();

@@ -239,6 +239,16 @@ TEST_CASE_TEMPLATE("Flow accumulation is the same for every type", T, int32_t, i
   flow_accumulation_in_place(props.data(), accum);
   CHECK(accum==[](){ Array2D<T> ret = {{1, 2, 3, ACCUM_NO_DATA}}; ret.set_no_data(ACCUM_NO_DATA); return ret; }());
 
+  //Negative flow could be mistaken for NoData, but NoData cells don't generate any
+  accum = Array2D<T>(4, 1, 1);
+  accum(3) = -5;
+  flow_accumulation_in_place(props.data(), accum);
+  CHECK(accum(2)==3);
+  CHECK(accum(3)==ACCUM_NO_DATA);
+  accum = Array2D<T>(4, 1, 1);
+  accum(1) = -1;
+  CHECK_THROWS_AS(flow_accumulation_in_place(props.data(), accum), std::invalid_argument);
+
   //This integer isn't representable as a float
   if constexpr(!std::is_same_v<T, float>){
     accum = Array2D<T>(4, 1, 0);

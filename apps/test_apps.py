@@ -193,14 +193,35 @@ def test_bad_arguments(tmp_path, dem, app, args):
     assert not out.exists()
 
 
-# rd_depression_hierarchy.exe doesn't use CLI11 yet
-@pytest.mark.parametrize(
-    "app", sorted(p.stem for p in APPS.glob("rd_*.exe") if p.stem != "rd_depression_hierarchy")
-)
+@pytest.mark.parametrize("app", sorted(p.stem for p in APPS.glob("rd_*.exe")))
 def test_help(app):
     assert "Usage:" in run(app, "--help") or "OPTIONS:" in run(app, "--help")
-    if app != "rd_fill_spill_merge":
-        run(app, fails=True)
+    run(app, fails=True)
+
+
+def test_depression_hierarchy(tmp_path):
+    """Two pits, which are separated by a sill, within a rim beside the ocean"""
+    cells = np.full((5, 8), 9.0)
+    cells[:, 0] = -5
+    cells[2, 2:7] = [1, 2, 5, 3, 1]
+    dem = write(tmp_path / "dem.tif", cells)
+    prefix = tmp_path / "out"
+    run("rd_depression_hierarchy", dem, prefix, -5)
+    labels = read(tmp_path / "out-label.tif")
+    assert (labels[:, :2] == 0).all()  # The rim beside the ocean drains into it
+    assert (labels[:, 2:] > 0).all()
+    assert labels[2, 2] == labels[2, 3] != labels[2, 5] == labels[2, 6]
+    header, *rows = (tmp_path / "out-graph.csv").read_text().split()
+    assert header == "parent,child,oceanlink"
+    parents = {int(child): int(parent) for parent, child, _ in (r.split(",") for r in rows)}
+    # The pits merge into a third depression, which overflows into the ocean
+    assert len(parents) == 3
+    assert parents[labels[2, 2]] == parents[labels[2, 6]] == 3
+    assert parents[3] == 0
+
+    for args in ([], ["sea"], [-5, 7]):
+        run("rd_depression_hierarchy", dem, tmp_path / "bad", *args, fails=True)
+    assert not list(tmp_path.glob("bad*"))
 
 
 def test_terrain_properties(tmp_path):

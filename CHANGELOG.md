@@ -30,6 +30,7 @@ Results which differ from those of previous versions:
   topographic wetness indices also use NaN, since -1 is a possible value of theirs.
 * Files with 32-bit cells and a NoData value which isn't exactly representable, such as
   -9999.9, had their NoData cells treated as terrain if they were read as doubles.
+* Flow accumulation raises an error if the weight of any cell with data is negative or NaN.
 * Accumulating flow in integers lost precision for accumulations above 2^24.
 * `rd_no_data.exe` rejects values which the cells can't hold. Previously, it altered them: 300
   became 44 for 8-bit cells. `rd_hist.exe` and `rd_raster_display.exe` print 8-bit integers,
@@ -62,7 +63,6 @@ C++:
   `rd_terrain_property.exe`; `--zscale` for `rd_surface_area.exe`; `--max-size` for
   `rd_depressions_flood.exe`; `--max-length` and `--max-depth` for
   `rd_depressions_breach.exe`; and `--flipH` and `--flipV` for `rd_raster_display.exe`.
-  `rd_depression_hierarchy.exe` hasn't changed.
 * CLI11 is updated to 2.6.2.
 * `rd_loop_check.exe` detects loops. Previously, it reported any path longer than the
   width of the grid.
