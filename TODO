@@ -8,12 +8,10 @@ tilings. Programs only move data around. See `richdem/tiled/fill_depressions.hpp
 
 *Done: depression filling and D8 flow accumulation
 *Do the same for flat resolution. `programs/tiled_flat_resolution` doesn't compile
-*The two programs share most of their code: `TileInfo`, `TimeInfo`, `Consumer`,
- `Producer`, `Preparer`, `main`. Replace it with one driver which takes an algorithm
-*Offer the driver without MPI, using threads, so that large DEMs can be processed from
- Python
-*Replace `TileRaster` with `richdem/io/raster.hpp`. `A2Array2D` and `lru.hpp`
- can go once `tiled_flat_resolution` and `rd_merge_rasters_by_layout` don't need them
+*Offer the driver (`programs/tiled_program.hpp`) without MPI, using threads, so that
+ large DEMs can be processed from Python
+*`TileRaster`, `A2Array2D`, and `lru.hpp` can go once `tiled_flat_resolution` and
+ `rd_merge_rasters_by_layout` don't need them
 
 
 

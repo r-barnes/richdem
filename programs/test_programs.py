@@ -21,13 +21,14 @@ from rasterio.transform import Affine
 
 BUILD = Path(os.environ.get("RICHDEM_BUILD", "build")).resolve()
 FILL = BUILD / "programs/parallel_priority_flood/parallel_pf.exe"
+FILL_COMPRESSED = FILL.with_name("parallel_pf_with_compression.exe")
 ACCUMULATE = BUILD / "programs/parallel_d8_accum/parallel_d8_accum.exe"
 
 #: RichDEM's flow directions, as (dy, dx). 0 is no flow.
 D8 = [(0, 0), (0, -1), (-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1)]
 
 
-def mpirun(processes, *args):
+def mpirun(processes, *args, fails=False):
     command = ["mpirun", "-n", processes, *args]
     env = {
         **os.environ,
@@ -40,7 +41,11 @@ def mpirun(processes, *args):
     result = subprocess.run(
         [str(c) for c in command], env=env, capture_output=True, text=True, timeout=60
     )
-    assert result.returncode == 0, result.stderr[-3000:]
+    if fails:
+        assert result.returncode != 0
+    else:
+        assert result.returncode == 0, result.stderr[-3000:]
+    return result.stderr
 
 
 def write(path, cells, nodata, transform=Affine(1, 0, 500, 0, -1, 900)):
@@ -129,7 +134,7 @@ def terrain(shape, dtype, nodata):
 
 
 @pytest.mark.parametrize("retention", ("@evict", "@retain", "disk"))
-@pytest.mark.parametrize("processes", (2, 5))
+@pytest.mark.parametrize("processes", (1, 2, 5))
 @pytest.mark.parametrize("tile", ((40, 30), (7, 93), (-1, -1)))
 @pytest.mark.parametrize("dtype,nodata", (("float32", -9999), ("int16", 32767)))
 def test_fill(tmp_path, retention, processes, tile, dtype, nodata):
@@ -194,6 +199,65 @@ def test_fill_layout(tmp_path, flipped):
     mpirun(3, FILL, "many", "@evict", tmp_path / "in.layout", out / "%f.tif")
 
     check_layout(out, fill(dem, nodata)[0], tile, missing, flipped)
+
+
+@pytest.mark.skipif(not FILL_COMPRESSED.exists(), reason="Built without Boost")
+def test_fill_compressed(tmp_path):
+    """Intermediate results are the same after being compressed"""
+    dem = terrain((93, 121), "float32", -9999)
+    write(tmp_path / "dem.tif", dem, -9999)
+    out = tmp_path / "out"
+    out.mkdir()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    mpirun(
+        2, FILL_COMPRESSED, "-w", 40, "-h", 30,
+        "one", cache / "%n-", tmp_path / "dem.tif", out / "%n.tif",
+    )  # fmt: skip
+    result, count = read_tiles(out, dem.shape, "float32")
+    assert (count == 1).all()
+    np.testing.assert_array_equal(result, fill(dem, -9999)[0])
+    assert not list(cache.iterdir())  # It cleans up after itself
+
+
+@pytest.mark.parametrize("processes", (1, 4))
+def test_failure_on_one_process(tmp_path, processes):
+    """If one process fails, the others stop rather than waiting for it"""
+    dem = terrain((60, 80), "float32", -9999)
+    split(tmp_path, dem, -9999, 20, set(), False)
+    (tmp_path / "in12.tif").write_text("This is not a raster")
+    args = (FILL, "many", "@evict", tmp_path / "in.layout", tmp_path / "%f-out.tif")
+    assert "in12.tif" in mpirun(processes, *args, fails=True)
+
+
+def test_mismatched_tiles(tmp_path):
+    dem = terrain((60, 80), "float32", -9999)
+    split(tmp_path, dem, -9999, 20, set(), False)
+    args = (FILL, "many", "@evict", tmp_path / "in.layout", tmp_path / "%f-out.tif")
+    tile = tmp_path / "in12.tif"
+    write(tile, dem[:20, :20].astype("int16"), -9999)
+    assert "data type" in mpirun(3, *args, fails=True)
+    write(tile, dem[:20, :19], -9999)
+    mpirun(3, *args, fails=True)
+
+
+@pytest.mark.parametrize(
+    "args,message",
+    (
+        ((), "Expected 4 arguments"),
+        (("few", "@evict", "in.tif", "%n.tif"), "'many' or 'one'"),
+        (("one", "@keep", "in.tif", "%n.tif"), "retention"),
+        (("one", "@evict", "in.tif", "out.tif"), "%n"),
+        (("one", "@evict", "in.tif", "%f.tif"), "%f"),
+        (("one", "%n", "in.tif", "%n"), "differ"),
+        (("one", "@evict", "in.tif", "%n.tif", "-w"), "number"),
+        (("one", "@evict", "in.tif", "%n.tif", "-w", "5x"), "5x"),
+        (("one", "@evict", "in.tif", "%n.tif", "-w", "0"), "'0'"),
+        (("one", "@evict", "in.tif", "%n.tif", "--bad"), "--bad"),
+    ),
+)
+def test_bad_arguments(args, message):
+    assert message in mpirun(2, FILL, *args, fails=True)
 
 
 @pytest.mark.parametrize("retention", ("@evict", "@retain", "disk"))

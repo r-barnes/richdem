@@ -1,44 +1,37 @@
-R"(NAME
+R"(SYNOPSIS
 
-  parallel_pflood.exe - Perform fast local or distributed filling of depressions
-                        in raster DEMs
-
-SYNOPSIS
-
-  parallel_pflood.exe [--flipV] [--flipH] [--bwidth #] [--bheight #] <many/one> 
-                        <retention> <input> <output>
+  mpirun -n <processes> <program> [--flipV] [--flipH] [--bwidth #] [--bheight #]
+         <many/one> <retention> <input> <output>
 
 DESCRIPTION
+
+  The raster is divided into tiles, which are shared between any number of
+  processes, including one. Each process only holds its own tiles.
 
   many        - Implies that the data has already been tiled and the layout of
                 the files is specified by the <input> (see below). The paths of
                 all files listed in the <input> are assumed to be relative from
                 the location of that file. Each individual file is assumed to be
-                small enough to fit into RAM. Files must be non-overlapping
-                square blocks.
+                small enough to fit into RAM. Files must not overlap and must
+                all have the same data type.
 
   one         - Implies that the data is in a single file. It is divided
                 according to the values of <bwidth> and <bheight>.
 
   retention   - Specifies the retention policy. Several policies are available
-                as listed below. In <one> mode, if both <bwidth> and <bheight>
-                are left unspecified, then this argument is ignored.
+                as listed below.
 
                 @retain     - All intermediate results are retained in RAM for
                               the duration of the calculation. This is the
                               fastest way to run the algorithm and requires
                               minimal hard-drive space. However, the entire data
-                              set must be able to fit into RAM and a new process
-                              is spawned for each block. Additionally, you must
-                              run the program with a suitable number of cores.
-                              Running with too few cores will print a message
-                              telling you how many are needed.
+                              set must be able to fit into the combined RAM of
+                              the machines used.
 
                 @evict      - No intermediate results are retained between
                               calculations. This is the slowest way to run the
                               algorithm, but uses minimal RAM and minimal
-                              hard-drive space. The user must indicate the
-                              number of processes to use (e.g. mpirun).
+                              hard-drive space.
 
                 prefix      - Intermediate results are retained on the hard-disk
                               between calculations. This method of using the
@@ -46,10 +39,9 @@ DESCRIPTION
                               file system path that the intermediates are
                               written to. Minimal RAM is used, but the
                               hard-drive must have enough free space to store an
-                              additional copy of the dataset. The user must
-                              indicate the number of processes to use (e.g.
-                              mpirun). See below for formatting string
-                              specifications.
+                              additional copy of the dataset. All processes keep
+                              their own files, which are deleted after use. See
+                              below for formatting string specifications.
 
   input       - Specifies the input file.
 
@@ -70,13 +62,11 @@ DESCRIPTION
 
   --bwidth    - Block width in cells. Used with <one>. If this
   or -w         is not specified or set to -1 than the entire width is assumed.
-                If <bheight> is also not specified than the entire operation
-                runs on a single node. This is ignored in <many> mode.
+                This is ignored in <many> mode.
 
   --bheight   - Block height in cells. Used with <one>. If this
   or -h         is not specified or set to -1 than the entire height is assumed.
-                If <bwidth> is also not specified than the entire operation runs
-                on a single node. This is ignored in <many> mode.
+                This is ignored in <many> mode.
 
   --flipV     - Used with <many>. Flip each chunk vertically before combining
   or -V         their results. This can be useful if the algorithm produces
@@ -96,8 +86,8 @@ LAYOUT FILES
                    , file8.tif,          ,
 
   where each of fileX.tif is a tile of the larger DEM collectively described by
-  all of the files. All of fileX.tif must have the same shape; the layout file
-  specifies how fileX.tif are arranged in relation to each other in space.
+  all of the files. Tiles in the same row must have the same height and tiles in
+  the same column must have the same width; the layout file specifies how fileX.tif are arranged in relation to each other in space.
   Blanks between commas indicate that there is no tile there: the algorithm will
   treat such gaps as places to route flow towards (as if they are oceans). Note
   that the files need not have TIF format: they can be of any type which GDAL
@@ -115,20 +105,13 @@ FORMAT STRINGS
     original tile, as specified by the layout file. For instance, if the
     original tile were named "../data/N41W088.tif" then "%f" would be replaced
     by "N41W088".
-    Example: "output/%n-filled.tif" -> "output/N41W088-filled.tif"
+    Example: "output/%f-filled.tif" -> "output/N41W088-filled.tif"
 
 AUTHOR NOTES
 
-  This algorithm and program was developed by
+  This program was developed by
     Richard Barnes (rbarnes@umn.edu, richard.barnes@berkeley.edu)
 
   The source code is available at
-    https://github.com/r-barnes/Barnes2016-ParallelPriorityFlood
-
-  There is a manuscript available at TODO
-
-SYNOPSIS REPEATED
-
-  parallel_pflood.exe [--flipV] [--flipH] [--bwidth #] [--bheight #] <many/one>
-                        <retention> <input> <output>
+    https://github.com/r-barnes/richdem
 )"

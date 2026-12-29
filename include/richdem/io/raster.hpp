@@ -66,6 +66,14 @@ struct RasterFileInfo {
   RasterMetadata meta;                 ///< Everything else
 };
 
+///Part of a raster
+struct RasterWindow {
+  int32_t x      = 0; ///< First column
+  int32_t y      = 0; ///< First row
+  int32_t width  = 0; ///< Number of columns
+  int32_t height = 0; ///< Number of rows
+};
+
 ///Closes a GDALDataset when its owner goes out of scope
 struct GDALDatasetCloser {
   ///Closes the dataset
@@ -95,15 +103,26 @@ GDALDatasetPtr CreateRaster(
 ///Flush and close a raster which has been written to. Throws on failure.
 void FinishRaster(GDALDatasetPtr ds, const std::string &filename);
 
-///Read the first band of a raster, converting its cells to type \p T.
+///Read the first band of a raster, converting its cells to type \p T. If a window is
+///given, only that part is read and the geotransform is that of the part.
 template<class T>
-Raster<T> ReadRaster(const std::string &filename){
+Raster<T> ReadRaster(const std::string &filename, const std::optional<RasterWindow> &window = std::nullopt){
   const auto info = ReadRasterInfo(filename);
   const auto ds   = OpenRaster(filename);
 
   Raster<T> ret;
   ret.meta = info.meta;
-  ret.grid.resize(info.width, info.height);
+
+  const auto w = window.value_or(RasterWindow{0, 0, info.width, info.height});
+  if(w.x<0 || w.y<0 || w.width<1 || w.height<1 || w.width>info.width-w.x || w.height>info.height-w.y)
+    throw std::invalid_argument("The window isn't within '"+filename+"'!");
+  if(ret.meta.geotransform){
+    auto &gt = *ret.meta.geotransform;
+    gt[0] += w.x*gt[1] + w.y*gt[2];
+    gt[3] += w.x*gt[4] + w.y*gt[5];
+  }
+
+  ret.grid.resize(w.width, w.height);
 
   //A NoData value which T can't represent can't appear among the cells
   ret.grid.clearNoData();
@@ -118,8 +137,8 @@ Raster<T> ReadRaster(const std::string &filename){
   }
 
   const auto err = ds->GetRasterBand(1)->RasterIO(
-    GF_Read, 0, 0, info.width, info.height,
-    ret.grid.data(), info.width, info.height, NativeTypeToGDAL<T>(), 0, 0
+    GF_Read, w.x, w.y, w.width, w.height,
+    ret.grid.data(), w.width, w.height, NativeTypeToGDAL<T>(), 0, 0
   );
   if(err!=CE_None)
     throw std::runtime_error("Could not read the cells of '"+filename+"'!");

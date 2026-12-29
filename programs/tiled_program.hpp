@@ -1,0 +1,492 @@
+/**
+  @file
+  @brief A command-line program which applies a tiled algorithm to rasters using MPI
+
+  An algorithm is a class template whose parameter is the type of the input's cells.
+  Each object handles one tile:
+
+      template<class T>
+      struct Algorithm {
+        using Summary  = ...;  //Sent from each tile to process 0
+        using Solution = ...;  //Sent from process 0 to each tile
+
+        //Process a tile on its own. The object may hold on to whatever it'll need later.
+        Summary summarize(Array2D<T> input);
+
+        //Use the summaries of all of the tiles to find the solution for each of them.
+        //Tiles are in row-major order. Missing tiles have default-constructed summaries.
+        static std::vector<Solution> solve(const std::vector<Summary> &tiles, int grid_width);
+
+        //Finish the tile. Returns an Array2D to write to the output.
+        auto finish(const Solution &solution);
+
+        //Call `f` on each Array2D held between summarize() and finish()
+        template<class F> void forGrids(F f);
+      };
+
+      int main(int argc, char **argv){
+        return TiledProgram<Algorithm>(argc, argv, "Name of algorithm", "Citation");
+      }
+
+  Each process summarizes its own tiles, process 0 solves, and then each process
+  finishes its own tiles.
+*/
+#pragma once
+
+#include <richdem/common/Array2D.hpp>
+#include <richdem/common/communication.hpp>
+#include <richdem/common/Layoutfile.hpp>
+#include <richdem/common/memory.hpp>
+#include <richdem/common/timer.hpp>
+#include <richdem/common/version.hpp>
+#include <richdem/io/raster.hpp>
+
+//Compresses the files in which intermediate results are stored
+#ifdef WITH_COMPRESSION
+#include <boost/iostreams/filter/zlib.hpp>
+#include <boost/iostreams/filtering_stream.hpp>
+#endif
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace richdem {
+
+namespace tiled_program {
+
+///Indicates that the program was run incorrectly
+struct UsageError : public std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+struct Options {
+  bool help        = false;
+  bool flip_x      = false;
+  bool flip_y      = false;
+  int  tile_width  = -1; ///< -1 indicates the width of the raster
+  int  tile_height = -1; ///< -1 indicates the height of the raster
+  bool many        = false;
+  std::string retention;
+  std::string input;
+  std::string output;
+};
+
+///Where to find a tile and where to put the results
+struct Tile {
+  size_t position;                    ///< Position in the grid of tiles, in row-major order
+  std::string input;
+  std::optional<RasterWindow> window; ///< If absent, the tile is the whole raster
+  std::string output;
+  std::string cache;                  ///< Prefix of files for intermediate results
+};
+
+struct TileGrid {
+  std::vector<Tile> tiles; ///< Doesn't include missing tiles
+  int grid_width  = 0;
+  int grid_height = 0;
+  GDALDataType dtype = GDT_Unknown;
+};
+
+inline bool contains(const std::string &s, const std::string &part){
+  return s.find(part)!=std::string::npos;
+}
+
+inline Options ParseOptions(const int argc, char **argv){
+  Options ret;
+  std::vector<std::string> positional;
+
+  const auto size = [&](const int i){
+    if(i>=argc)
+      throw UsageError("'"+std::string(argv[i-1])+"' must be followed by a number.");
+    size_t used = 0;
+    int val     = 0;
+    try {
+      val = std::stoi(argv[i], &used);
+    } catch (const std::logic_error &){}
+    if(used==0 || argv[i][used]!='\0' || (val<1 && val!=-1))
+      throw UsageError("Tile dimensions must be positive numbers or -1, not '"+std::string(argv[i])+"'.");
+    return val;
+  };
+
+  for(int i=1;i<argc;i++){
+    const std::string arg = argv[i];
+    if(arg=="--help")
+      ret.help = true;
+    else if(arg=="--bwidth" || arg=="-w")
+      ret.tile_width = size(++i);
+    else if(arg=="--bheight" || arg=="-h")
+      ret.tile_height = size(++i);
+    else if(arg=="--flipH" || arg=="-H")
+      ret.flip_x = true;
+    else if(arg=="--flipV" || arg=="-V")
+      ret.flip_y = true;
+    else if(!arg.empty() && arg[0]=='-')
+      throw UsageError("Unrecognised flag '"+arg+"'.");
+    else
+      positional.push_back(arg);
+  }
+
+  if(ret.help)
+    return ret;
+
+  if(positional.size()!=4)
+    throw UsageError("Expected 4 arguments, but got "+std::to_string(positional.size())+".");
+  if(positional[0]!="many" && positional[0]!="one")
+    throw UsageError("Must specify 'many' or 'one'.");
+
+  ret.many      = positional[0]=="many";
+  ret.retention = positional[1];
+  ret.input     = positional[2];
+  ret.output    = positional[3];
+
+  const auto check_format = [&](const std::string &format, const std::string &name){
+    if(contains(format, "%n")==contains(format, "%f"))
+      throw UsageError("The "+name+" must contain either '%n' or '%f'.");
+    if(contains(format, "%f") && !ret.many)
+      throw UsageError("The "+name+" can only contain '%f' in <many> mode. Use '%n'.");
+  };
+  check_format(ret.output, "output");
+  if(!ret.retention.empty() && ret.retention[0]=='@'){
+    if(ret.retention!="@evict" && ret.retention!="@retain")
+      throw UsageError("The retention must be '@evict', '@retain', or a path.");
+  } else {
+    check_format(ret.retention, "retention path");
+  }
+  if(ret.retention==ret.output)
+    throw UsageError("The retention path and output must differ.");
+
+  return ret;
+}
+
+///Replace '%n' with a tile's coordinates or '%f' with the name of its file
+inline std::string Format(std::string format, const std::string &coordinates, const std::string &name){
+  const auto n = format.find("%n");
+  if(n!=std::string::npos)
+    return format.replace(n, 2, coordinates);
+  const auto f = format.find("%f");
+  if(f!=std::string::npos)
+    return format.replace(f, 2, name);
+  return format;
+}
+
+///List the tiles. Every process does this for itself and gets the same answer.
+inline TileGrid FindTiles(const Options &options){
+  TileGrid ret;
+
+  const auto add = [&](const int x, const int y, const std::string &input, const std::optional<RasterWindow> &window){
+    const auto coordinates = std::to_string(x)+"_"+std::to_string(y);
+    const auto name        = GetBaseName(input);
+    ret.tiles.push_back({
+      static_cast<size_t>(y)*ret.grid_width+x, input, window,
+      Format(options.output, coordinates, name), Format(options.retention, coordinates, name)
+    });
+  };
+
+  if(options.many){
+    std::map<std::pair<int,int>, std::string> files; //By row and then column
+    LayoutfileReader lf(options.input);
+    while(lf.next()){
+      ret.grid_width  = std::max(ret.grid_width,  lf.getX()+1);
+      ret.grid_height = std::max(ret.grid_height, lf.getY()+1);
+      if(!lf.isNullTile())
+        files[{lf.getY(), lf.getX()}] = lf.getFullPath();
+    }
+    if(files.empty())
+      throw std::runtime_error("The layout file doesn't list any tiles!");
+    for(const auto &[position, file]: files)
+      add(position.second, position.first, file, std::nullopt);
+    ret.dtype = ReadRasterInfo(ret.tiles.front().input).dtype;
+  } else {
+    const auto info   = ReadRasterInfo(options.input);
+    const auto width  = options.tile_width ==-1 ? info.width  : std::min(options.tile_width,  info.width);
+    const auto height = options.tile_height==-1 ? info.height : std::min(options.tile_height, info.height);
+    ret.grid_width    = (info.width -1)/width +1;
+    ret.grid_height   = (info.height-1)/height+1;
+    ret.dtype         = info.dtype;
+    for(int y=0;y<ret.grid_height;y++)
+    for(int x=0;x<ret.grid_width;x++)
+      add(x, y, options.input, RasterWindow{
+        x*width, y*height, std::min(width, info.width-x*width), std::min(height, info.height-y*height)
+      });
+  }
+
+  return ret;
+}
+
+///Write a layout file which describes the output
+inline void WriteLayout(const Options &options, const TileGrid &grid){
+  std::vector<std::string> outputs(static_cast<size_t>(grid.grid_width)*grid.grid_height);
+  for(const auto &tile: grid.tiles)
+    outputs[tile.position] = tile.output;
+  LayoutfileWriter lf(Format(options.output, "layout", "layout"));
+  for(size_t i=0;i<outputs.size();i++){
+    if(i%grid.grid_width==0)
+      lf.addRow();
+    lf.addEntry(outputs[i]);
+  }
+}
+
+///Write a grid to a file which only this program reads
+template<class T>
+void SaveCache(const std::string &filename, const Array2D<T> &grid){
+  std::ofstream file(filename, std::ios::binary);
+  {
+    #ifdef WITH_COMPRESSION
+      boost::iostreams::filtering_ostream out;
+      out.push(boost::iostreams::zlib_compressor());
+      out.push(file);
+    #else
+      auto &out = file;
+    #endif
+    const int32_t size[2]     = {grid.width(), grid.height()};
+    const uint8_t has_no_data = grid.hasNoData();
+    const T no_data           = has_no_data ? grid.noData() : T();
+    out.write(reinterpret_cast<const char*>(size), sizeof(size));
+    out.write(reinterpret_cast<const char*>(&has_no_data), sizeof(has_no_data));
+    out.write(reinterpret_cast<const char*>(&no_data), sizeof(no_data));
+    out.write(reinterpret_cast<const char*>(grid.data()), static_cast<std::streamsize>(grid.size())*sizeof(T));
+  }
+  file.close();
+  if(!file)
+    throw std::runtime_error("Could not write intermediate results to '"+filename+"'!");
+}
+
+///Read a grid written by SaveCache() and delete the file
+template<class T>
+void LoadCache(const std::string &filename, Array2D<T> &grid){
+  {
+    std::ifstream file(filename, std::ios::binary);
+    #ifdef WITH_COMPRESSION
+      boost::iostreams::filtering_istream in;
+      in.push(boost::iostreams::zlib_decompressor());
+      in.push(file);
+    #else
+      auto &in = file;
+    #endif
+    int32_t size[2] = {0, 0};
+    uint8_t has_no_data;
+    T no_data;
+    in.read(reinterpret_cast<char*>(size), sizeof(size));
+    in.read(reinterpret_cast<char*>(&has_no_data), sizeof(has_no_data));
+    in.read(reinterpret_cast<char*>(&no_data), sizeof(no_data));
+    if(in){
+      grid.resize(size[0], size[1]);
+      if(has_no_data)
+        grid.setNoData(no_data);
+      else
+        grid.clearNoData();
+      in.read(reinterpret_cast<char*>(grid.data()), static_cast<std::streamsize>(grid.size())*sizeof(T));
+    }
+    if(!in)
+      throw std::runtime_error("Could not read intermediate results from '"+filename+"'!");
+  }
+  std::remove(filename.c_str());
+}
+
+///Call `f(filename, grid)` for each grid which an algorithm holds on to
+template<class A, class F>
+void ForCaches(const Tile &tile, A &algorithm, const F f){
+  int i = 0;
+  algorithm.forGrids([&](auto &grid){ f(tile.cache+std::to_string(i++)+".dat", grid); });
+}
+
+///Flips the tile so that its first row is the northernmost and its first column is the
+///westernmost, or undoes this
+template<class T>
+void Flip(Array2D<T> &grid, const bool flip_x, const bool flip_y){
+  if(flip_x) grid.flipHorz();
+  if(flip_y) grid.flipVert();
+}
+
+template<class Algorithm, class T>
+void Run(Communicator &comm, const Options &options, const TileGrid &grid, const std::string &command){
+  Timer calc, io, overall;
+  overall.start();
+
+  const auto report = [&](const std::string &stage){
+    const auto calc_total = comm.reduce(calc.accumulated(), MPI_SUM);
+    const auto io_total   = comm.reduce(io.accumulated(),   MPI_SUM);
+    if(comm.rank()==0){
+      std::cerr<<"t "<<stage<<" total calc time = "<<calc_total<<" s"<<std::endl;
+      std::cerr<<"t "<<stage<<" total IO time = "  <<io_total  <<" s"<<std::endl;
+    }
+    calc.reset();
+    io.reset();
+  };
+
+  ///One of this process's tiles
+  struct Work {
+    const Tile &tile;
+    RasterMetadata meta;
+    bool flip_x = false;
+    bool flip_y = false;
+    Algorithm algorithm;
+  };
+  std::vector<Work> work;
+
+  const auto summarize = [&](Work &w){
+    io.start();
+    auto raster = ReadRaster<T>(w.tile.input, w.tile.window);
+    w.meta      = std::move(raster.meta);
+    if(options.many){
+      if(ReadRasterInfo(w.tile.input).dtype!=grid.dtype)
+        throw std::runtime_error("'"+w.tile.input+"' has a different data type than the first tile!");
+      const auto &gt = w.meta.geotransform;
+      w.flip_x = options.flip_x != (gt && (*gt)[1]<0);
+      w.flip_y = options.flip_y != (gt && (*gt)[5]>0);
+      Flip(raster.grid, w.flip_x, w.flip_y);
+    }
+    io.stop();
+    calc.start();
+    auto summary = w.algorithm.summarize(std::move(raster.grid));
+    calc.stop();
+    return summary;
+  };
+
+  //Summarize tiles
+  std::vector<typename Algorithm::Summary> summaries;
+  for(const auto i: comm.myItems(grid.tiles.size())){
+    work.push_back({grid.tiles[i]});
+    auto &w = work.back();
+    summaries.push_back(summarize(w));
+    if(options.retention=="@retain")
+      continue;
+    if(options.retention!="@evict"){
+      io.start();
+      ForCaches(w.tile, w.algorithm, [](const std::string &filename, const auto &g){ SaveCache(filename, g); });
+      io.stop();
+    }
+    w.algorithm = Algorithm(); //Free its memory
+  }
+  report("First stage");
+
+  //Solve for the effects of tiles on each other
+  summaries = comm.gather(std::move(summaries), grid.tiles.size());
+  std::vector<typename Algorithm::Solution> solutions;
+  if(comm.rank()==0){
+    calc.start();
+    std::vector<typename Algorithm::Summary> all(static_cast<size_t>(grid.grid_width)*grid.grid_height);
+    for(size_t i=0;i<summaries.size();i++)
+      all[grid.tiles[i].position] = std::move(summaries[i]);
+    auto solved = Algorithm::solve(all, grid.grid_width);
+    for(const auto &tile: grid.tiles)
+      solutions.push_back(std::move(solved.at(tile.position)));
+    calc.stop();
+  }
+  report("Solver");
+  solutions = comm.scatter(std::move(solutions), grid.tiles.size());
+
+  //Finish tiles
+  for(size_t i=0;i<work.size();i++){
+    auto &w = work[i];
+    if(options.retention=="@evict"){
+      summarize(w);
+    } else if(options.retention!="@retain"){
+      io.start();
+      ForCaches(w.tile, w.algorithm, [](const std::string &filename, auto &g){ LoadCache(filename, g); });
+      io.stop();
+    }
+    calc.start();
+    auto result = w.algorithm.finish(solutions[i]);
+    calc.stop();
+    io.start();
+    Flip(result, w.flip_x, w.flip_y);
+    WriteRaster(w.tile.output, result, w.meta, command);
+    io.stop();
+    w.algorithm = Algorithm(); //Free its memory
+  }
+  report("Second stage");
+
+  overall.stop();
+  long vmpeak = 0;
+  long vmhwm  = 0;
+  ProcessMemUsage(vmpeak, vmhwm);
+  const auto sent = comm.reduce(comm.bytesSent(), MPI_SUM);
+  const auto peak = comm.reduce(vmhwm, MPI_MAX);
+  if(comm.rank()==0){
+    std::cerr<<"n Communication = "         <<sent<<" B"<<std::endl;
+    std::cerr<<"r Peak process memory = "   <<peak<<" kB"<<std::endl;
+    std::cerr<<"t Total wall-time = "       <<overall.accumulated()<<" s"<<std::endl;
+  }
+}
+
+///Run the algorithm on cells of type T
+template<template<class> class Algorithm, class T>
+void RunAs(Communicator &comm, const Options &options, const TileGrid &grid, const std::string &command){
+  Run<Algorithm<T>, T>(comm, options, grid, command);
+}
+
+inline const char *HELP =
+#include "help.txt"
+;
+
+}
+
+template<template<class> class Algorithm>
+int TiledProgram(int argc, char **argv, const std::string &name, const std::string &citation){
+  using namespace tiled_program;
+
+  Communicator comm(argc, argv);
+  const bool is_main = comm.rank()==0;
+
+  //All of the processes get the same arguments, so they all come to the same conclusion
+  Options options;
+  try {
+    options = ParseOptions(argc, argv);
+  } catch (const UsageError &e){
+    if(is_main)
+      std::cerr<<"E "<<e.what()<<"\nUse '--help' to show help."<<std::endl;
+    return 1;
+  }
+  if(options.help){
+    if(is_main)
+      std::cout<<name<<"\n"<<citation<<"\n\n"<<HELP<<std::endl;
+    return 0;
+  }
+
+  try {
+    std::string command;
+    for(int i=0;i<argc;i++)
+      command += (i>0 ? " " : "")+std::string(argv[i]);
+
+    const auto grid = FindTiles(options);
+    if(is_main){
+      PrintRichdemHeader(argc, argv);
+      std::cerr<<"A "<<name    <<std::endl;
+      std::cerr<<"C "<<citation<<std::endl;
+      std::cerr<<"c Processes = "         <<comm.size()<<std::endl;
+      std::cerr<<"c Retention strategy = "<<options.retention<<std::endl;
+      std::cerr<<"c Input data type = "   <<GDALGetDataTypeName(grid.dtype)<<std::endl;
+      std::cerr<<"m Tiles = "             <<grid.tiles.size()<<" in a grid of "<<grid.grid_width<<"x"<<grid.grid_height<<std::endl;
+      WriteLayout(options, grid);
+    }
+
+    switch(grid.dtype){
+      case GDT_Byte:    RunAs<Algorithm, uint8_t >(comm, options, grid, command); break;
+      case GDT_UInt16:  RunAs<Algorithm, uint16_t>(comm, options, grid, command); break;
+      case GDT_Int16:   RunAs<Algorithm, int16_t >(comm, options, grid, command); break;
+      case GDT_UInt32:  RunAs<Algorithm, uint32_t>(comm, options, grid, command); break;
+      case GDT_Int32:   RunAs<Algorithm, int32_t >(comm, options, grid, command); break;
+      case GDT_Float32: RunAs<Algorithm, float   >(comm, options, grid, command); break;
+      case GDT_Float64: RunAs<Algorithm, double  >(comm, options, grid, command); break;
+      default:
+        throw std::runtime_error("Rasters of type "+std::string(GDALGetDataTypeName(grid.dtype))+" aren't supported!");
+    }
+  } catch (const std::exception &e){
+    std::cerr<<"E Process "<<comm.rank()<<": "<<e.what()<<std::endl;
+    comm.abort();
+  }
+  return 0;
+}
+
+}

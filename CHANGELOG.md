@@ -79,6 +79,14 @@ Tiled programs:
   than two processes.
 * `parallel_d8_accum` no longer crashes if a tile is one cell high, supports tiles whose
   perimeters are longer than 65,532 cells, and detects loops which span tiles.
+* `parallel_pf` and `parallel_d8_accum` share one driver, `programs/tiled_program.hpp`.
+  They run with any number of processes, including one, and process 0 shares the work.
+  If one process fails, all of them stop.
+* `parallel_pf` writes a layout file of its output in `one` mode, as in `many` mode.
+* Tiles listed in a layout file must all have the same data type. Previously, tiles were
+  converted to the type of the first one.
+* The `_with_compression` programs compress intermediate results. Previously, they didn't.
+* Intermediate files are deleted after use.
 * The algorithms are available, without MPI or I/O, from
   `richdem/tiled/fill_depressions.hpp` and `richdem/tiled/flow_accumulation.hpp`.
 

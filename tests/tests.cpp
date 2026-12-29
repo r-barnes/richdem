@@ -44,6 +44,31 @@ TEST_CASE("ManagedVector Resizing"){
   REQUIRE_NOTHROW(mvec.resize(30));
 }
 
+TEST_CASE("Reading part of a raster"){
+  const std::string name = "richdem_window_test.tif";
+  Array2D<int16_t> grid(7, 5);
+  for(auto i=grid.i0();i<grid.size();i++)
+    grid(i) = i;
+  grid.setNoData(3);
+  RasterMetadata meta;
+  meta.geotransform = {100, 2, 0.5, 900, 0.25, -3};
+  WriteRaster(name, grid, meta, "test");
+
+  const auto part = ReadRaster<int16_t>(name, RasterWindow{2, 1, 4, 3});
+  REQUIRE(part.grid.width()==4);
+  REQUIRE(part.grid.height()==3);
+  CHECK(part.grid.noData()==3);
+  for(int y=0;y<3;y++)
+  for(int x=0;x<4;x++)
+    CHECK(part.grid(x,y)==grid(x+2,y+1));
+  CHECK(*part.meta.geotransform==std::array<double,6>{104.5, 2, 0.5, 897.5, 0.25, -3});
+
+  CHECK_THROWS(ReadRaster<int16_t>(name, RasterWindow{4, 0, 4, 1}));
+  CHECK_THROWS(ReadRaster<int16_t>(name, RasterWindow{0, 5, 1, 1}));
+  CHECK_THROWS(ReadRaster<int16_t>(name, RasterWindow{-1, 0, 1, 1}));
+  std::remove(name.c_str());
+}
+
 TEST_CASE("Metadata passes from input rasters to output rasters"){
   const auto in_name  = (fs::temp_directory_path() / "richdem_meta_in.tif").string();
   const auto out_name = (fs::temp_directory_path() / "richdem_meta_out.tif").string();
