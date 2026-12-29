@@ -125,6 +125,16 @@ C++:
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
+* The steps of flat resolution are in `richdem/flats/barnes2014.hpp`, since
+  `richdem/flats/flat_resolution.hpp` is gone, and have new names:
+
+  | Old                      | New                                   |
+  |--------------------------|---------------------------------------|
+  | `resolve_flats_barnes()` | `get_flat_mask()`                     |
+  | `d8_flow_flats()`        | `resolve_flats_flowdirs_barnes2014()` |
+  | `d8_flats_alter_dem()`   | `resolve_flats_epsilon_barnes2014()`  |
+
+  `get_flat_mask()` finds the flats from the elevations, so it doesn't take flow directions.
 * The version is only defined in `richdem/common/version.hpp`.
 
 Python:
