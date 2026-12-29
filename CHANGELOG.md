@@ -1,5 +1,5 @@
-Unreleased (3.0.0)
-==================
+2026-12-29 (3.0.0rc1)
+=====================
 
 This release replaces RichDEM's interface. Existing code will need to be changed.
 

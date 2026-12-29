@@ -1,17 +1,16 @@
-# Builds and tests the Python package. If a GitHub release was published, uploads it to
-# PyPI. docs/releasing.rst explains how to make a release.
+# Builds and tests the Python package. If this is master and its version hasn't been
+# released, also uploads the package to PyPI and makes a GitHub release. Versions which
+# contain "dev" are never released. docs/releasing.rst explains how to make a release.
 name: Publish
 
 on:
-  release:
-    types: [published]
-  # Find problems before a release rather than during it
   push:
     branches: [master]
   # Check that the package can be built when something which affects this changes
   pull_request:
     paths:
       - .github/workflows/publish.yml
+      - CHANGELOG.md
       - include/richdem/common/version.hpp
       - wrappers/pyrichdem/MANIFEST.in
       - wrappers/pyrichdem/pyproject.toml
@@ -21,14 +20,19 @@ on:
 permissions:
   contents: read
 
+# Only pull requests are cancelled by newer commits. Runs on master are independent, so that
+# one which is waiting for approval neither blocks the others nor is cancelled by them.
 concurrency:
-  group: publish-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'release' }}
+  group: publish-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   source:
     name: Source package
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      unreleased: ${{ steps.version.outputs.unreleased }}
     steps:
       - uses: actions/checkout@v7
 
@@ -37,11 +41,41 @@ jobs:
           pipx run build --sdist --outdir dist wrappers/pyrichdem
           pipx run twine check --strict dist/*
 
-      - name: Check that the release's tag matches the version
-        if: github.event_name == 'release'
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: test -f "dist/richdem-${TAG#v}.tar.gz" || { echo "::error::The tag is $TAG, but this was built:" dist/*; exit 1; }
+      # The top section of the changelog becomes the notes of the release. Checking it here
+      # means that mistakes are found in the pull request.
+      - name: Determine whether this version needs to be released
+        id: version
+        run: |
+          version=$(basename dist/*.tar.gz .tar.gz)
+          version=${version#richdem-}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if [[ $version == *dev* ]]; then
+            echo "$version is a development version"
+            exit
+          fi
+
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [[ -n $tag ]]; then
+            echo "$version has already been released"
+            exit
+          fi
+
+          read -r heading < CHANGELOG.md
+          if [[ $heading != [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" ($version)" ]]; then
+            echo "::error file=CHANGELOG.md,line=1::The first line must be the date and version, such as: $(date +%F) ($version)"
+            exit 1
+          fi
+          # Skip the heading and its underline. Stop at the next version's heading.
+          awk 'NR<=2 {next} /^[0-9]+-[0-9]+-[0-9]+ \(/ {exit} {print}' CHANGELOG.md > notes.md
+          echo "unreleased=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.version.outputs.unreleased
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
@@ -76,7 +110,10 @@ jobs:
 
   publish:
     name: Upload to PyPI
-    if: github.event_name == 'release'
+    if: >-
+      needs.source.outputs.unreleased &&
+      github.ref == 'refs/heads/master' &&
+      github.repository == 'r-barnes/richdem'
     needs: [source, wheels]
     runs-on: ubuntu-latest
     environment:
@@ -92,3 +129,28 @@ jobs:
           merge-multiple: true
 
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # A separate job so that it can be run again if it fails. PyPI doesn't accept the same
+  # files twice.
+  release:
+    name: Make GitHub release
+    needs: [source, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.source.outputs.version }}
+        run: |
+          options=()
+          # Anything other than numbers, such as 3.0.0rc1, is a pre-release
+          if [[ ! $VERSION =~ ^[0-9.]+$ ]]; then options+=(--prerelease); fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "RichDEM $VERSION" \
+            --notes-file notes.md "${options[@]}"
