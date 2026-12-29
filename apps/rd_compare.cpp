@@ -3,7 +3,9 @@
 #include <richdem/io/raster.hpp>
 #include <richdem/ui/cli_options.hpp>
 
-#include <iomanip>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <string>
 using namespace richdem;
@@ -17,35 +19,71 @@ int perform_algorithm(const Raster<T>& ra, const Raster<U>& rb) {
   // types directly would convert one of them: -1 would equal the greatest uint32_t.
   const auto same = [](const double x, const double y) { return Array2D<double>::same_value(x, y); };
 
+  bool differs      = false;
+  const auto report = [&](const std::string& message) {
+    differs = true;
+    std::cout << message << std::endl;
+  };
+
   if (ra.meta.geotransform != rb.meta.geotransform) {
-    std::cout << "Geotransforms differ." << std::endl;
+    report("Geotransforms differ");
   }
   if (a.has_no_data() != b.has_no_data() || (a.has_no_data() && !same(a.no_data(), b.no_data()))) {
-    std::cout << "NoData values differ." << std::endl;
+    report("NoData values differ");
   }
   if (ra.meta.projection != rb.meta.projection) {
-    std::cout << "Projections differ." << std::endl;
+    report("Projections differ");
   }
-  if (a.width() != b.width()) {
-    std::cout << "Widths differ." << std::endl;
-  }
-  if (a.height() != b.height()) {
-    std::cout << "Heights differ." << std::endl;
-  }
-
   if (a.width() != b.width() || a.height() != b.height()) {
-    return 0;
+    report("Dimensions differ");
+    return 1;
   }
 
-  uint64_t differs = 0;
-  for (uint64_t i = 0; i < a.size(); i++)
-    if (!same(a(i), b(i)) && !(a.is_no_data(i) && b.is_no_data(i))) {
-      differs++;
+  // NaN cells are NoData even if they aren't marked as such
+  const auto missing = [](const auto& grid, const uint64_t i) {
+    return grid.is_no_data(i) || std::isnan(static_cast<double>(grid(i)));
+  };
+
+  // Calls `f` with the difference between each pair of cells which both have data
+  const auto for_each_difference = [&](const auto& f) {
+    for (uint64_t i = 0; i < a.size(); i++) {
+      if (!missing(a, i) && !missing(b, i)) {
+        // Infinite cells which are equal would have a difference of NaN
+        f(same(a(i), b(i)) ? 0 : std::abs(static_cast<double>(a(i)) - static_cast<double>(b(i))));
+      }
     }
+  };
 
-  std::cout << "Number of values which differ = " << differs << std::endl;
+  uint64_t count = 0;
+  for (uint64_t i = 0; i < a.size(); i++) {
+    if (missing(a, i) != missing(b, i)) {
+      count++;
+    }
+  }
+  uint64_t compared = 0;
+  double greatest   = 0;
+  for_each_difference([&](const double diff) {
+    compared++;
+    count += diff > 0;
+    greatest = std::max(greatest, diff);
+  });
 
-  return 0;
+  std::cout << "Number of cells which differ = " << count << std::endl;
+  if (compared > 0) {
+    // Scale the differences so that squaring or summing them can't overflow or underflow
+    const double scale = 0 < greatest && std::isfinite(greatest) ? greatest : 1;
+    double sum         = 0;
+    double squares     = 0;
+    for_each_difference([&](const double diff) {
+      sum += diff / scale;
+      squares += (diff / scale) * (diff / scale);
+    });
+    std::cout << "Greatest difference = " << greatest << std::endl;
+    std::cout << "Mean difference = " << scale * (sum / compared) << std::endl;
+    std::cout << "RMS difference = " << scale * std::sqrt(squares / compared) << std::endl;
+  }
+
+  return differs || count > 0;
 }
 
 #include "router.hpp"
@@ -58,6 +96,8 @@ int main(int argc, char** argv) {
   std::string b;
   app.add_option("a", a, "First raster")->required();
   app.add_option("b", b, "Second raster")->required();
+  app.footer("The exit status is 0 if they're the same and 1 if they differ.");
+
   CLI11_PARSE(app, argc, argv);
 
   print_richdem_header(argc, argv);

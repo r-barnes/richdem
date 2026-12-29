@@ -1,5 +1,7 @@
 """Command-line tools
 
+Those which share a name with an app in RichDEM's `apps` directory behave the same way.
+
 These read a raster, run one of RichDEM's functions on its cells, and write the
 result using the georeferencing and metadata of the input. The command itself is
 appended to the output's processing history.
@@ -9,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
@@ -118,6 +121,27 @@ def write_raster(filename: str, cells: np.ndarray, nodata: Optional[float], like
         dst.update_tags(**tags)
 
 
+def _tool(function: Callable[[], None]) -> Callable[[], None]:
+    """Display errors, rather than a traceback, and report failure"""
+
+    @functools.wraps(function)
+    def wrapper() -> None:
+        try:
+            function()
+        except (ValueError, OSError, rasterio.errors.RasterioError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            sys.exit(2)
+
+    return wrapper
+
+
+def _count(text: str) -> int:
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    return value
+
+
 def _parser(description: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("-v", "--version", action="version", version=rd.__version__)
@@ -125,8 +149,8 @@ def _parser(description: str) -> argparse.ArgumentParser:
 
 
 def _add_files(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("dem", help="Elevation model")
-    parser.add_argument("outname", help="Name of output file")
+    parser.add_argument("input", help="Elevation model")
+    parser.add_argument("output", help="Name of output file")
 
 
 def _add_topology(parser: argparse.ArgumentParser) -> None:
@@ -139,36 +163,68 @@ def _add_topology(parser: argparse.ArgumentParser) -> None:
     )
 
 
+@_tool
 def fill_depressions() -> None:
     parser = _parser("Fill depressions")
     _add_files(parser)
     _add_topology(parser)
-    parser.add_argument(
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument(
+        "-m",
+        "--max-size",
+        type=_count,
+        help="Only fill depressions with at most this many cells",
+    )
+    kind.add_argument(
         "-g",
         "--gradient",
         action="store_true",
-        help="Ensure that all cells are at least an epsilon above their downstream cell. "
-        "This ensures that each cell has a defined flow direction.",
+        help="Slope filled depressions ever so slightly so that every cell drains",
     )
     args = parser.parse_args()
 
-    dem = read_raster(args.dem)
-    fill = rd.fill_depressions_epsilon if args.gradient else rd.fill_depressions
-    out = fill(dem.cells, nodata=dem.nodata, topology=args.topology)
-    write_raster(args.outname, out, dem.nodata, like=dem)
+    dem = read_raster(args.input)
+    options = {"nodata": dem.nodata, "topology": args.topology}
+    if args.max_size is not None:
+        out = rd.fill_small_depressions(dem.cells, args.max_size, **options)
+    elif args.gradient:
+        out = rd.fill_depressions_epsilon(dem.cells, **options)
+    else:
+        out = rd.fill_depressions(dem.cells, **options)
+    write_raster(args.output, out, dem.nodata, like=dem)
 
 
+@_tool
 def breach_depressions() -> None:
     parser = _parser("Breach depressions")
     _add_files(parser)
     _add_topology(parser)
+    parser.add_argument(
+        "-l", "--max-length", type=_count, help="Greatest number of cells in a channel"
+    )
+    parser.add_argument(
+        "-d", "--max-depth", type=float, help="Greatest amount by which a cell can be lowered"
+    )
+    parser.epilog = (
+        "If limits are given, depressions which would exceed them aren't breached. Use "
+        "rd_fill_depressions on the output to fill them."
+    )
     args = parser.parse_args()
+    if args.max_depth is not None and not args.max_depth >= 0:
+        parser.error("--max-depth must not be negative")
 
-    dem = read_raster(args.dem)
-    out = rd.breach_depressions(dem.cells, nodata=dem.nodata, topology=args.topology)
-    write_raster(args.outname, out, dem.nodata, like=dem)
+    dem = read_raster(args.input)
+    options = {"nodata": dem.nodata, "topology": args.topology}
+    if args.max_length is None and args.max_depth is None:
+        out = rd.breach_depressions(dem.cells, **options)
+    else:
+        max_length = 2**32 - 1 if args.max_length is None else args.max_length
+        max_depth = np.inf if args.max_depth is None else args.max_depth
+        out = rd.breach_depressions_selective(dem.cells, max_length, max_depth, **options)
+    write_raster(args.output, out, dem.nodata, like=dem)
 
 
+@_tool
 def flow_accumulation() -> None:
     parser = _parser("Calculate the number of cells whose flow passes through each cell")
     _add_files(parser)
@@ -191,11 +247,12 @@ def flow_accumulation() -> None:
     if option == "exponent" and not options:
         parser.error(f"{args.method} requires --exponent")
 
-    dem = read_raster(args.dem)
+    dem = read_raster(args.input)
     out = rd.flow_accumulation(metric(dem.cells, nodata=dem.nodata, **options))
-    write_raster(args.outname, out, -1, like=dem)
+    write_raster(args.output, out, -1, like=dem)
 
 
+@_tool
 def terrain_attribute() -> None:
     parser = _parser("Calculate a terrain attribute")
     _add_files(parser)
@@ -217,21 +274,22 @@ def terrain_attribute() -> None:
     if not 0 < args.zscale < np.inf:
         parser.error("--zscale must be positive")
 
-    dem = read_raster(args.dem)
+    dem = read_raster(args.input)
     function, convert = TERRAIN_ATTRIBUTES[args.attrib]
     cell_size: Any = dem.cell_size
     if function not in (rd.slope, rd.aspect):
         if not np.isclose(*cell_size):
-            sys.exit("Curvatures can only be calculated for square cells")
+            raise ValueError("Curvatures can only be calculated for square cells!")
         cell_size = cell_size[0]
     out = function(dem.cells, cell_size=cell_size, nodata=dem.nodata)
     # Slopes and curvatures are proportional to the elevations. Aspects don't change.
     if convert is not None:
-        out = convert(out * np.float32(args.zscale))
-    write_raster(args.outname, out, np.nan, like=dem)
+        out = convert(out.astype(np.float64) * args.zscale).astype(np.float32)
+    write_raster(args.output, out, np.nan, like=dem)
 
 
-def least_cost_flowdirs() -> None:
+@_tool
+def flow_directions_least_cost() -> None:
     parser = _parser(
         "Determine D8 flow directions. Water leaves depressions along the lowest path, so "
         "don't fill or breach them."
@@ -239,11 +297,12 @@ def least_cost_flowdirs() -> None:
     _add_files(parser)
     args = parser.parse_args()
 
-    dem = read_raster(args.dem)
+    dem = read_raster(args.input)
     out = rd.flow_directions_least_cost(dem.cells, nodata=dem.nodata)
-    write_raster(args.outname, out, 255, like=dem)
+    write_raster(args.output, out, 255, like=dem)
 
 
+@_tool
 def watersheds() -> None:
     parser = _parser(
         "Label the cells which drain to the same place on the edge of the DEM or next to "
@@ -252,15 +311,15 @@ def watersheds() -> None:
     _add_files(parser)
     args = parser.parse_args()
 
-    dem = read_raster(args.dem)
+    dem = read_raster(args.input)
     out = rd.watersheds(dem.cells, nodata=dem.nodata)
-    write_raster(args.outname, out, -1, like=dem)
+    write_raster(args.output, out, -1, like=dem)
 
 
 def _add_index_files(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("accumulation", help="Number of cells upstream, from rd_flow_accumulation")
     parser.add_argument("slope", help="From rd_terrain_attribute --attrib slope_riserun")
-    parser.add_argument("outname", help="Name of output file")
+    parser.add_argument("output", help="Name of output file")
 
 
 def _write_index(args: argparse.Namespace, function: Callable, **options: float) -> None:
@@ -272,10 +331,11 @@ def _write_index(args: argparse.Namespace, function: Callable, **options: float)
         cell_size=accum.cell_size,
         **options,
     )
-    write_raster(args.outname, out, np.nan, like=accum)
+    write_raster(args.output, out, np.nan, like=accum)
 
 
-def wetness_index() -> None:
+@_tool
+def topographic_wetness_index() -> None:
     parser = _parser(
         "Calculate the topographic wetness index, which shows where water tends to gather"
     )
@@ -293,6 +353,7 @@ def wetness_index() -> None:
     _write_index(args, rd.topographic_wetness_index, min_slope=args.min_slope)
 
 
+@_tool
 def stream_power_index() -> None:
     parser = _parser(
         "Calculate the stream power index, which is the erosive power of flowing water"
@@ -301,6 +362,7 @@ def stream_power_index() -> None:
     _write_index(parser.parse_args(), rd.stream_power_index)
 
 
+@_tool
 def info() -> None:
     parser = _parser("Display information about a raster")
     parser.add_argument("raster", help="Raster to inspect")
@@ -333,8 +395,9 @@ def info() -> None:
         rd.show(raster.cells, nodata=raster.nodata, cmap=args.cmap, vmin=args.vmin, vmax=args.vmax)
 
 
+@_tool
 def compare() -> None:
-    parser = _parser("Compare two rasters. Exits with status 1 if they differ.")
+    parser = _parser("Compare two rasters. The exit status is 0 if they're the same and 1 if they differ.")
     parser.add_argument("raster1")
     parser.add_argument("raster2")
     args = parser.parse_args()
@@ -359,32 +422,30 @@ def compare() -> None:
     if a.nodata != b.nodata and not (
         a.nodata is not None and b.nodata is not None and np.isnan([a.nodata, b.nodata]).all()
     ):
-        report("NoData differs")
+        report("NoData values differ")
     if a.transform != b.transform:
-        report("Geotransform differs")
+        report("Geotransforms differ")
     if a.crs != b.crs:
-        report("Projection differs")
+        report("Projections differ")
     if a.cells.shape != b.cells.shape:
         report("Dimensions differ")
         sys.exit(1)
 
     nodata_a, nodata_b = a.is_nodata, b.is_nodata
-    if np.any(nodata_a != nodata_b):
-        report("Locations of NoData cells differ")
     both = ~nodata_a & ~nodata_b
     # Converting 64-bit integers to float64 would round them. Subtracting their parts is
     # only zero if they're equal.
     (high_a, low_a), (high_b, low_b) = parts(a.cells[both]), parts(b.cells[both])
     diff = np.abs((high_a - high_b) + (low_a - low_b))
-    # Infinite cells which are equal have a difference of NaN
-    diff = diff[~np.isnan(diff)]
+    diff[np.isnan(diff)] = 0  # Infinite cells which are equal
+    count = np.count_nonzero(nodata_a != nodata_b) + np.count_nonzero(diff)
+    print(f"Number of cells which differ = {count}")
     if diff.size > 0:
-        differs = differs or bool(diff.max() > 0)
-        print(f"Absolute Max difference: {diff.max():10.6}")
-        print(f"Absolute Min difference: {diff.min():10.6}")
+        greatest = diff.max()
         # Scale the differences so that squaring or summing them can't overflow or underflow
-        scale = diff.max() if 0 < diff.max() < np.inf else 1.0
+        scale = greatest if 0 < greatest < np.inf else 1.0
         scaled = diff / scale
-        print(f"Absolute Avg difference: {scale * scaled.mean():10.6}")
-        print(f"RMS difference:          {scale * np.sqrt(np.mean(scaled**2)):10.6}")
-    sys.exit(int(differs))
+        print(f"Greatest difference = {greatest:.6g}")
+        print(f"Mean difference = {scale * scaled.mean():.6g}")
+        print(f"RMS difference = {scale * np.sqrt(np.mean(scaled**2)):.6g}")
+    sys.exit(int(differs or count > 0))

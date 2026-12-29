@@ -133,7 +133,7 @@ Language          Command
 ================= ==================================================================
 Python            `richdem.flow_directions_least_cost(dem)`
 C++               `richdem::flow_directions_least_cost()`
-Command line      `rd_least_cost_flowdirs`
+Command line      `rd_flow_directions_least_cost`
 ================= ==================================================================
 
 

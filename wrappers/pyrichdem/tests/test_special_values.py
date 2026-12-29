@@ -35,7 +35,17 @@ def flowdirs(dem, nodata):
 # name: (function, value of NoData cells, type of the output)
 FUNCTIONS = {
     "fill_depressions": (rd.fill_depressions, SAME, SAME),
+    "fill_small_depressions": (
+        lambda d, nd: rd.fill_small_depressions(d, 3, nd),
+        SAME,
+        SAME,
+    ),
     "breach_depressions": (rd.breach_depressions, SAME, SAME),
+    "breach_depressions_selective": (
+        lambda d, nd: rd.breach_depressions_selective(d, 3, 9, nd),
+        SAME,
+        SAME,
+    ),
     "slope": (lambda d, nd: rd.slope(d, nodata=nd), np.nan, np.float32),
     "aspect": (lambda d, nd: rd.aspect(d, nodata=nd), np.nan, np.float32),
     "curvature": (lambda d, nd: rd.curvature(d, nodata=nd), np.nan, np.float32),
@@ -46,6 +56,7 @@ FUNCTIONS = {
         -1,
         np.float64,
     ),
+    "flow_directions_d8": (rd.flow_directions_d8, 255, np.uint8),
     "flow_directions_least_cost": (rd.flow_directions_least_cost, 255, np.uint8),
     "watersheds": (rd.watersheds, -1, np.int32),
     "ocean_from_edge": (lambda d, nd: rd.ocean_from_edge(d, 3, nd), True, bool),
@@ -306,8 +317,9 @@ def test_compare_types(monkeypatch, capsys, a, b, difference):
         with pytest.raises(SystemExit) as error:
             cli.compare()
         assert error.value.code == int(difference != 0)
-        line = capsys.readouterr().out.splitlines()[0]
-        assert line == f"Absolute Max difference: {float(difference):10.6}"
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[0] == f"Number of cells which differ = {int(difference != 0)}"
+        assert lines[1] == f"Greatest difference = {float(difference):.6g}"
 
 
 @pytest.mark.parametrize("size", (0, 1e-320, 1e-200, 1, 1e200, 1.5e308, np.inf))
@@ -325,8 +337,9 @@ def test_compare_statistics(monkeypatch, capsys, size):
     with pytest.raises(SystemExit) as error:
         cli.compare()
     assert error.value.code == int(size != 0)
-    statistics = [float(x.split()[-1]) for x in capsys.readouterr().out.splitlines()]
-    assert len(statistics) == 4
+    count, *statistics = [float(x.split()[-1]) for x in capsys.readouterr().out.splitlines()]
+    assert count == (4 if size else 0)
+    assert len(statistics) == 3
     np.testing.assert_allclose(statistics, size, rtol=1e-3)
 
 

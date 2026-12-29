@@ -54,8 +54,6 @@ int perform_algorithm(
   accum.set_no_data(ACCUM_NO_DATA);
   flow_accumulation(props.data(), view(accum));
 
-  accum.scale(raster.meta.cell_size().area());
-
   write_raster(output, accum, raster.meta, analysis);
 
   return 0;
@@ -64,12 +62,12 @@ int perform_algorithm(
 #include "router.hpp"
 
 int main(int argc, char** argv) {
-  CLI::App app("Calculate the area which is upstream of each cell");
+  CLI::App app("Calculate the number of cells whose flow passes through each cell");
 
   std::string input;
   std::string output;
   app.add_option("input", input, "Elevation model")->required();
-  app.add_option("output", output, "Area upstream of each cell")->required();
+  app.add_option("output", output, "Number of cells upstream of each cell, including itself")->required();
 
   std::string method;
   app.add_option("-m,--method", method, "How to apportion flow")->required()->check(CLI::IsMember(METHODS));

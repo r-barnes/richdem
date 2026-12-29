@@ -66,7 +66,7 @@ Language          Command
 ================= ==============================
 Python            `richdem.fill_depressions(dem)`
 C++               `richdem::fill_depressions(...)`
-Command line      `rd_depression_filling`
+Command line      `rd_fill_depressions`
 ================= ==============================
 
 +----------------+--------------------------------------+
@@ -123,7 +123,7 @@ Language          Command
 ================= ============================================
 Python            `richdem.fill_depressions_epsilon(dem)`
 C++               `richdem::fill_depressions_epsilon(...)`
-Command line      `rd_depression_filling --gradient`
+Command line      `rd_fill_depressions --gradient`
 ================= ============================================
 
 +-------------------+--------------------------------------------+
@@ -134,3 +134,19 @@ Command line      `rd_depression_filling --gradient`
 |                   | - May create elevated regions              |
 |                   | - Success may depend on data type          |
 +-------------------+--------------------------------------------+
+
+
+
+Filling Small Depressions
+----------------------------
+
+Small depressions are often errors, whereas large ones are often real. Only filling
+depressions which have at most a given number of cells leaves the large ones alone.
+
+================= ===============================================
+Language          Command
+================= ===============================================
+Python            `richdem.fill_small_depressions(dem, max_size)`
+C++               `richdem::fill_small_depressions(...)`
+Command line      `rd_fill_depressions --max-size`
+================= ===============================================

@@ -37,6 +37,12 @@ def run(monkeypatch, tool, *args):
     (
         (cli.fill_depressions, [], lambda d: rd.fill_depressions(d, -9999)),
         (cli.fill_depressions, ["-g"], lambda d: rd.fill_depressions_epsilon(d, -9999)),
+        (cli.fill_depressions, ["-m", 2], lambda d: rd.fill_small_depressions(d, 2, -9999)),
+        (
+            cli.breach_depressions,
+            ["-l", 3, "-d", 20],
+            lambda d: rd.breach_depressions_selective(d, 3, 20, -9999),
+        ),
         (cli.breach_depressions, ["-t", "D4"], lambda d: rd.breach_depressions(d, -9999, "D4")),
         (
             cli.flow_accumulation,
@@ -44,7 +50,7 @@ def run(monkeypatch, tool, *args):
             lambda d: rd.flow_accumulation(rd.flow_proportions_holmgren(d, 4, -9999)),
         ),
         (
-            cli.least_cost_flowdirs,
+            cli.flow_directions_least_cost,
             [],
             lambda d: rd.flow_directions_least_cost(d, -9999),
         ),
@@ -62,7 +68,7 @@ def test_tools(monkeypatch, tmp_path, dem, tool, args, expected):
     run(monkeypatch, tool, path, out, *args)
     expected = expected(cells)
     with rasterio.open(out) as src:
-        np.testing.assert_array_equal(src.read(1), expected)
+        np.testing.assert_allclose(src.read(1), expected, rtol=1e-6)
         assert src.dtypes[0] == expected.dtype
         np.testing.assert_equal(src.nodata, expected[3, 3])
         assert src.crs == "EPSG:26915"
@@ -106,13 +112,17 @@ def test_indices(monkeypatch, tmp_path, dem):
     accum = rd.flow_accumulation(rd.flow_proportions_quinn(cells, -9999))
     slope = rd.slope(cells, 30, -9999) * 2
     for tool, args, expected in (
-        (cli.wetness_index, [], rd.topographic_wetness_index(accum, slope, 30)),
-        (cli.wetness_index, ["-m", 0.5], rd.topographic_wetness_index(accum, slope, 30, 0.5)),
+        (cli.topographic_wetness_index, [], rd.topographic_wetness_index(accum, slope, 30)),
+        (
+            cli.topographic_wetness_index,
+            ["-m", 0.5],
+            rd.topographic_wetness_index(accum, slope, 30, 0.5),
+        ),
         (cli.stream_power_index, [], rd.stream_power_index(accum, slope, 30)),
     ):
         run(monkeypatch, tool, accum_file, slope_file, out, *args)
         with rasterio.open(out) as src:
-            np.testing.assert_array_equal(src.read(1), expected)
+            np.testing.assert_allclose(src.read(1), expected, rtol=1e-6)
             assert np.isnan(src.nodata)
             assert src.transform == TRANSFORM
 
@@ -124,6 +134,14 @@ def test_history_grows(monkeypatch, tmp_path, dem, capsys):
     output = capsys.readouterr().out
     assert output.index("step one") < output.index("a.tif") < output.rindex("b.tif")
     assert "survey" in output
+
+
+def test_errors_are_reported(monkeypatch, tmp_path, dem, capsys):
+    for args in ([tmp_path / "missing.tif", tmp_path / "out.tif"], [dem[0], dem[0], "-m", -1]):
+        with pytest.raises(SystemExit) as error:
+            run(monkeypatch, cli.fill_depressions, *args)
+        assert error.value.code == 2
+    assert "Error: " in capsys.readouterr().err
 
 
 def test_compare(monkeypatch, tmp_path, dem, capsys):

@@ -211,6 +211,28 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
+  m.def("fill_small_depressions", [](const py::array &dem, uint64_t max_size, const py::object &no_data, Topology topology){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      using T = CellType<decltype(in)>;
+      auto out = new_grid<T>(in);
+      const auto iv = view(in);
+      const auto ov = mutable_view(out);
+      { py::gil_scoped_release release; fill_small_depressions<T>(iv, ov, max_size, nd, topology); }
+      return out;
+    });
+  });
+
+  m.def("breach_depressions_selective", [](const py::array &dem, uint32_t max_length, double max_depth, const py::object &no_data, Topology topology){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      using T = CellType<decltype(in)>;
+      auto out = new_grid<T>(in);
+      const auto iv = view(in);
+      const auto ov = mutable_view(out);
+      { py::gil_scoped_release release; breach_depressions_selective<T>(iv, ov, max_length, max_depth, nd, topology); }
+      return out;
+    });
+  });
+
   m.def("has_depressions", [](const py::array &dem, const py::object &no_data, Topology topology){
     return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
       using T = CellType<decltype(in)>;
@@ -278,6 +300,16 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
+  m.def("flow_directions_d8", [](const py::array &dem, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      auto flowdirs = new_grid<uint8_t>(in);
+      const auto iv = view(in);
+      const auto fv = mutable_view(flowdirs);
+      { py::gil_scoped_release release; flow_directions_d8(iv, fv, nd); }
+      return flowdirs;
+    });
+  });
+
   m.def("flow_directions_least_cost", [](const py::array &dem, const py::object &no_data){
     return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
       auto flowdirs = new_grid<uint8_t>(in);
@@ -314,6 +346,24 @@ PYBIND11_MODULE(_richdem, m) {
     const auto ov = mutable_view(out);
     { py::gil_scoped_release release; stream_power_index(av, sv, ov, CellSize{cell_x, cell_y}); }
     return out;
+  });
+
+  m.def("surface_area", [](const py::array &dem, double cell_x, double cell_y, double z_scale, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      const auto iv = view(in);
+      double ret;
+      { py::gil_scoped_release release; ret = surface_area(iv, CellSize{cell_x, cell_y}, z_scale, nd); }
+      return py::float_(ret);
+    });
+  });
+
+  m.def("perimeter", [](const py::array &dem, double cell_x, double cell_y, const py::object &no_data){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      const auto iv = view(in);
+      double ret;
+      { py::gil_scoped_release release; ret = perimeter(iv, CellSize{cell_x, cell_y}, nd); }
+      return py::float_(ret);
+    });
   });
 
   m.def("slope", [](const py::array &dem, double cell_x, double cell_y, const py::object &no_data){

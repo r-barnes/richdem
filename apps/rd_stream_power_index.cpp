@@ -9,11 +9,12 @@
 int main(int argc, char** argv) {
   CLI::App app("Calculate the stream power index, which is the erosive power of flowing water");
 
-  std::string area;
+  std::string accumulation;
   std::string slope;
   std::string output;
-  app.add_option("area", area, "Area upstream of each cell, from rd_flow_accumulation.exe")->required();
-  app.add_option("slope", slope, "Slopes, from rd_terrain_property.exe --attrib slope_riserun")->required();
+  app.add_option("accumulation", accumulation, "Number of cells upstream of each cell, from rd_flow_accumulation.exe")
+      ->required();
+  app.add_option("slope", slope, "Slopes, from rd_terrain_attribute.exe --attrib slope_riserun")->required();
   app.add_option("output", output, "specific catchment area * slope")->required();
 
   CLI11_PARSE(app, argc, argv);
@@ -21,7 +22,11 @@ int main(int argc, char** argv) {
   const std::string analysis = richdem::print_richdem_header(argc, argv);
 
   return write_flow_index(
-      area, slope, output, analysis, [](const auto& accum, const auto& gradient, const auto& out, const auto cell) {
+      accumulation,
+      slope,
+      output,
+      analysis,
+      [](const auto& accum, const auto& gradient, const auto& out, const auto cell) {
         richdem::stream_power_index(accum, gradient, out, cell);
       });
 }

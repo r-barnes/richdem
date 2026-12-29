@@ -32,22 +32,25 @@ from .plot import show
 __version__: str = _richdem.version
 
 __all__ = [
+    "NO_VALUE",
+    "OCEAN",
     "Depression",
     "DepressionHierarchy",
     "Depressions",
-    "NO_VALUE",
-    "OCEAN",
     "aspect",
     "breach_depressions",
+    "breach_depressions_selective",
     "check_flow_proportions",
     "curvature",
     "d8_from_arcgis",
     "depression_hierarchy",
     "fill_depressions",
     "fill_depressions_epsilon",
+    "fill_small_depressions",
     "fill_spill_merge",
     "flow_accumulation",
     "flow_accumulation_from_d8",
+    "flow_directions_d8",
     "flow_directions_least_cost",
     "flow_proportions_d4",
     "flow_proportions_d8",
@@ -59,6 +62,7 @@ __all__ = [
     "flow_proportions_rho8",
     "has_depressions",
     "ocean_from_edge",
+    "perimeter",
     "perlin_terrain",
     "planform_curvature",
     "profile_curvature",
@@ -66,6 +70,7 @@ __all__ = [
     "show",
     "slope",
     "stream_power_index",
+    "surface_area",
     "topographic_wetness_index",
     "watersheds",
 ]
@@ -171,6 +176,32 @@ def fill_depressions_epsilon(
     return _richdem.fill_depressions_epsilon(dem, _nodata(nodata, dem.dtype), topo)
 
 
+def fill_small_depressions(
+    dem: np.ndarray, max_size: int, nodata: Optional[Number] = None, topology: str = "D8"
+) -> np.ndarray:
+    """Fill depressions, but only if they're small.
+
+    A depression is a connected set of cells which are lower than the level at which
+    water escapes from them. Those which share an outlet are measured separately.
+
+    Args:
+        dem: Elevations
+        max_size: Greatest number of cells in a depression which is filled
+        nodata: Value of cells which aren't part of the terrain. Water can drain
+            into these.
+        topology: Whether water can move to all 8 neighbours (``D8``) or only the
+            4 which share an edge (``D4``)
+
+    Returns:
+        Elevations without small depressions
+    """
+    dem = _grid(dem, "DEM")
+    topo = _choice(_richdem.Topology, topology, "topology")
+    if max_size < 0:
+        raise ValueError("max_size must not be negative")
+    return _richdem.fill_small_depressions(dem, max_size, _nodata(nodata, dem.dtype), topo)
+
+
 def breach_depressions(
     dem: np.ndarray,
     nodata: Optional[Number] = None,
@@ -193,6 +224,42 @@ def breach_depressions(
     dem = _grid(dem, "DEM")
     topo = _choice(_richdem.Topology, topology, "topology")
     return _richdem.breach_depressions(dem, _nodata(nodata, dem.dtype), topo)
+
+
+def breach_depressions_selective(
+    dem: np.ndarray,
+    max_length: int,
+    max_depth: float,
+    nodata: Optional[Number] = None,
+    topology: str = "D8",
+) -> np.ndarray:
+    """Breach only those depressions which don't need a long or deep channel.
+
+    Other depressions remain. To eliminate them, use :py:func:`fill_depressions` on the
+    result.
+
+    Args:
+        dem: Elevations
+        max_length: Greatest number of cells in a channel, including the one at the
+            bottom of the depression
+        max_depth: Greatest amount by which a cell can be lowered. Can be ``np.inf``.
+        nodata: Value of cells which aren't part of the terrain. Water can drain
+            into these.
+        topology: Whether water can move to all 8 neighbours (``D8``) or only the
+            4 which share an edge (``D4``)
+
+    Returns:
+        Elevations with fewer depressions
+    """
+    dem = _grid(dem, "DEM")
+    topo = _choice(_richdem.Topology, topology, "topology")
+    if max_length < 0:
+        raise ValueError("max_length must not be negative")
+    # No channel can be longer than this, since grids can't have so many cells
+    max_length = min(max_length, 2**32 - 1)
+    return _richdem.breach_depressions_selective(
+        dem, max_length, float(max_depth), _nodata(nodata, dem.dtype), topo
+    )
 
 
 def has_depressions(
@@ -447,6 +514,26 @@ def flow_accumulation_from_d8(
     )
 
 
+def flow_directions_d8(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
+    """Determine the direction in which each cell drains, including those of flats.
+
+    Each cell drains to the steepest of its 8 neighbours. Cells in flats drain towards
+    the flat's outlet. Fill or breach depressions first, or see
+    :py:func:`flow_directions_least_cost`.
+
+    Args:
+        dem: Elevations
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``uint8`` array in which 1-8 indicate flow to the corresponding neighbour and 0
+        indicates no flow. Cells on the edge of the grid direct flow off of it. NoData
+        cells are ``255``.
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.flow_directions_d8(dem, _nodata(nodata, dem.dtype))
+
+
 def flow_directions_least_cost(dem: np.ndarray, nodata: Optional[Number] = None) -> np.ndarray:
     """Determine where each cell drains without altering the terrain.
 
@@ -689,6 +776,47 @@ def stream_power_index(
     accumulation = _grid(accumulation, "accumulation", dtype=np.float64)
     slope = _grid(slope, "slope", dtype=np.float32)
     return _richdem.stream_power_index(accumulation, slope, *_cell_size(cell_size))
+
+
+def surface_area(
+    dem: np.ndarray,
+    cell_size: Union[float, Sequence[float]] = 1,
+    z_scale: float = 1,
+    nodata: Optional[Number] = None,
+) -> float:
+    """Calculate the surface area of the terrain, accounting for its slopes.
+
+    From Jenness (2004).
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, or its ``(width, height)``
+        z_scale: Number of horizontal units in a vertical unit
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        Area in square horizontal units
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.surface_area(
+        dem, *_cell_size(cell_size), float(z_scale), _nodata(nodata, dem.dtype)
+    )
+
+
+def perimeter(
+    dem: np.ndarray,
+    cell_size: Union[float, Sequence[float]] = 1,
+    nodata: Optional[Number] = None,
+) -> float:
+    """Calculate the length of the terrain's border with NoData and the edge of the grid.
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, or its ``(width, height)``
+        nodata: Value of cells which aren't part of the terrain
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.perimeter(dem, *_cell_size(cell_size), _nodata(nodata, dem.dtype))
 
 
 @dataclass(frozen=True)

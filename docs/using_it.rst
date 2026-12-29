@@ -33,19 +33,27 @@ package:
 
     pip install ".[cli]"
 
-========================= =====================================================
-Tool                      Purpose
-========================= =====================================================
-`rd_depression_filling`   Fill depressions
-`rd_breach_depressions`   Breach depressions
-`rd_flow_accumulation`    Calculate flow accumulation
-`rd_terrain_attribute`    Calculate slope, aspect, or curvature
-`rd_info`                 Display a raster's metadata and processing history
-`rd_compare`              Compare two rasters
-========================= =====================================================
+================================ ========================================================
+Tool                             Purpose
+================================ ========================================================
+`rd_fill_depressions`            Fill depressions
+`rd_breach_depressions`          Breach depressions
+`rd_flow_accumulation`           Calculate flow accumulation
+`rd_flow_directions_least_cost`  Determine flow directions without altering the terrain
+`rd_watersheds`                  Label watersheds
+`rd_terrain_attribute`           Calculate slope, aspect, or curvature
+`rd_topographic_wetness_index`   Calculate where water tends to gather
+`rd_stream_power_index`          Calculate the erosive power of flowing water
+`rd_compare`                     Compare two rasters
+`rd_info`                        Display a raster's metadata and processing history
+================================ ========================================================
 
 Run a tool with `--help` to see its arguments. Outputs have the projection,
 geotransform, and other metadata of the input.
+
+Compiling RichDEM's C++ code produces versions of these tools whose names end with
+`.exe`, except for `rd_info`, along with many others. Tools with the same name accept the
+same arguments and give the same results.
 
 
 

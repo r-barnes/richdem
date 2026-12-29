@@ -410,6 +410,52 @@ def test_least_cost_directions(case):
         assert accum.flat[outlet] == (labels == label).sum()
 
 
+def test_small_depressions():
+    dem = np.array([[9] * 6, [9, 1, 9, 2, 3, 9], [9] * 6])
+    np.testing.assert_array_equal(rd.fill_small_depressions(dem, 1)[1], [9, 9, 9, 2, 3, 9])
+    np.testing.assert_array_equal(rd.fill_small_depressions(dem, 0), dem)
+    np.testing.assert_array_equal(rd.fill_small_depressions(dem, 2), rd.fill_depressions(dem))
+    with pytest.raises(ValueError, match="negative"):
+        rd.fill_small_depressions(dem, -1)
+
+
+def test_selective_breaching():
+    dem = np.array([[9] * 5, [9, 2, 2, 5, 0], [9] * 5])
+    for limits, expected in (((2, 3), 2), ((2**40, np.inf), 2), ((1, 3), 5), ((2, 2), 5)):
+        assert rd.breach_depressions_selective(dem, *limits)[1, 3] == expected
+    for limits in ((-1, 3), (2, -1), (2, np.nan)):
+        with pytest.raises(ValueError):
+            rd.breach_depressions_selective(dem, *limits)
+
+
+def test_d8_directions(case):
+    dem, valid = case
+    dem = no_flats(dem, valid)
+    flowdirs = rd.flow_directions_d8(dem, nodata=-9999)
+    assert (flowdirs[~valid] == 255).all()
+    # Unlike flow proportions, directions can lead off of the grid
+    inside = valid & ~ref.edge_mask(dem.shape)
+    props = rd.flow_proportions_d8(dem, nodata=-9999)
+    expected = np.where(props[:, :, 0] == 0, np.argmax(props[:, :, 1:], axis=2) + 1, 0)
+    np.testing.assert_array_equal(flowdirs[inside], expected[inside])
+
+
+def test_surface_area_and_perimeter():
+    # A plane which rises by 3 for every 4 units to the east
+    dem = np.tile(np.arange(6.0), (5, 1))
+    area = rd.surface_area(dem, cell_size=(4, 2), z_scale=3)
+    flat = rd.surface_area(np.zeros((5, 6)), cell_size=(4, 2))
+    assert flat == pytest.approx(5 * 6 * 8)
+    assert flat < area < flat * 1.25 + 1e-9
+    assert rd.perimeter(dem, cell_size=(4, 2)) == 2 * (6 * 4 + 5 * 2)
+    dem[2, 2] = np.nan
+    assert rd.perimeter(dem, cell_size=(4, 2), nodata=np.nan) == 2 * (6 * 4 + 5 * 2) + 2 * (4 + 2)
+    for function in (rd.surface_area, rd.perimeter):
+        with pytest.raises(ValueError):
+            function(dem, cell_size=0, nodata=np.nan)
+        assert function(np.full((3, 3), 7), nodata=7) == 0
+
+
 def test_least_cost_directions_leave_depressions():
     dem = [
         [9, 9, 9, 9, 9],

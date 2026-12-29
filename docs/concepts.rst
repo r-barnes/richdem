@@ -89,7 +89,7 @@ For instance, after running
 
 .. code-block:: bash
 
-    rd_depression_filling beauford.tif filled.tif --gradient
+    rd_fill_depressions beauford.tif filled.tif --gradient
     rd_flow_accumulation  filled.tif   accum.tif  --method D8
 
 the processing history can be viewed using either of these commands:

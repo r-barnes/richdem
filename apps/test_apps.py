@@ -69,7 +69,7 @@ def dem(tmp_path):
 
 def test_flood(tmp_path, dem):
     out = tmp_path / "out.tif"
-    run("rd_depressions_flood", dem, out)
+    run("rd_fill_depressions", dem, out)
     expected = np.full((3, 6), 9.0)
     expected[1, 3:5] = 3  # The 3 drains into NoData
     expected[2, 5] = np.nan
@@ -79,7 +79,7 @@ def test_flood(tmp_path, dem):
 def test_flood_small(tmp_path):
     dem = write(tmp_path / "dem.tif", [[9] * 6, [9, 1, 9, 2, 3, 9], [9] * 6])
     out = tmp_path / "out.tif"
-    run("rd_depressions_flood", dem, out, "--max-size", 1)
+    run("rd_fill_depressions", dem, out, "--max-size", 1)
     np.testing.assert_array_equal(read(out)[1], [9, 9, 9, 2, 3, 9])
 
 
@@ -90,7 +90,7 @@ def test_mask_and_has(tmp_path, dem):
         read(out), [[0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 0], [0, 0, 0, 0, 0, np.nan]]
     )
     assert "m Depressions found." in run("rd_depressions_has", dem)
-    run("rd_depressions_flood", dem, out)
+    run("rd_fill_depressions", dem, out)
     assert "m No depressions found." in run("rd_depressions_has", out)
 
 
@@ -107,7 +107,7 @@ def test_breach(tmp_path):
         (["-l", 1, "-d", 3], unchanged),
         (["-d", 2], unchanged),
     ]:
-        run("rd_depressions_breach", dem, out, *limits)
+        run("rd_breach_depressions", dem, out, *limits)
         np.testing.assert_array_equal(read(out)[1], expected)
 
 
@@ -146,7 +146,7 @@ METHODS = [
 @pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("nodata,dtype", [(N, "float32"), (np.nan, "float64"), (255, "uint8")])
 def test_flow_accumulation(tmp_path, method, nodata, dtype):
-    # A valley which drains to the south. Areas account for the size of the cells.
+    # A valley which drains to the south. The result is a number of cells, whatever their size.
     y, x = np.mgrid[:20, :11]
     cells = 100.0 - y + 5 * abs(x - 5)
     cells[0, 0] = nodata
@@ -157,8 +157,8 @@ def test_flow_accumulation(tmp_path, method, nodata, dtype):
         assert src.nodata == -1
         a = src.read(1)
     assert a[0, 0] == -1 and (a == -1).sum() == 1
-    assert a[0, 10] == 4  # The highest cell only receives its own flow
-    assert a[19, 5] == a[19].max() > 4 * 50
+    assert a[0, 10] == 1  # The highest cell only receives its own flow
+    assert a[19, 5] == a[19].max() > 50
 
 
 def test_seed(tmp_path):
@@ -179,11 +179,13 @@ def test_seed(tmp_path):
         ("rd_flow_accumulation", ["-m", "Holmgren"]),
         ("rd_flow_accumulation", ["-m", "D8", "-e", 4]),
         ("rd_flow_accumulation", ["-m", "D8", "-s", 4]),
-        ("rd_terrain_property", []),
-        ("rd_terrain_property", ["-a", "steepness"]),
-        ("rd_terrain_property", ["-a", "aspect", "-z", 0]),
-        ("rd_depressions_breach", ["-d", -1]),
-        ("rd_depressions_flood", ["-m", -1]),
+        ("rd_terrain_attribute", []),
+        ("rd_terrain_attribute", ["-a", "steepness"]),
+        ("rd_terrain_attribute", ["-a", "aspect", "-z", 0]),
+        ("rd_breach_depressions", ["-d", -1]),
+        ("rd_fill_depressions", ["-m", -1]),
+        ("rd_fill_depressions", ["-m", 1, "-g"]),
+        ("rd_fill_depressions", ["-t", "D6"]),
         ("rd_depressions_mask", ["surplus"]),
     ],
 )
@@ -236,9 +238,9 @@ def test_terrain_properties(tmp_path):
         ("slope_radians", np.arctan(slope)),
         ("aspect", 270),
     ]:
-        run("rd_terrain_property", dem, out, "-a", attribute, "-z", 3)
+        run("rd_terrain_attribute", dem, out, "-a", attribute, "-z", 3)
         np.testing.assert_allclose(read(out)[1:-1, 1:-1], expected, rtol=1e-6)
-    error = run("rd_terrain_property", dem, out, "-a", "curvature", fails=True)
+    error = run("rd_terrain_attribute", dem, out, "-a", "curvature", fails=True)
     assert "square cells" in error
 
     # Curvature of a trough: z=x^2, so the second derivative is 2 in one direction
@@ -248,7 +250,7 @@ def test_terrain_properties(tmp_path):
         ("planform_curvature", 0),
         ("profile_curvature", 100 * 2 * 3),
     ]:
-        run("rd_terrain_property", dem, out, "-a", attribute, "-z", 3)
+        run("rd_terrain_attribute", dem, out, "-a", attribute, "-z", 3)
         # Exclude the bottom of the trough, which has no slope
         np.testing.assert_allclose(read(out)[1:-1, 1:-1], expected, rtol=1e-6)
 
@@ -260,7 +262,7 @@ def test_least_cost_flowdirs_and_watersheds(tmp_path):
     cells[0, 4] = 200
     dem = write(tmp_path / "dem.tif", cells, nodata=200, dtype="uint8")
     out = tmp_path / "out.tif"
-    run("rd_least_cost_flowdirs", dem, out)
+    run("rd_flow_directions_least_cost", dem, out)
     flowdirs = read(out)
     assert np.isnan(flowdirs[0, 4]) and np.isnan(flowdirs).sum() == 1
     assert flowdirs[1, 1] == 6
@@ -273,22 +275,22 @@ def test_least_cost_flowdirs_and_watersheds(tmp_path):
 
 @pytest.mark.parametrize("nodata", (-9999, np.nan))
 def test_flow_indices(tmp_path, nodata):
-    """Files can use any value of NoData. Areas are in square units, not cells."""
-    area = write(tmp_path / "area.tif", [[8, 16, nodata, 8]], nodata=nodata, cell=(2, 4))
+    """Files can use any value of NoData. Accumulations are in cells."""
+    area = write(tmp_path / "area.tif", [[1, 2, nodata, 1]], nodata=nodata, cell=(2, 4))
     slope = write(tmp_path / "slope.tif", [[0.5, 0, 1, nodata]], nodata=nodata, cell=(2, 4))
     out = tmp_path / "out.tif"
-    width = np.sqrt(8)
+    width = np.sqrt(8)  # Each cell has an area of 8
     none = np.nan
-    run("rd_wetness_index", area, slope, out)
+    run("rd_topographic_wetness_index", area, slope, out)
     expected = [[np.log(8 / width / 0.5), np.log(16 / width / 0.001), none, none]]
     np.testing.assert_allclose(read(out), expected, rtol=1e-6)
-    run("rd_wetness_index", area, slope, out, "-m", 0.1)
+    run("rd_topographic_wetness_index", area, slope, out, "-m", 0.1)
     expected[0][1] = np.log(16 / width / 0.1)
     np.testing.assert_allclose(read(out), expected, rtol=1e-6)
     run("rd_stream_power_index", area, slope, out)
     np.testing.assert_allclose(read(out), [[8 / width * 0.5, 0, none, none]], rtol=1e-6)
     wide = write(tmp_path / "wide.tif", [[1, 2, 3, 4, 5]])
-    assert "dimensions" in run("rd_wetness_index", area, wide, out, fails=True)
+    assert "dimensions" in run("rd_topographic_wetness_index", area, wide, out, fails=True)
 
 
 def test_surface_area(tmp_path):
@@ -328,7 +330,10 @@ def test_no_data(tmp_path):
     run("rd_no_data", dem, out, fails=True)
 
 
-@pytest.mark.parametrize("dtype,value", [("uint8", 300), ("uint8", -1), ("int16", 1.5), ("int32", "nan"), ("float32", 1e300)])
+@pytest.mark.parametrize(
+    "dtype,value",
+    [("uint8", 300), ("uint8", -1), ("int16", 1.5), ("int32", "nan"), ("float32", 1e300)],
+)
 def test_no_data_must_be_representable(tmp_path, dtype, value):
     out = tmp_path / "out.tif"
     dem = write(tmp_path / "dem.tif", [[1, 2]], nodata=None, dtype=dtype)
@@ -404,6 +409,21 @@ def test_inspect(tmp_path):
     run("rd_raster_inspect", dem, 1, 2, fails=True)
 
 
+def compare(a, b, differ):
+    ret = subprocess.run([APPS / "rd_compare.exe", a, b], capture_output=True, text=True)
+    assert ret.returncode == int(differ), ret.stdout + ret.stderr
+    return ret.stdout
+
+
+def test_compare_statistics(tmp_path):
+    a = write(tmp_path / "a.tif", [[1, 2, 3, N]])
+    b = write(tmp_path / "b.tif", [[1, 5, 7, N]])
+    out = compare(a, b, differ=True).splitlines()[-4:]
+    assert [float(x.split(" = ")[1]) for x in out] == [2, 4, 2.33333, 2.88675]
+    assert "Dimensions differ" in compare(a, write(tmp_path / "c.tif", [[1]]), differ=True)
+    run("rd_compare", a, tmp_path / "missing.tif", fails=True)
+
+
 @pytest.mark.parametrize(
     "a,b,differ",
     [
@@ -423,8 +443,8 @@ def test_compare_types(tmp_path, a, b, differ):
         for i, (dtype, value) in enumerate((a, b))
     ]
     for pair in (files, files[::-1]):
-        out = run("rd_compare", *pair)
-        assert f"Number of values which differ = {differ}" in out
+        out = compare(*pair, differ=bool(differ))
+        assert f"Number of cells which differ = {differ}" in out
         assert "NoData values differ" not in out
 
 
@@ -435,8 +455,8 @@ def test_compare_no_data(tmp_path):
 
     a = file("a.tif", np.nan)
     b = file("b.tif", -9999, "int16")
-    out = run("rd_compare", a, b)
+    out = compare(a, b, differ=True)
     assert "NoData values differ" in out
-    assert "Number of values which differ = 0" in out  # Cells are NoData in both
-    assert "NoData values differ" not in run("rd_compare", b, file("c.tif", -9999))
-    assert "NoData values differ" in run("rd_compare", b, file("c.tif", None))
+    assert "Number of cells which differ = 0" in out  # Cells are NoData in both
+    assert "NoData values differ" not in compare(b, file("c.tif", -9999), differ=False)
+    assert "NoData values differ" in compare(b, file("c.tif", None), differ=True)

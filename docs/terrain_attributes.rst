@@ -208,7 +208,7 @@ Language          Command
 ================= ==================================================
 Python            `richdem.topographic_wetness_index(accum, slope)`
 C++               `richdem::topographic_wetness_index(...)`
-Command line      `rd_wetness_index`
+Command line      `rd_topographic_wetness_index`
 ================= ==================================================
 
 

@@ -62,7 +62,7 @@ C++:
   `flat_resolution_dinf.hpp`, `communication_threads.hpp`, `iterators.hpp`, and
   `conversion.hpp`. Use `flow_accumulation_from_d8()` in place of `d8_flow_accum()`.
 * The interface has gained `fill_small_depressions()`, `breach_depressions_selective()`,
-  `flow_directions_d8()`, `surface_area()`, and `perimeter()`.
+  `flow_directions_d8()`, `surface_area()`, and `perimeter()`. They're available in Python too.
 * `flow_directions_least_cost()` and `watersheds()` replace
   `priority_flood_flowdirs_barnes2014()` and `priority_flood_watersheds_barnes2014()`.
   `topographic_wetness_index()` and `stream_power_index()` replace `ta_cti()` and `ta_spi()`.
@@ -75,9 +75,20 @@ C++:
   square cells.
 * Every app has `--help`. Choices and limits are named options: `--method`, `--exponent`, and
   `--seed` for `rd_flow_accumulation.exe`; `--attrib` and `--zscale` for
-  `rd_terrain_property.exe`; `--zscale` for `rd_surface_area.exe`; `--max-size` for
-  `rd_depressions_flood.exe`; `--max-length` and `--max-depth` for
-  `rd_depressions_breach.exe`; and `--flipH` and `--flipV` for `rd_raster_display.exe`.
+  `rd_terrain_attribute.exe`; `--zscale` for `rd_surface_area.exe`; `--max-size` for
+  `rd_fill_depressions.exe`; `--max-length` and `--max-depth` for
+  `rd_breach_depressions.exe`; and `--flipH` and `--flipV` for `rd_raster_display.exe`.
+* Apps have the same names, options, and results as the Python package's command-line tools:
+
+  | Old                         | New                         |
+  |-----------------------------|-----------------------------|
+  | `rd_depressions_flood.exe`  | `rd_fill_depressions.exe`   |
+  | `rd_depressions_breach.exe` | `rd_breach_depressions.exe` |
+  | `rd_terrain_property.exe`   | `rd_terrain_attribute.exe`  |
+
+* `rd_flow_accumulation.exe` counts cells, as the library and Python do. Previously, it
+  multiplied this by the area of a cell.
+* `rd_compare.exe` fails if the rasters differ and summarizes the differences.
 * CLI11 is updated to 2.6.2.
 * `rd_loop_check.exe` detects loops. Previously, it reported any path longer than the
   width of the grid.
@@ -98,7 +109,7 @@ C++:
 * `Lindsay2016()` and its modes are gone. Use `complete_breaching_lindsay2016()` or
   `selective_breaching_lindsay2016()`, followed by `fill_depressions_in_place()` or
   `fill_depressions_epsilon_in_place()` if need be. Constrained breaching has been removed since it
-  dug channels deeper than its limit. `rd_depressions_breach.exe` takes new arguments.
+  dug channels deeper than its limit. `rd_breach_depressions.exe` takes new arguments.
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
@@ -128,6 +139,10 @@ Python:
   Terrain attributes don't have a `zscale`: multiply slopes and curvatures instead.
 * Python 3.12 or later is required.
 * Wheels are published to PyPI for Linux, macOS, and Windows.
+* `rd_depression_filling` is now `rd_fill_depressions`. It can fill only small depressions and
+  `rd_breach_depressions` can limit the size of channels.
+* `rd_compare` displays the number of cells which differ, and no longer displays the least
+  difference.
 * The command-line tools require rasterio: `pip install 'richdem[cli]'`.
 * `rd_breach_depressions` saves its result. Previously, it saved its input.
 
