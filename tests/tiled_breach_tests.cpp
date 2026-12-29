@@ -183,6 +183,8 @@ Array2D<T> breach_tiles(
     tiles[t].resize(x1-x0, y1-y0);
     if(dem.has_no_data()){
       tiles[t].set_no_data(dem.no_data());
+    } else {
+      tiles[t].clear_no_data();
     }
     for(int y=y0;y<y1;y++)
     for(int x=x0;x<x1;x++)
@@ -376,6 +378,7 @@ void check_tiled_breach(){
 template<class T = int>
 Array2D<T> make_valley(const std::vector<int> &elevations){
   Array2D<T> dem(elevations.size(), 3, 1000);
+  dem.clear_no_data(); //It's -1 by default, which channels could reach
   for(size_t x=0;x<elevations.size();x++)
     dem(x,1) = elevations[x];
   return dem;
@@ -519,6 +522,141 @@ TEST_CASE("Sloping channels"){
   options.gradient = 1;
   auto integers    = make_valley(valley);
   CHECK_THROWS_AS(tiled::breach_depressions_with_limits<Topology::D8>(integers, options), std::invalid_argument);
+}
+
+
+
+TEST_CASE("Channels which can't be represented"){
+  //Calls each way of breaching
+  const auto for_functions = [](const auto &dem, const BreachOptions &options, const auto f){
+    using T = std::decay_t<decltype(dem(0))>;
+    f([=](){ auto d = dem; tiled::breach_depressions_with_limits<Topology::D4>(d, options); return d; });
+    f([=](){ return breach_tiles<Topology::D4, T>(dem, {0, 2, 4, dem.width()}, {0, dem.height()}, {false, false, false}, options); });
+    f([=](){ auto d = dem; selective_breaching_lindsay2016<Topology::D4>(d, options.length, options.depth, options.gradient); return d; });
+    f([=](){ auto d = dem; constrained_breaching_lindsay2016<Topology::D4>(d, options.length, options.depth, options.gradient); return d; });
+    f([=](){
+      const GridView<const T> in{dem.data(), dem.width(), dem.height()};
+      auto d = dem;
+      breach_depressions_constrained<T>(
+        in, {d.data(), d.width(), d.height()}, options.length, options.depth,
+        dem.has_no_data() ? NoData<T>(dem.no_data()) : std::nullopt, Topology::D4, options.gradient
+      );
+      return d;
+    });
+  };
+  const auto make = [](const auto wall, const std::vector<double> &valley){
+    Array2D<std::decay_t<decltype(wall)>> dem(valley.size(), 3, wall);
+    dem.clear_no_data();
+    for(size_t x=0;x<valley.size();x++)
+      dem(x,1) = valley[x];
+    return dem;
+  };
+
+  SUBCASE("Channels fall to where elevations aren't precise enough"){
+    for(const double depth: {std::numeric_limits<double>::infinity(), 2.1875}){
+      std::vector<double> valley = {-1048570, -1048575.9375, -1048575.9375, -1048574, -1048574, -1048576};
+      if(std::isinf(depth)){
+        valley.insert(valley.begin()+3, 2, -1048574);
+      }
+      BreachOptions options;
+      options.depth    = depth;
+      options.gradient = 0.125;
+      if(std::isinf(depth)){
+        for_functions(make(-1048570.f, valley), options, [](const auto breach){ CHECK_THROWS_AS(breach(), std::invalid_argument); });
+      }
+      auto selective = make(-1048570.f, valley);
+      CHECK_THROWS_AS(selective_breaching_lindsay2016<Topology::D4>(selective, 100, depth, 0.125), std::invalid_argument);
+      //Doubles are precise enough
+      for_functions(make(-1048570., valley), options, [](const auto breach){ CHECK_NOTHROW(breach()); });
+    }
+  }
+
+  SUBCASE("Gradients which are too large or small"){
+    BreachOptions options;
+    for(const double gradient: {1e308, 1e300, 1e-323}){
+      options.gradient = gradient;
+      for_functions(make(100., {100, 2, 2, 5, 4, 0}), options, [](const auto breach){ CHECK_THROWS_AS(breach(), std::invalid_argument); });
+    }
+    for(const double gradient: {1e30, 1e-45}){
+      options.gradient = gradient;
+      for_functions(make(100.f, {100, 2, 2, 5, 4, 0}), options, [](const auto breach){ CHECK_THROWS_AS(breach(), std::invalid_argument); });
+    }
+    options.gradient = 1e15;
+    for_functions(make(100.f, {100, 2, 2, 5, 4, 0}), options, [](const auto breach){
+      const auto dem = breach();
+      for(auto i=dem.i0();i<dem.size();i++)
+        CHECK(std::isfinite(dem(i)));
+    });
+  }
+
+  SUBCASE("Channels at the level of NoData"){
+    auto dem = make(9, {9, 2, 2, 6, 4, 0});
+    dem.set_no_data(3);
+    BreachOptions options;
+    options.depth = 3;
+    int errors = 0;
+    for_functions(dem, options, [&](const auto breach){
+      try {
+        const auto result = breach();
+        CHECK(count_differences(result, dem)==0); //Selective breaching does nothing
+      } catch (const std::invalid_argument &){
+        errors++;
+      }
+    });
+    CHECK(errors==4);
+    //With a gradient, any way of breaching makes new elevations
+    auto sloping = make(9., {9, 2, 2, 6, 4, 0});
+    sloping.set_no_data(1.5);
+    options.depth    = 100;
+    options.gradient = 0.5;
+    for_functions(sloping, options, [](const auto breach){ CHECK_THROWS_AS(breach(), std::invalid_argument); });
+    //The output isn't touched if there's an error
+    auto in_place = make(9, {9, 2, 2, 6, 4, 0});
+    const auto original = in_place;
+    const GridView<int> view{in_place.data(), in_place.width(), in_place.height()};
+    CHECK_THROWS_AS(
+      breach_depressions_constrained<int>({in_place.data(), in_place.width(), in_place.height()}, view, 100, 3, 3, Topology::D4),
+      std::invalid_argument
+    );
+    CHECK(count_differences(in_place, original)==0);
+  }
+
+  SUBCASE("There's only an error if the result has new NoData cells"){
+    std::mt19937 gen(48);
+    int errors = 0;
+    int fine   = 0;
+    for(int rep=0;rep<2000;rep++){
+      Array2D<double> dem(5+gen()%15, 5+gen()%15, 0);
+      dem.set_no_data(3.5);
+      for(auto i=dem.i0();i<dem.size();i++)
+        dem(i) = gen()%200==0 ? 3.5 : static_cast<double>(gen()%9);
+      BreachOptions options;
+      options.depth    = (gen()%12)/2.;
+      options.partial  = gen()%4!=0;
+      options.gradient = gen()%2 ? 0.5 : 0;
+      const auto expected = simple_breach<Topology::D8>(dem, options, options.gradient>0 ? 0.25 : 0.5, options.gradient);
+      bool collides = false;
+      for(auto i=dem.i0();i<dem.size();i++)
+        collides = collides || (expected.is_no_data(i) && !dem.is_no_data(i));
+      const auto xs = random_cuts(dem.width(), gen);
+      const auto ys = random_cuts(dem.height(), gen);
+      const std::vector<bool> missing((xs.size()-1)*(ys.size()-1), false);
+      CAPTURE(rep);
+      auto whole = dem;
+      if(collides){
+        CHECK_THROWS_AS(tiled::breach_depressions_with_limits<Topology::D8>(whole, options), std::invalid_argument);
+        CHECK_THROWS_AS(breach_tiles<Topology::D8>(dem, xs, ys, missing, options), std::invalid_argument);
+        errors++;
+      } else {
+        tiled::breach_depressions_with_limits<Topology::D8>(whole, options);
+        CHECK(count_differences(expected, whole)==0);
+        CHECK(count_differences(expected, breach_tiles<Topology::D8>(dem, xs, ys, missing, options))==0);
+        fine++;
+      }
+    }
+    CHECK(errors>50);
+    CHECK(fine>500);
+  }
 }
 
 

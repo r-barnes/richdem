@@ -189,6 +189,14 @@ void visit_pits_lindsay2016(Array2D<elev_t> &dem, const ChannelGradient<elev_t> 
   }
   progress.stop();
 
+  //Only cells with data are visited, and only visited cells are lowered. Channels can lower a
+  //cell more than once, so this has to wait until the end.
+  for(auto i=dem.i0();i<dem.size();i++){
+    if(visited(i)!=LindsayCellType::UNVISITED && dem.is_no_data(i)){
+      throw_channel_is_no_data();
+    }
+  }
+
   RDLOG_TIME_USE<<"Wall-time = "<<overall.stop();
 }
 
@@ -224,7 +232,7 @@ void carve_path_lindsay2016(
 ){
   follow_channel_lindsay2016(dem, backlinks, pit, gradient, [&](const uint32_t c, const level_t<elev_t> level){
     if(level<dem(c)){
-      dem(c) = static_cast<elev_t>(level);
+      dem(c) = gradient.elevation(level);
     }
     return true;
   });
@@ -408,8 +416,12 @@ void constrained_breaching_lindsay2016(Array2D<elev_t> &dem, const uint32_t max_
       }
     }
 
-    for(size_t i=best_begin;i<best_end;i++)
-      dem(path[i]) = std::min(dem(path[i]), static_cast<elev_t>(channel_gradient.after(best, i)));
+    for(size_t i=best_begin;i<best_end;i++){
+      const auto level = channel_gradient.after(best, i);
+      if(level<dem(path[i])){
+        dem(path[i]) = channel_gradient.elevation(level);
+      }
+    }
   });
 }
 

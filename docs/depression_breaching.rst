@@ -126,6 +126,9 @@ must be floating-point and precise enough for the gradient, or there's an error.
 gradient counts towards limits on depth. It only applies to channels: areas which were
 already flat, such as the bottoms of depressions, stay flat.
 
+Channels which slope or are constrained have new elevations. It's an error if one of these
+is the same as NoData, so choose a NoData value which is far from the terrain's elevations.
+
 
 
 Large DEMs

@@ -126,6 +126,17 @@ Array2D<Work<T>> to_work(const GridView<const T> &grid, const std::optional<T> &
 ///Copy the result of an algorithm to the output, leaving NoData cells alone
 template<class T>
 void from_work(const Array2D<Work<T>> &work, const GridView<T> &out, const std::optional<T> &no_data){
+  if(no_data){
+    //Algorithms can make new elevations. Check these first since the output might be the input.
+    bool collides = false;
+    #pragma omp parallel for reduction(||:collides)
+    for(int64_t i=0;i<out.size();i++)
+      collides = collides || (!work.is_no_data(i) && equals_no_data(static_cast<T>(work(i)), no_data));
+    if(collides){
+      throw std::invalid_argument("The result has an elevation which is the same as NoData! Use a different NoData value.");
+    }
+  }
+
   #pragma omp parallel for
   for(int64_t i=0;i<out.size();i++)
     out.data[i] = work.is_no_data(i) ? *no_data : static_cast<T>(work(i));

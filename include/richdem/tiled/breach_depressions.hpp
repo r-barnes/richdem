@@ -454,7 +454,7 @@ void carve(
     //Cells may have been lowered by other channels. If one of those is at least as low
     //as this one, then it takes care of whatever is downstream.
     if(dem(c)>level){
-      dem(c) = static_cast<T>(level);
+      dem(c) = gradient.elevation(level);
       begun  = true;
     } else if(begun || !(drains(c) & drain::RISES)){
       return;
@@ -469,6 +469,17 @@ void carve(
     }
     c    += offsets[n];
     level = gradient.after(level, 1);
+  }
+}
+
+///Make sure that no channel has the same elevation as NoData. Channels can lower a cell more
+///than once, so this has to wait until all of them have been carved.
+template<class T>
+void check_channels_have_data(const Array2D<T> &dem, const Array2D<uint8_t> &drains){
+  for(auto i=dem.i0();i<dem.size();i++){
+    if(drains(i)!=0 && dem.is_no_data(i)){
+      throw_channel_is_no_data();
+    }
   }
 }
 
@@ -922,6 +933,7 @@ void finish_carving(
       }
     }
   });
+  detail::check_channels_have_data(dem, drains);
 }
 
 /**
@@ -943,6 +955,7 @@ void breach_depressions_with_limits(Array2D<T> &dem, const BreachOptions &option
   finish_tree<topo>(dem, drains, tree);
   const auto channels = solve_channels(std::vector{summarize_channels(dem, drains, tree, options)}, 1, options).front();
   summarize_carving(dem, drains, channels, options);
+  detail::check_channels_have_data(dem, drains);
 }
 
 }

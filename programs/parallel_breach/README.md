@@ -25,6 +25,9 @@ Without `--fill`, depressions which couldn't be drained remain. Without `--gradi
 channels are flat. The gradient only applies to channels: areas which are flat to begin with,
 or which are flat because they were filled, stay that way.
 
+Channels have new elevations. It's an error if one of these is the same as NoData, so choose
+a NoData value which is far from the terrain's elevations.
+
 Algorithm
 ---------
 
