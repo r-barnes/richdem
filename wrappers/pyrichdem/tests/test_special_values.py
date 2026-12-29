@@ -57,6 +57,8 @@ FUNCTIONS = {
     "curvature": (lambda d, nd: rd.curvature(d, nodata=nd), np.nan, np.float32),
     "planform_curvature": (lambda d, nd: rd.planform_curvature(d, nodata=nd), np.nan, np.float32),
     "profile_curvature": (lambda d, nd: rd.profile_curvature(d, nodata=nd), np.nan, np.float32),
+    "minimum_curvature": (lambda d, nd: rd.minimum_curvature(d, nodata=nd), np.nan, np.float32),
+    "maximum_curvature": (lambda d, nd: rd.maximum_curvature(d, nodata=nd), np.nan, np.float32),
     "flow_accumulation_from_d8": (
         lambda d, nd: rd.flow_accumulation_from_d8(flowdirs(d, nd), nd),
         -1,

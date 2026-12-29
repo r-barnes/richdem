@@ -49,6 +49,8 @@ TERRAIN_ATTRIBUTES = {
     "curvature": (rd.curvature, np.positive),
     "planform_curvature": (rd.planform_curvature, np.positive),
     "profile_curvature": (rd.profile_curvature, np.positive),
+    "minimum_curvature": (rd.minimum_curvature, np.positive),
+    "maximum_curvature": (rd.maximum_curvature, np.positive),
 }
 
 

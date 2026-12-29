@@ -4,12 +4,86 @@
 #include <richdem/common/logger.hpp>
 #include <richdem/common/progress_bar.hpp>
 
-#include <cassert>
 #include <cstdint>
-#include <queue>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace richdem {
+
+/**
+  @brief  Pass flow downstream, regardless of how its directions are stored
+
+  Each cell passes on its flow once it has received flow from every cell upstream. This
+  takes linear time and, besides the accumulation, about one byte per cell.
+
+  @param[in,out] accum          Initially, the flow each cell generates. Afterwards, the
+                                flow passing through it, or ACCUM_NO_DATA.
+  @param[in]     size           Number of cells
+  @param[in]     is_no_data     `is_no_data(i)` is whether cell `i` has no data
+  @param[in]     for_receivers  `for_receivers(i, func)` must call
+                                `func(receiver, proportion)` for each cell to which cell
+                                `i` directs flow. NoData cells must neither direct nor
+                                receive flow. It's called twice for each cell.
+  @param[in]     name           What to call the source of the directions in errors
+
+  Throws `std::invalid_argument` if flow goes in a loop or a cell generates negative flow.
+*/
+template<class A, class N, class R>
+void pass_flow_downstream(A *const accum, const int64_t size, const N is_no_data, const R for_receivers, const std::string &name){
+  //A negative accumulation could be mistaken for NoData
+  for(int64_t i=0;i<size;i++)
+    if(!(accum[i]>=0) && !is_no_data(i)){ //True for NaN
+      throw std::invalid_argument("The weights must not be negative or NaN!");
+    }
+
+  //Number of neighbours from which each cell awaits flow
+  constexpr uint8_t DONE = 255;
+  std::vector<uint8_t> dependencies(size, 0);
+  for(int64_t i=0;i<size;i++)
+    for_receivers(i, [&](const int64_t ni, double){ dependencies[ni]++; });
+
+  //Follow the flow for as long as it can be passed on. Where it divides, more than one cell
+  //may become ready. The rest are set aside.
+  constexpr int64_t NONE = -1;
+  int64_t processed = 0;
+  std::vector<int64_t> ready;
+  for(int64_t start=0;start<size;start++){
+    int64_t c = dependencies[start]==0 ? start : NONE;
+    while(c!=NONE){
+      dependencies[c] = DONE;
+      processed++;
+      const A flow = accum[c];
+      int64_t next = NONE;
+      for_receivers(c, [&](const int64_t ni, const double proportion){
+        accum[ni] += proportion*flow;
+        if(--dependencies[ni]!=0){
+          return;
+        }
+        if(next==NONE){
+          next = ni;
+        } else {
+          ready.push_back(ni);
+        }
+      });
+      if(next==NONE && !ready.empty()){
+        next = ready.back();
+        ready.pop_back();
+      }
+      c = next;
+    }
+  }
+
+  //Cells in a loop wait for each other forever
+  if(processed!=size){
+    throw std::invalid_argument(name+" contain a loop!");
+  }
+
+  for(int64_t i=0;i<size;i++)
+    if(is_no_data(i)){
+      accum[i] = ACCUM_NO_DATA;
+    }
+}
 
 /**
   @brief  Calculate flow accumulation from flow proportions
@@ -30,8 +104,6 @@ namespace richdem {
 */
 template<class A>
 void flow_accumulation_in_place(const float *const props, Array2D<A> &accum){
-  using i_t = int64_t;
-
   Timer overall;
   overall.start();
 
@@ -39,80 +111,28 @@ void flow_accumulation_in_place(const float *const props, Array2D<A> &accum){
 
   accum.set_no_data(ACCUM_NO_DATA);
 
-  const i_t  size       = accum.size();
-  const auto is_no_data = [&](const i_t i){ return props[9*i]==NO_DATA_GEN; };
+  const int64_t size    = accum.size();
+  const auto is_no_data = [&](const int64_t i){ return props[9*i]==NO_DATA_GEN; };
 
-  //Calls func(neighbour, proportion) for each cell which receives flow from ci
-  const auto for_receivers = [&](const i_t ci, const auto func){
+  ProgressBar progress;
+  progress.start(2*size);
+  pass_flow_downstream(accum.data(), size, is_no_data, [&](const int64_t i, const auto func){
+    ++progress;
+    if(is_no_data(i)){
+      return;
+    }
     for(int n=1;n<=8;n++){
-      const float p = props[9*ci+n];
+      const float p = props[9*i+n];
       if(!(p>0)){ //False for NaN, so NaN doesn't direct flow
         continue;
       }
-      const i_t ni = ci+accum.nshift(n);
+      const int64_t ni = i+accum.nshift(n);
       if(!is_no_data(ni)){
         func(ni, p);
       }
     }
-  };
-
-  //A negative accumulation could be mistaken for NoData
-  for(i_t i=0;i<size;i++)
-    if(!(accum(i)>=0) && !is_no_data(i)){ //True for NaN
-      throw std::invalid_argument("The weights must not be negative or NaN!");
-    }
-
-  //Create dependencies array
-  RDLOG_PROGRESS<<"Creating dependencies array..."<<std::endl;
-  Array2D<int8_t> deps(accum.width(), accum.height(), 0);
-  for(i_t i=0;i<size;i++)
-    if(!is_no_data(i)){
-      for_receivers(i, [&](const i_t ni, float){ deps(ni)++; });
-    }
-
-  //Find sources
-  std::queue<int> q;
-  i_t processed = 0;
-  for(i_t i=0;i<size;i++)
-    if(is_no_data(i)){
-      processed++;
-    } else if(deps(i)==0){
-      q.emplace(i);
-    }
-
-  RDLOG_DEBUG<<"Source cells found = "<<q.size(); //TODO: Switch log target
-
-  RDLOG_PROGRESS<<"Calculating flow accumulation...";
-  ProgressBar progress;
-  progress.start(size);
-  while(!q.empty()){
-    ++progress;
-
-    const auto ci = q.front();
-    q.pop();
-    processed++;
-
-    const auto c_accum = accum(ci);
-    for_receivers(ci, [&](const i_t ni, const float p){
-      //Converting large integers to `float` would alter them
-      accum(ni) += static_cast<double>(p)*c_accum;
-      if(--deps(ni)==0){
-        q.emplace(ni);
-      }
-      assert(deps(ni)>=0);
-    });
-  }
+  }, "The flow proportions");
   progress.stop();
-
-  //Cells in a loop wait for each other forever
-  if(processed!=size){
-    throw std::invalid_argument("The flow proportions contain a loop!");
-  }
-
-  for(i_t i=0;i<size;i++)
-    if(is_no_data(i)){
-      accum(i) = accum.no_data();
-    }
 
   RDLOG_TIME_USE<<"Wall-time       = "<<overall.stop()<<" s"     ;
 }

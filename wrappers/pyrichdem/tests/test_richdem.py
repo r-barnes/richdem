@@ -785,6 +785,26 @@ def test_curvature():
     )
 
 
+@pytest.mark.parametrize("angle", (0, 0.4, np.pi / 4, 2))
+@pytest.mark.parametrize("a,b", ((0.3, 0.2), (0.3, -0.2), (-0.3, -0.2), (0.3, 0), (0, 0)))
+def test_extreme_curvatures(a, b, angle):
+    """Neither the orientation nor the slope of a surface affects how curved it is"""
+    cell = 2.0
+    y, x = (cell * (v - 5.0) for v in np.mgrid[0:11, 0:11])
+    u = x * np.cos(angle) + y * np.sin(angle)
+    v = y * np.cos(angle) - x * np.sin(angle)
+    dem = a * u**2 + b * v**2 + 3 * x - y
+    # The second derivatives are 2a and 2b. Valleys are negative.
+    low, high = sorted((-200 * a, -200 * b))
+    inside = np.s_[1:-1, 1:-1]
+    minimum = rd.minimum_curvature(dem, cell_size=cell)
+    maximum = rd.maximum_curvature(dem, cell_size=cell)
+    np.testing.assert_allclose(minimum[inside], low, atol=1e-3)
+    np.testing.assert_allclose(maximum[inside], high, atol=1e-3)
+    total = rd.curvature(dem, cell_size=cell)
+    np.testing.assert_allclose(minimum + maximum, total, atol=1e-3)
+
+
 # --- Depression hierarchy and Fill-Spill-Merge ---
 
 

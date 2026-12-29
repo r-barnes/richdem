@@ -210,6 +210,21 @@ static inline double terrain_profile_curvature(const Array2D<T> &elevations, con
   }
 }
 
+///The surface which terrain_curvature_setup() fits has second derivatives of 2D and 2E
+///along the axes and a mixed derivative of F. The extremes of its curvature are the
+///eigenvalues of these. As in terrain_curvature(), convex surfaces are positive.
+template<class T>
+static inline double terrain_minimum_curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell){
+  const auto p = terrain_curvature_setup(elevations,x,y,cell);
+  return -100*(p.D+p.E+std::hypot(p.D-p.E,p.F));
+}
+
+template<class T>
+static inline double terrain_maximum_curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell){
+  const auto p = terrain_curvature_setup(elevations,x,y,cell);
+  return -100*(p.D+p.E-std::hypot(p.D-p.E,p.F));
+}
+
 /**
   @brief  Calculate a variety of terrain attributes
   @author Richard Barnes (rbarnes@umn.edu), Burrough (1998)
@@ -363,6 +378,42 @@ void ta_profile_curvature(
   RDLOG_ALG_NAME<<"Profile curvature attribute calculation";
   RDLOG_CITATION<<"Zevenbergen, L.W., Thorne, C.R., 1987. Quantitative analysis of land surface topography. Earth surface processes and landforms 12, 47–56.";
   terrain_processor(terrain_profile_curvature<T>, elevations, cell, profile_curvatures);
+}
+
+/**
+  @brief  Calculates the curvature in whichever direction it is least, per Wood 1996
+
+  @param[in]  &elevations   An elevation grid
+  @param[out] &curvatures   A curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
+*/
+template<class T>
+void ta_minimum_curvature(
+  const Array2D<T> &elevations,
+  Array2D<float>   &curvatures,
+  const CellSize cell
+){
+  RDLOG_ALG_NAME<<"Minimum curvature attribute calculation";
+  RDLOG_CITATION<<"Wood, J., 1996. The geomorphological characterisation of digital elevation models. PhD thesis, University of Leicester.";
+  terrain_processor(terrain_minimum_curvature<T>, elevations, cell, curvatures);
+}
+
+/**
+  @brief  Calculates the curvature in whichever direction it is greatest, per Wood 1996
+
+  @param[in]  &elevations   An elevation grid
+  @param[out] &curvatures   A curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
+*/
+template<class T>
+void ta_maximum_curvature(
+  const Array2D<T> &elevations,
+  Array2D<float>   &curvatures,
+  const CellSize cell
+){
+  RDLOG_ALG_NAME<<"Maximum curvature attribute calculation";
+  RDLOG_CITATION<<"Wood, J., 1996. The geomorphological characterisation of digital elevation models. PhD thesis, University of Leicester.";
+  terrain_processor(terrain_maximum_curvature<T>, elevations, cell, curvatures);
 }
 
 }

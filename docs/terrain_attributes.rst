@@ -179,6 +179,36 @@ Command line      `rd_terrain_attribute --attrib curvature`
 
 
 
+Minimum and Maximum Curvature
+--------------------------------------
+
+    Wood, J., 1996. The geomorphological characterisation of digital elevation models. PhD thesis, University of Leicester.
+
+A surface is fitted to the focal cell and its neighbours, as above. These are its
+curvatures in whichever directions they are least and greatest. Unlike profile and planform
+curvature, they don't depend on the direction of the slope, so they're also meaningful where
+the terrain is flat. The two add up to the curvature described above.
+
+Minimum curvature is negative in valleys. Maximum curvature is positive on ridges.
+
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    minimum_curvature = rd.minimum_curvature(beau, nodata=-9999)
+    rd.show(minimum_curvature, axes=False, cmap='jet', figsize=(8,5.5))
+
+================= ==================================================
+Language          Command
+================= ==================================================
+Python            `richdem.minimum_curvature(dem)`
+C++               `richdem::minimum_curvature(...)`
+Command line      `rd_terrain_attribute --attrib minimum_curvature`
+================= ==================================================
+
+
+
 Topographic Wetness Index
 --------------------------------------
 

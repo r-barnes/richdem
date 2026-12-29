@@ -253,6 +253,8 @@ def test_terrain_properties(tmp_path):
         ("curvature", -100 * 2 * 3),
         ("planform_curvature", 0),
         ("profile_curvature", 100 * 2 * 3),
+        ("minimum_curvature", -100 * 2 * 3),
+        ("maximum_curvature", 0),
     ]:
         run("rd_terrain_attribute", dem, out, "-a", attribute, "-z", 3)
         # Exclude the bottom of the trough, which has no slope

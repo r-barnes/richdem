@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace richdem::tiled {
@@ -216,28 +217,75 @@ inline std::vector<std::vector<double>> solve_accumulation(const std::vector<Acc
 /**
   @brief Finish accumulating flow within a tile
 
+  Paths from the perimeter often join, so flow is held at each junction until all of it has
+  arrived. This way, no cell is updated twice. The time taken is proportional to the
+  perimeter plus the number of cells which receive flow from other tiles.
+
   @param[in]     flowdirs  The tile's flow directions
   @param[in,out] accum     Accumulation from summarize_accumulation()
   @param[in]     entering  This tile's flow from solve_accumulation()
 */
 template<class T>
 void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, const std::vector<double> &entering){
+  using i_t = typename Array2D<T>::i_t;
+
+  struct Entry {
+    i_t cell;
+    double flow;
+  };
+
   const TileSize size{flowdirs.width(), flowdirs.height()};
-  size.for_perimeter([&](int x, int y){
+  std::vector<Entry> entries;
+  size.for_perimeter([&](const int x, const int y){
     const auto flow = entering.at(size.index(x,y));
-    if(flow==0){
-      return;
-    }
-    while(flowdirs.in_grid(x,y) && !flowdirs.is_no_data(x,y)){
-      accum(x,y) += flow;
-      const int n = flowdirs(x,y);
-      if(n==NO_FLOW){
-        break;
-      }
-      x += d8x[n];
-      y += d8y[n];
+    if(flow!=0 && !flowdirs.is_no_data(x,y)){
+      entries.push_back({flowdirs.xy_to_i(x,y), flow});
     }
   });
+  if(entries.empty()){
+    return;
+  }
+
+  //Moves to the next cell downstream. Returns false if flow stops or leaves the tile.
+  const auto advance = [&](i_t &c){
+    const int n        = flowdirs(c);
+    const auto [x, y]  = flowdirs.i_to_xy(c);
+    const int nx       = x+d8x[n];
+    const int ny       = y+d8y[n];
+    if(n==NO_FLOW || !flowdirs.in_grid(nx,ny) || flowdirs.is_no_data(nx,ny)){
+      return false;
+    }
+    c = flowdirs.xy_to_i(nx,ny);
+    return true;
+  };
+
+  //Number of paths which arrive at each cell, whether from upstream or another tile. HELD
+  //is added if some of their flow is waiting there.
+  constexpr uint8_t HELD = 128;
+  Array2D<uint8_t> arrivals(flowdirs.width(), flowdirs.height(), 0);
+  for(const auto &entry: entries){
+    auto c = entry.cell;
+    while(arrivals(c)++==0 && advance(c)){}
+  }
+
+  std::unordered_map<i_t, double> held;
+  for(const auto &entry: entries){
+    auto c    = entry.cell;
+    auto flow = entry.flow;
+    do {
+      auto &arriving = arrivals(c);
+      arriving--;
+      if((arriving & ~HELD)!=0){ //Another path will take it from here
+        held[c]  += flow;
+        arriving |= HELD;
+        break;
+      }
+      if(arriving & HELD){
+        flow += held[c];
+      }
+      accum(c) += flow;
+    } while(advance(c));
+  }
 }
 
 }
