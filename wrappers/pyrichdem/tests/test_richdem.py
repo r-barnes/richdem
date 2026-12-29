@@ -445,11 +445,32 @@ def test_breaching_with_a_gradient(case, topology):
         axis=0,
     )
     assert (results[0] - lowest)[lowered].min(initial=np.inf) >= 0.25
-    # Channels are at least as deep as they'd be without a gradient
-    assert (results[0] <= rd.breach_depressions(dem, **options)).all()
+    # Nothing is raised, unlike without a gradient
+    assert (results[0] <= dem).all()
     for breach in breach_functions(6, 3.0):
         if breach is not rd.breach_depressions:
             assert (dem - breach(dem, gradient=0.25, **options)).max() <= 3
+
+
+@pytest.mark.parametrize("topology", ("D8", "D4"))
+@pytest.mark.parametrize("has_flats", (False, True))
+def test_water_is_only_stuck_in_original_flats(topology, has_flats):
+    def lowest_neighbour(z):
+        return np.min([ref.shift(z, n, -np.inf) for n in ref.NEIGHBOURS[topology]], axis=0)
+
+    rng = np.random.default_rng(12)
+    pits = 0
+    for _ in range(20):
+        dem = rng.integers(0, 8, (30, 40)).astype(float) if has_flats else rng.random((30, 40)) * 50
+        pits += (dem < lowest_neighbour(dem)).sum()
+        flat = np.any([ref.shift(dem, n, np.nan) == dem for n in ref.NEIGHBOURS[topology]], axis=0)
+        for breach in breach_functions():
+            result = breach(dem, topology=topology, gradient=0.001)
+            stuck = result <= lowest_neighbour(result)
+            assert not (stuck & ~flat).any()
+            assert (result <= dem).all()
+            assert not rd.has_depressions(result, topology=topology)
+    assert pits > 500
 
 
 def test_gradients_of_channels():

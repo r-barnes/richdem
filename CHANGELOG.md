@@ -123,7 +123,8 @@ C++:
   limit and limits on length were ignored. Each depression is now drained to the lowest
   level which the limits permit.
 * Breaching functions take an optional `gradient`, which is how far channels fall with each
-  cell. It's zero by default. This replaces `eps_gradients`.
+  cell. It's zero by default. This replaces `eps_gradients`. Pits aren't raised if there's a
+  gradient, so only areas which were already flat stay flat.
 * Functions which make new elevations, such as those for breaching, epsilon filling, and
   resolving flats, raise an error if one of these is the same as NoData.
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
