@@ -753,3 +753,15 @@ TEST_CASE("DH serialization"){
   CHECK(wtd == recovered_wtd);
 }
 #endif
+
+
+
+TEST_CASE("Depression hierarchy reports bad labels with an exception"){
+  const Array2D<float> dem(5, 5, 1);
+  Array2D<dh_label_t>  labels  (5, 5, NO_DEP );
+  Array2D<flowdir_t>   flowdirs(5, 5, NO_FLOW);
+  labels.set_edges(OCEAN);
+  labels(2,2) = 7;
+
+  CHECK_THROWS_AS((get_depression_hierarchy<float, Topology::D8>(dem, labels, flowdirs)), std::runtime_error);
+}
