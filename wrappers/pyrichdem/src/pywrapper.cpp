@@ -200,13 +200,13 @@ PYBIND11_MODULE(_richdem, m) {
     return floating(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ fill_depressions_epsilon(iv, ov, nd, topology); });
   });
 
-  m.def("breach_depressions", [](const py::array &dem, const py::object &no_data, Topology topology){
+  m.def("breach_depressions", [](const py::array &dem, const py::object &no_data, Topology topology, double gradient){
     return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
       using T = CellType<decltype(in)>;
       auto out = new_grid<T>(in);
       const auto iv = view(in);
       const auto ov = mutable_view(out);
-      { py::gil_scoped_release release; breach_depressions<T>(iv, ov, nd, topology); }
+      { py::gil_scoped_release release; breach_depressions<T>(iv, ov, nd, topology, gradient); }
       return out;
     });
   });
@@ -222,13 +222,24 @@ PYBIND11_MODULE(_richdem, m) {
     });
   });
 
-  m.def("breach_depressions_selective", [](const py::array &dem, uint32_t max_length, double max_depth, const py::object &no_data, Topology topology){
+  m.def("breach_depressions_selective", [](const py::array &dem, uint32_t max_length, double max_depth, const py::object &no_data, Topology topology, double gradient){
     return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
       using T = CellType<decltype(in)>;
       auto out = new_grid<T>(in);
       const auto iv = view(in);
       const auto ov = mutable_view(out);
-      { py::gil_scoped_release release; breach_depressions_selective<T>(iv, ov, max_length, max_depth, nd, topology); }
+      { py::gil_scoped_release release; breach_depressions_selective<T>(iv, ov, max_length, max_depth, nd, topology, gradient); }
+      return out;
+    });
+  });
+
+  m.def("breach_depressions_constrained", [](const py::array &dem, uint32_t max_length, double max_depth, const py::object &no_data, Topology topology, double gradient){
+    return dispatch(dem, no_data, [&](const auto &in, const auto &nd) -> py::object {
+      using T = CellType<decltype(in)>;
+      auto out = new_grid<T>(in);
+      const auto iv = view(in);
+      const auto ov = mutable_view(out);
+      { py::gil_scoped_release release; breach_depressions_constrained<T>(iv, ov, max_length, max_depth, nd, topology, gradient); }
       return out;
     });
   });

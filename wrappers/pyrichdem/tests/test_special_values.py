@@ -41,6 +41,11 @@ FUNCTIONS = {
         SAME,
     ),
     "breach_depressions": (rd.breach_depressions, SAME, SAME),
+    "breach_depressions_constrained": (
+        lambda d, nd: rd.breach_depressions_constrained(d, 3, 9, nd),
+        SAME,
+        SAME,
+    ),
     "breach_depressions_selective": (
         lambda d, nd: rd.breach_depressions_selective(d, 3, 9, nd),
         SAME,

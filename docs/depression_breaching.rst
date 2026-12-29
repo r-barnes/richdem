@@ -96,15 +96,35 @@ Command line      `rd_breach_depressions --max-length --max-depth`
 
 
 
-
 Constrained Breaching
 ----------------------------
 
 Alternatively, channels can be dug as far as the limits allow. Each depression is drained
 to the lowest level for which its channel is neither too long nor too deep. This leaves
-shallower depressions, which can then be filled. This is available by passing
-`CONSTRAINED` to the `rd_depressions_breach.exe` app and, in C++, as
-`richdem::constrained_breaching_lindsay2016()`.
+shallower depressions, which can then be filled.
+
+================= ====================================================================
+Language          Command
+================= ====================================================================
+Python            `richdem.breach_depressions_constrained(dem, max_length, max_depth)`
+C++               `richdem::breach_depressions_constrained(...)`
+Command line      `rd_breach_depressions --constrained --max-length --max-depth`
+================= ====================================================================
+
+
+
+Sloping Channels
+----------------------------
+
+Channels are flat by default. Each of the methods above can make them fall by a given
+amount with each cell instead, so that water flows along them without resolving flats::
+
+    rd.breach_depressions(dem, nodata=-9999, gradient=0.001)
+
+In C++, `gradient` is the last argument. On the command line, it's `--gradient`. Elevations
+must be floating-point and precise enough for the gradient, or there's an error. The
+gradient counts towards limits on depth. It only applies to channels: areas which were
+already flat, such as the bottoms of depressions, stay flat.
 
 
 
@@ -113,10 +133,8 @@ Large DEMs
 
 `parallel_breach.exe` performs complete, selective, and constrained breaching on DEMs which
 are too large for memory. It divides the DEM into tiles and processes each of them a fixed
-number of times. In C++, see `richdem/tiled/breach_depressions.hpp`.
-
-Its channels can be made to slope using `--gradient`, so that water flows along them without
-resolving flats.
+number of times. It also has a `--gradient` option. In C++, see
+`richdem/tiled/breach_depressions.hpp`.
 
 Its channels can differ from those of the functions above since it follows the steepest
 path out of a depression when several are equally low, and it doesn't raise pits.

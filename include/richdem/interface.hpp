@@ -139,17 +139,23 @@ void fill_small_depressions(
   Cells which are lower than all of their neighbours are first raised to the lowest
   neighbour. Flat areas may remain in the output.
 
-  @param[in]  dem      Elevations
-  @param[out] out      Elevations without depressions
-  @param[in]  no_data  Value of cells which aren't part of the terrain
-  @param[in]  topology Whether water can move diagonally
+  @param[in]  dem        Elevations
+  @param[out] out        Elevations without depressions
+  @param[in]  no_data    Value of cells which aren't part of the terrain
+  @param[in]  topology   Whether water can move diagonally
+  @param[in]  gradient   How far channels fall with each cell, regardless of whether they
+                         move diagonally. If this isn't zero, it's rounded up to a number
+                         with few digits, which is at most 1.5 times as large, and
+                         elevations must be floating-point. Only channels slope: other
+                         flat areas stay flat. This counts towards limits on depth.
 */
 template<class T>
 void breach_depressions(
   GridView<const T> dem,
   GridView<T> out,
   NoData<T> no_data = std::nullopt,
-  Topology topology = Topology::D8
+  Topology topology = Topology::D8,
+  double gradient = 0
 );
 
 /**
@@ -166,6 +172,11 @@ void breach_depressions(
   @param[in]  max_depth  Greatest amount by which a cell can be lowered
   @param[in]  no_data    Value of cells which aren't part of the terrain
   @param[in]  topology   Whether water can move diagonally
+  @param[in]  gradient   How far channels fall with each cell, regardless of whether they
+                         move diagonally. If this isn't zero, it's rounded up to a number
+                         with few digits, which is at most 1.5 times as large, and
+                         elevations must be floating-point. Only channels slope: other
+                         flat areas stay flat. This counts towards limits on depth.
 */
 template<class T>
 void breach_depressions_selective(
@@ -174,7 +185,38 @@ void breach_depressions_selective(
   uint32_t max_length,
   double max_depth,
   NoData<T> no_data = std::nullopt,
-  Topology topology = Topology::D8
+  Topology topology = Topology::D8,
+  double gradient = 0
+);
+
+/**
+  @brief Breach depressions as far as limits on the length and depth of channels permit
+
+  Each depression is drained to the lowest level for which its channel respects the
+  limits. This leaves shallower depressions. To eliminate them, use fill_depressions()
+  on the result. As above, single-cell pits are raised first.
+
+  @param[in]  dem        Elevations
+  @param[out] out        Elevations with fewer and shallower depressions
+  @param[in]  max_length Greatest number of cells which a channel can lower
+  @param[in]  max_depth  Greatest amount by which a cell can be lowered
+  @param[in]  no_data    Value of cells which aren't part of the terrain
+  @param[in]  topology   Whether water can move diagonally
+  @param[in]  gradient   How far channels fall with each cell, regardless of whether they
+                         move diagonally. If this isn't zero, it's rounded up to a number
+                         with few digits, which is at most 1.5 times as large, and
+                         elevations must be floating-point. Only channels slope: other
+                         flat areas stay flat. This counts towards limits on depth.
+*/
+template<class T>
+void breach_depressions_constrained(
+  GridView<const T> dem,
+  GridView<T> out,
+  uint32_t max_length,
+  double max_depth,
+  NoData<T> no_data = std::nullopt,
+  Topology topology = Topology::D8,
+  double gradient = 0
 );
 
 ///Whether a DEM has any cells which water can't leave without moving uphill

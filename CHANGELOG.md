@@ -113,6 +113,8 @@ C++:
 * Constrained breaching respects its limits. Previously, channels were dug deeper than the
   limit and limits on length were ignored. Each depression is now drained to the lowest
   level which the limits permit.
+* Breaching functions take an optional `gradient`, which is how far channels fall with each
+  cell. It's zero by default. This replaces `eps_gradients`.
 * Selective breaching never lowers a cell by more than its depth limit. Previously, it could
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.

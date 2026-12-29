@@ -21,6 +21,6 @@ void fill_depressions_in_place(Array2D<T> &dem){
 }
 
 template<Topology topo, class T> void fill_depressions_epsilon_in_place(Array2D<T> &dem){ priority_flood_epsilon_barnes2014<topo>(dem); }
-template<Topology topo, class T> void breach_depressions_in_place     (Array2D<T> &dem){ complete_breaching_lindsay2016<topo>  (dem); }
+template<Topology topo, class T> void breach_depressions_in_place     (Array2D<T> &dem, const double gradient = 0){ complete_breaching_lindsay2016<topo>(dem, gradient); }
 
 }

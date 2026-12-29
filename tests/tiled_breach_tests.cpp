@@ -373,8 +373,9 @@ void check_tiled_breach(){
 }
 
 ///A row of cells through which water has to pass, surrounded by walls
-Array2D<int> make_valley(const std::vector<int> &elevations){
-  Array2D<int> dem(elevations.size(), 3, 1000);
+template<class T = int>
+Array2D<T> make_valley(const std::vector<int> &elevations){
+  Array2D<T> dem(elevations.size(), 3, 1000);
   for(size_t x=0;x<elevations.size();x++)
     dem(x,1) = elevations[x];
   return dem;
@@ -463,11 +464,14 @@ TEST_CASE("Constrained breaching matches tiled breaching if there's only one way
     CAPTURE(options.depth);
     CAPTURE(options.length);
 
-    const auto dem = make_valley(wide);
+    options.gradient = std::vector<double>{0, 0.5, 1.25}[gen()%3];
+    CAPTURE(options.gradient);
+
+    const auto dem = make_valley<double>(wide);
     auto tiled     = dem;
     auto lindsay   = dem;
     tiled::breach_depressions_with_limits<Topology::D8>(tiled, options);
-    constrained_breaching_lindsay2016<Topology::D8>(lindsay, options.length, options.depth);
+    constrained_breaching_lindsay2016<Topology::D8>(lindsay, options.length, options.depth, options.gradient);
     CHECK(count_differences(tiled, lindsay)==0);
     lowered += count_differences(dem, lindsay)>0;
   }

@@ -205,22 +205,47 @@ def breach_depressions() -> None:
     parser.add_argument(
         "-d", "--max-depth", type=float, help="Greatest amount by which a cell can be lowered"
     )
+    parser.add_argument(
+        "-c",
+        "--constrained",
+        action="store_true",
+        help="Breach depressions which would exceed the limits as far as the limits permit",
+    )
+    parser.add_argument(
+        "-g",
+        "--gradient",
+        type=float,
+        default=0,
+        help="How far channels fall with each cell. Requires floating-point elevations. "
+        "By default, channels are flat.",
+    )
     parser.epilog = (
-        "If limits are given, depressions which would exceed them aren't breached. Use "
+        "If limits are given, depressions which would exceed them aren't breached unless "
+        "--constrained is used. Use "
         "rd_fill_depressions on the output to fill them."
     )
     args = parser.parse_args()
     if args.max_depth is not None and not args.max_depth >= 0:
         parser.error("--max-depth must not be negative")
+    if not 0 <= args.gradient < np.inf:
+        parser.error("--gradient must be a non-negative number")
+    limited = args.max_length is not None or args.max_depth is not None
+    if args.constrained and not limited:
+        parser.error("--constrained requires --max-length or --max-depth")
 
     dem = read_raster(args.input)
-    options = {"nodata": dem.nodata, "topology": args.topology}
-    if args.max_length is None and args.max_depth is None:
+    options = {"nodata": dem.nodata, "topology": args.topology, "gradient": args.gradient}
+    if not limited:
         out = rd.breach_depressions(dem.cells, **options)
     else:
         max_length = 2**32 - 1 if args.max_length is None else args.max_length
         max_depth = np.inf if args.max_depth is None else args.max_depth
-        out = rd.breach_depressions_selective(dem.cells, max_length, max_depth, **options)
+        breach = (
+            rd.breach_depressions_constrained
+            if args.constrained
+            else rd.breach_depressions_selective
+        )
+        out = breach(dem.cells, max_length, max_depth, **options)
     write_raster(args.output, out, dem.nodata, like=dem)
 
 
@@ -397,7 +422,9 @@ def info() -> None:
 
 @_tool
 def compare() -> None:
-    parser = _parser("Compare two rasters. The exit status is 0 if they're the same and 1 if they differ.")
+    parser = _parser(
+        "Compare two rasters. The exit status is 0 if they're the same and 1 if they differ."
+    )
     parser.add_argument("raster1")
     parser.add_argument("raster2")
     args = parser.parse_args()

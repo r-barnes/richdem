@@ -57,6 +57,7 @@
 
 #include <richdem/common/array2d.hpp>
 #include <richdem/common/constants.hpp>
+#include <richdem/depressions/channel_gradient.hpp>
 #include <richdem/flowmet/elevation_drop.hpp>
 #include <richdem/tiled/drainage_tree.hpp>
 #include <richdem/tiled/layout.hpp>
@@ -94,15 +95,9 @@ struct BreachOptions {
     if(!(depth>=0)){
       throw std::invalid_argument("The depth of channels must be limited to a non-negative number!");
     }
-    if(!(gradient>=0) || std::isinf(gradient)){
-      throw std::invalid_argument("The gradient of channels must be a non-negative number!");
-    }
+    check_channel_gradient(gradient);
   }
 };
-
-///Used for the levels of channels
-template<class T>
-using level_t = std::conditional_t<std::is_integral_v<T>, T, double>;
 
 ///A choice of how much to dig: `level` is the lowest that water can be drained to by
 ///lowering `length` cells
@@ -230,69 +225,6 @@ struct CarveSolution {
 
 namespace detail {
 
-///Converts between elevations and the levels of channels
-template<class T>
-class Gradient {
- public:
-  explicit Gradient(const double gradient){
-    if(gradient==0){
-      return;
-    }
-    if constexpr(std::is_integral_v<T>){
-      throw std::invalid_argument("Channels can only have a gradient if elevations are floating-point!");
-    }
-    unit  = std::exp2(std::floor(std::log2(gradient/2)));
-    slope = std::ceil(gradient/unit)*unit;
-    if(!(unit>0)){
-      throw std::invalid_argument("The gradient is too small!");
-    }
-  }
-
-  ///Level relative to a cell which is `steps` cells before one at which it's `level`
-  level_t<T> before(const level_t<T> level, const uint64_t steps) const {
-    if constexpr(std::is_integral_v<T>){
-      return level;
-    } else {
-      return level+slope*static_cast<double>(steps);
-    }
-  }
-
-  ///The reverse of before()
-  level_t<T> after(const level_t<T> level, const uint64_t steps) const {
-    if constexpr(std::is_integral_v<T>){
-      return level;
-    } else {
-      return level-slope*static_cast<double>(steps);
-    }
-  }
-
-  ///Lowest level which isn't below an elevation
-  level_t<T> level(const T elevation) const {
-    if constexpr(!std::is_integral_v<T>){
-      if(slope>0){
-        return std::ceil(elevation/unit)*unit;
-      }
-    }
-    return elevation;
-  }
-
-  ///Make sure that channels near this elevation can be represented exactly
-  void check(const T elevation) const {
-    if constexpr(!std::is_integral_v<T>){
-      if(slope>0 && std::abs(static_cast<double>(elevation))>std::ldexp(unit, std::numeric_limits<T>::digits)){
-        throw std::invalid_argument(
-          "The type of the elevations isn't precise enough for a gradient of "+std::to_string(slope)
-          +" at an elevation of "+std::to_string(elevation)+". Use a larger gradient or a more precise type."
-        );
-      }
-    }
-  }
-
- private:
-  double slope = 0;
-  double unit  = 0; //All levels are multiples of this, unless there's no slope
-};
-
 ///Add a choice which is at least as long as the others
 template<class T>
 void add_channel(Channels<T> &channels, const uint32_t length, const level_t<T> level){
@@ -339,7 +271,7 @@ level_t<T> best_level(const Channels<T> &a, const Channels<T> &b, const uint32_t
 ///All of the ways of draining water which leaves a tile, given where it was before that.
 ///Levels are relative to where the passage begins.
 template<class T>
-Channels<T> channels_beyond(const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const Gradient<T> &gradient){
+Channels<T> channels_beyond(const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const ChannelGradient<T> &gradient){
   Channels<T> ret;
   if(beyond.elevation<exit_elevation){ //No need to dig any farther
     ret.push_back({0, gradient.before(gradient.level(beyond.elevation), p.steps+1)});
@@ -352,7 +284,7 @@ Channels<T> channels_beyond(const Passage<T> &p, const Beyond<T> &beyond, const 
 ///Lowest level for a pool, considering what can be done beyond the tile
 template<class T>
 level_t<T> pool_level(
-  const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const Gradient<T> &gradient, const uint32_t limit
+  const Passage<T> &p, const Beyond<T> &beyond, const T exit_elevation, const ChannelGradient<T> &gradient, const uint32_t limit
 ){
   auto ret = std::min(p.level, best_level(p.outflow, channels_beyond(p, beyond, exit_elevation, gradient), limit));
   if(p.climbs){
@@ -469,7 +401,7 @@ class ChannelFinder {
   const Array2D<T> &dem;
   const Array2D<uint8_t> &drains;
   const BreachOptions options;
-  const Gradient<T> gradient;
+  const ChannelGradient<T> gradient;
   const std::array<int64_t, 9> offsets;
   const TileSize size;
   const uint32_t unit; //What each cell adds to the length of a channel
@@ -516,7 +448,7 @@ uint32_t relieve(const Array2D<T> &dem, Array2D<uint8_t> &drains, const std::arr
 template<class T, class F>
 void carve(
   Array2D<T> &dem, const Array2D<uint8_t> &drains, const std::array<int64_t, 9> &offsets,
-  uint32_t c, level_t<T> level, bool begun, const Gradient<T> &gradient, const F leave
+  uint32_t c, level_t<T> level, bool begun, const ChannelGradient<T> &gradient, const F leave
 ){
   while(true){
     //Cells may have been lowered by other channels. If one of those is at least as low
@@ -581,7 +513,7 @@ ChannelSummary<T> summarize_channels(
   const Array2D<T> &dem, Array2D<uint8_t> &drains, const TreeSolution<T> &solution, const BreachOptions &options
 ){
   options.validate();
-  const detail::Gradient<T> gradient(options.gradient);
+  const ChannelGradient<T> gradient(options.gradient);
   const auto offsets = detail::neighbour_offsets(dem);
 
   ChannelSummary<T> ret;
@@ -648,7 +580,7 @@ std::vector<ChannelSolution<T>> solve_channels(
   const std::vector<ChannelSummary<T>> &tiles, const int grid_width, const BreachOptions &options
 ){
   constexpr uint32_t NOWHERE = Passage<T>::NOWHERE;
-  const detail::Gradient<T> gradient(options.gradient);
+  const ChannelGradient<T> gradient(options.gradient);
 
   std::vector<TileSize> sizes;
   for(const auto &tile: tiles)
@@ -788,7 +720,7 @@ CarveSummary<T> summarize_carving(
   constexpr uint32_t NOWHERE = Passage<T>::NOWHERE;
   constexpr auto NONE        = CarveSummary<T>::NONE;
   const auto offsets         = detail::neighbour_offsets(dem);
-  const detail::Gradient<T> gradient(options.gradient);
+  const ChannelGradient<T> gradient(options.gradient);
 
   CarveSummary<T> ret;
   ret.size = {dem.width(), dem.height()};
@@ -897,7 +829,7 @@ std::vector<CarveSolution<T>> solve_carving(
   using Crossing             = typename CarveSummary<T>::Crossing;
   constexpr auto NONE        = CarveSummary<T>::NONE;
   constexpr uint32_t NOWHERE = std::numeric_limits<uint32_t>::max();
-  const detail::Gradient<T> gradient(options.gradient);
+  const ChannelGradient<T> gradient(options.gradient);
 
   std::vector<TileSize> sizes;
   for(const auto &tile: tiles)
@@ -978,7 +910,7 @@ template<class T>
 void finish_carving(
   Array2D<T> &dem, const Array2D<uint8_t> &drains, const CarveSolution<T> &solution, const BreachOptions &options
 ){
-  const detail::Gradient<T> gradient(options.gradient);
+  const ChannelGradient<T> gradient(options.gradient);
   const auto offsets = detail::neighbour_offsets(dem);
   const TileSize size{dem.width(), dem.height()};
   size.for_perimeter([&](const int x, const int y){
