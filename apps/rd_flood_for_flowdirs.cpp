@@ -3,7 +3,6 @@
 #include <richdem/depressions/barnes2014.hpp>
 #include <richdem/flats/flats.hpp>
 #include <richdem/io/raster.hpp>
-#include <richdem/methods/d8_methods.hpp>
 
 #include <cstdlib>
 #include <iostream>

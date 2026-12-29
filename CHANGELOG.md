@@ -16,8 +16,8 @@ Results which differ from those of previous versions:
   Quinn's contour lengths before being raised to the exponent.
 * Holmgren, Freeman, Quinn, and Rho4 lost flow on very gentle slopes, such as those from
   epsilon filling.
-* D8 flow accumulation from flow directions (`d8_flow_accum`) and
-  `dinf_upslope_area` were sometimes wrong when using several threads.
+* D8 flow accumulation from flow directions (`d8_flow_accum`) was sometimes wrong when
+  using several threads.
 * D8 flow directions (`d8_flow_directions`) ignored the NoData value, so water didn't
   drain into NoData unless its value was lower than the terrain.
 * Fill-Spill-Merge mistook cells flowing into the first cell of the grid for pits.
@@ -40,6 +40,12 @@ C++:
 * `A2Array2D`, `TileRaster`, and `rd_merge_rasters_by_layout.exe` are gone. To merge tiles,
   use GDAL's `gdal_merge.py` or `gdalbuildvrt`.
 * `programs/tiled_flat_resolution`, which didn't compile, is gone until it's rewritten.
+* Code which nothing used is gone: `strahler.hpp`, `orlandini2003.hpp`, `seibert2007.hpp`,
+  `garbrecht.hpp`, `d8_methods.hpp`, `dinf_methods.hpp`, `dinf_flowdirs.hpp`,
+  `flat_resolution_dinf.hpp`, `communication_threads.hpp`, `iterators.hpp`, and
+  `conversion.hpp`. Use `flow_accumulation_from_d8()` in place of `d8_flow_accum()`.
+* `rd_flow_accumulation.exe` no longer lists algorithms 7-9, which were disabled. They wrote
+  an output without any flow accumulated. Unrecognised algorithms are now an error.
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.

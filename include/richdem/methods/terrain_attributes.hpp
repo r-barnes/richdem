@@ -19,7 +19,7 @@ namespace richdem {
 
   \f$(\textit{CellSize}\cdot\textit{FlowAccumulation}+0.001)\cdot(\frac{1}{100}\textit{PercentSlope}+0.001)\f$
 
-  @param[in]   &flow_accumulation   A flow accumulation grid (dinf_upslope_area())
+  @param[in]   &flow_accumulation   A flow accumulation grid (flow_accumulation_in_place())
   @param[in]   &riserun_slope       A percent_slope grid (d8_slope())
   @param[out]  &result              Altered to return the calculated SPI
   @param[in]   cell_area            Area of a single cell
@@ -76,7 +76,7 @@ void ta_spi(
 
   \f$\log{\frac{\textit{CellSize}\cdot\textit{FlowAccumulation}+0.001}{\frac{1}{100}\textit{PercentSlope}+0.001}}\f$
 
-  @param[in]  &flow_accumulation    A flow accumulation grid (dinf_upslope_area())
+  @param[in]  &flow_accumulation    A flow accumulation grid (flow_accumulation_in_place())
   @param[in]  &riserun_slope        A percent_slope grid (d8_slope())
   @param[out] &result               Altered to return the calculated SPI
   @param[in]   cell_area            Area of a single cell

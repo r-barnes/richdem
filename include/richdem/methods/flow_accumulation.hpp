@@ -4,9 +4,7 @@
 #include <richdem/flowmet/freeman1991.hpp>
 #include <richdem/flowmet/holmgren1994.hpp>
 #include <richdem/flowmet/ocallaghan1984.hpp>
-#include <richdem/flowmet/orlandini2003.hpp>
 #include <richdem/flowmet/quinn1991.hpp>
-#include <richdem/flowmet/seibert2007.hpp>
 #include <richdem/flowmet/tarboton1997.hpp>
 #include <richdem/methods/flow_accumulation_generic.hpp>
 

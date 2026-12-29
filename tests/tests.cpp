@@ -2,6 +2,7 @@
 
 #include <richdem/common/constants.hpp>
 #include <richdem/common/array2d.hpp>
+#include <richdem/interface.hpp>
 #include <richdem/io/raster.hpp>
 #include <richdem/misc/misc_methods.hpp>
 #include <richdem/richdem.hpp>
@@ -10,8 +11,10 @@
 #include <ogr_spatialref.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <queue>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace richdem;
@@ -265,9 +268,17 @@ TEST_CASE("Checking flow accumulation") {
     if(this_path.extension()==".d8"){
         auto fds = load_grid<d8_flowdir_t>(this_path.string());
         auto   correct_ans = load_grid<int32_t>(this_path.replace_extension("out").string());
-        Array2D<int32_t>   my_ans;
-        d8_flow_accum(fds,my_ans);
-        REQUIRE( correct_ans == my_ans );
+        std::vector<double> my_ans(fds.size());
+        flow_accumulation_from_d8<d8_flowdir_t>(
+          {fds.data(), fds.width(), fds.height()}, {my_ans.data(), fds.width(), fds.height()}, fds.no_data()
+        );
+        for(size_t i=0;i<my_ans.size();i++){
+          if(correct_ans.is_no_data(i)){
+            CHECK(std::isnan(my_ans[i]));
+          } else {
+            CHECK(my_ans[i]==correct_ans(i));
+          }
+        }
       }
     }
   }

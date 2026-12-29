@@ -33,18 +33,9 @@ int perform_algorithm(std::string output, int algorithm, float param, std::strin
     case 6:  // D∞     - Tarboton (1997)
       fa_dinfinity(dem, accum);
       break;
-    case 7:  // MD∞    - Seibert & McGlynn (2007)
-      std::cerr << "This FA is temporarily disabled.";
-      break;
-      // FA_SeibertMcGlynn(dem,accum,param);               break;
-    case 8:  // D8-LTD - Orlandini et al. (2003)
-      std::cerr << "This FA is temporarily disabled.";
-      break;
-      // FA_Orlandini(dem,accum,OrlandiniMode::LTD,param); break;
-    case 9:  // D8-LAD - Orlandini et al. (2003)
-      std::cerr << "This FA is temporarily disabled.";
-      break;
-      // FA_Orlandini(dem,accum,OrlandiniMode::LAD,param); break;
+    default:
+      std::cerr << "Unrecognised algorithm!" << std::endl;
+      return -1;
   }
 
   accum.scale(raster.meta.cell_size().area());
@@ -72,9 +63,6 @@ int main(int argc, char** argv) {
     std::cerr << " 4: MD8    - Holmgren (1994). Requires the parameter x. Suggested value: 4.0-6.0" << std::endl;
     std::cerr << " 5: MD8    - Freeman (1991). Requires the parameter p. Suggested value: 1.1" << std::endl;
     std::cerr << " 6: D∞     - Tarboton (1997)" << std::endl;
-    std::cerr << " 7: MD∞    - Seibert & McGlynn (2007). Requires the parameter x. Suggested value: 1.0" << std::endl;
-    std::cerr << " 8: D8-LTD - Orlandini et al. (2003). Requires the parameter x. Suggested value: 1.0" << std::endl;
-    std::cerr << " 9: D8-LAD - Orlandini et al. (2003). Requires the parameter x. Suggested value: 1.0" << std::endl;
     return -1;
   }
 
@@ -83,9 +71,6 @@ int main(int argc, char** argv) {
   switch (algorithm) {
     case 4:
     case 5:
-    case 7:
-    case 8:
-    case 9:
       if (argc != 5) {
         std::cerr << "Parameter value is required!" << std::endl;
         return -1;
