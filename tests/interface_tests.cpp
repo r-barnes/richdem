@@ -426,13 +426,21 @@ TEST_CASE("Interface: Fill-Spill-Merge"){
 
   auto hierarchy = depression_hierarchy(cview(dem, 5), cview(ocean, 5), view(labels, 5), view(flowdirs, 5));
 
+  //The hierarchy isn't modified, so it can be const
+  const auto &const_hierarchy = hierarchy;
+
   std::vector<double> wtd(dem.size(), 0);
   wtd[12] = 2;
-  fill_spill_merge(cview(dem, 5), cview(labels, 5), cview(flowdirs, 5), hierarchy, view(wtd, 5));
+  auto water_vols = fill_spill_merge(cview(dem, 5), cview(labels, 5), cview(flowdirs, 5), const_hierarchy, view(wtd, 5));
   CHECK(wtd[12]==doctest::Approx(2));
+  REQUIRE(water_vols.size()==hierarchy.size());
+  CHECK(water_vols[dephier::OCEAN]==0);
+  CHECK(water_vols[labels[12]]==doctest::Approx(2));
   wtd[12] += 100;
-  fill_spill_merge(cview(dem, 5), cview(labels, 5), cview(flowdirs, 5), hierarchy, view(wtd, 5));
+  water_vols = fill_spill_merge(cview(dem, 5), cview(labels, 5), cview(flowdirs, 5), const_hierarchy, view(wtd, 5));
   CHECK(wtd[12]==doctest::Approx(6));
+  CHECK(water_vols[dephier::OCEAN]==doctest::Approx(96));
+  CHECK(water_vols[labels[12]]==doctest::Approx(6));
 }
 
 
