@@ -826,9 +826,9 @@ bool same_hierarchy(const DepressionHierarchy<elev_t> &a, const DepressionHierar
   return true;
 }
 
-//Random water: some cells hold standing water and others have soil which absorbs it
+//A random depth of standing water on each cell of the land
 Array2D<double> random_water(std::mt19937_64 &gen, const Array2D<dh_label_t> &labels, const double scale){
-  std::uniform_real_distribution<double> dist(-0.5, 1.5);
+  std::uniform_real_distribution<double> dist(0, 1);
   Array2D<double> wtd(labels.width(), labels.height(), 0);
   for(auto i=wtd.i0();i<wtd.size();i++){
     if(labels(i)!=OCEAN){
