@@ -13,13 +13,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace py = pybind11;
 using namespace richdem;
 
 using Depressions = dephier::DepressionHierarchy<double>;
 
-//Depressions are modified in-place, so they mustn't be copied to a list
+//Depressions are kept in C++ rather than being copied to a list
 PYBIND11_MAKE_OPAQUE(Depressions)
 
 namespace {
@@ -479,14 +480,15 @@ PYBIND11_MODULE(_richdem, m) {
     return py::make_tuple(std::move(deps), labels, flowdirs);
   });
 
-  m.def("fill_spill_merge", [](const CArray<double> &dem, const CArray<dephier::dh_label_t> &labels, const CArray<flowdir_t> &flowdirs, Depressions &deps, const CArray<double> &wtd){
+  m.def("fill_spill_merge", [](const CArray<double> &dem, const CArray<dephier::dh_label_t> &labels, const CArray<flowdir_t> &flowdirs, const Depressions &deps, const CArray<double> &wtd){
     auto out = new_grid<double>(wtd);
     std::copy(wtd.data(), wtd.data()+wtd.size(), out.mutable_data());
     const auto dv = view(dem);
     const auto lv = view(labels);
     const auto fv = view(flowdirs);
     const auto ov = mutable_view(out);
-    { py::gil_scoped_release release; fill_spill_merge(dv, lv, fv, deps, ov); }
-    return out;
+    std::vector<double> water_vols;
+    { py::gil_scoped_release release; water_vols = fill_spill_merge(dv, lv, fv, deps, ov); }
+    return py::make_tuple(out, py::array_t<double>(water_vols.size(), water_vols.data()));
   });
 }

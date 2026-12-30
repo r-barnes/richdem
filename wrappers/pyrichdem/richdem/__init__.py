@@ -989,25 +989,33 @@ def depression_hierarchy(
 
 
 def fill_spill_merge(
-    dem: np.ndarray, hierarchy: DepressionHierarchy, water_depth: np.ndarray
-) -> np.ndarray:
+    dem: np.ndarray,
+    hierarchy: DepressionHierarchy,
+    water_depth: np.ndarray,
+    return_volumes: bool = False,
+) -> Union[np.ndarray, Tuple[np.ndarray, np.ndarray]]:
     """Move water downhill until it reaches the ocean or fills depressions.
 
     Args:
         dem: Elevations. Must be those used to generate the hierarchy.
-        hierarchy: The result of :py:func:`depression_hierarchy`. The ``water_vol`` of
-            its depressions is updated. It can be reused.
+        hierarchy: The result of :py:func:`depression_hierarchy`. It isn't modified,
+            so it can be reused.
         water_depth: Depth of the water table: positive for standing water and
             negative for soil which can absorb water.
+        return_volumes: Whether to also return the volume of water in each depression
 
     Returns:
-        The new depth of the water table
+        The new depth of the water table. If ``return_volumes`` is set, a tuple of
+        that and an array of the volume of water in each depression and its children,
+        indexed by the depression's label. The volume for :py:data:`OCEAN` is the
+        water which reached the ocean.
     """
     dem = _grid(dem, "DEM", dtype=np.float64)
     water_depth = _grid(water_depth, "water depth", dtype=np.float64)
-    return _richdem.fill_spill_merge(
+    new_depth, volumes = _richdem.fill_spill_merge(
         dem, hierarchy.labels, hierarchy.flowdirs, hierarchy.depressions, water_depth
     )
+    return (new_depth, volumes) if return_volumes else new_depth
 
 
 def perlin_terrain(size: int, seed: int) -> np.ndarray:

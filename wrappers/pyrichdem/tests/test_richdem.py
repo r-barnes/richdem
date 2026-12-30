@@ -832,11 +832,44 @@ def test_water_is_conserved(case):
     rng = np.random.default_rng(10)
     for scale in (0.01, 0.3, 5):
         before = np.where(land, scale * rng.random(dem.shape), 0)
-        after = rd.fill_spill_merge(dem, hierarchy, before)
+        after, volumes = rd.fill_spill_merge(dem, hierarchy, before, return_volumes=True)
         assert np.all(after >= -1e-9)
         assert np.all(after <= ref.fill(dem, valid) - dem + 1e-6)
-        lost = hierarchy.depressions[rd.OCEAN].water_vol
+        assert volumes.shape == (len(hierarchy.depressions),)
+        lost = volumes[rd.OCEAN]
         assert after.sum() + lost == pytest.approx(before.sum())
+
+
+def test_water_volumes_are_returned_on_request():
+    #     One pit of volume 6 within a rim
+    dem = np.array([
+        [0, 0, 0, 0, 0],
+        [0, 9, 9, 9, 0],
+        [0, 9, 3, 9, 0],
+        [0, 9, 9, 9, 0],
+        [0, 0, 0, 0, 0],
+    ], dtype=float)
+    hierarchy = rd.depression_hierarchy(dem, ref.edge_mask(dem.shape))
+    pit = hierarchy.labels[2, 2]
+    water = np.zeros(dem.shape)
+    water[2, 2] = 102
+
+    depth = rd.fill_spill_merge(dem, hierarchy, water)
+    assert isinstance(depth, np.ndarray)
+    assert depth[2, 2] == pytest.approx(6)
+
+    depth, volumes = rd.fill_spill_merge(dem, hierarchy, water, return_volumes=True)
+    assert depth[2, 2] == pytest.approx(6)
+    assert volumes.dtype == np.float64
+    assert volumes.shape == (len(hierarchy.depressions),)
+    assert volumes[pit] == pytest.approx(6)
+    assert volumes[rd.OCEAN] == pytest.approx(96)
+
+    # Each call starts afresh: the hierarchy doesn't remember the water
+    _, again = rd.fill_spill_merge(dem, hierarchy, water, return_volumes=True)
+    np.testing.assert_array_equal(volumes, again)
+    _, dry = rd.fill_spill_merge(dem, hierarchy, np.zeros(dem.shape), return_volumes=True)
+    assert not dry.any()
 
 
 def test_groundwater_absorbs_water():
