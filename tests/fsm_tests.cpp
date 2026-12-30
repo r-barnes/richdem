@@ -748,7 +748,6 @@ TEST_CASE("DH serialization"){
     CHECK(deps.at(i).dep_label == recovered_deps.at(i).dep_label);
     CHECK(deps.at(i).cell_count == recovered_deps.at(i).cell_count);
     CHECK(equal_or_both_nan(deps.at(i).dep_vol, recovered_deps.at(i).dep_vol));
-    CHECK(deps.at(i).water_vol == recovered_deps.at(i).water_vol);
     CHECK(deps.at(i).total_elevation == recovered_deps.at(i).total_elevation);
   }
   CHECK(dem == recovered_dem);

@@ -445,7 +445,6 @@ PYBIND11_MODULE(_richdem, m) {
     .def_readonly("dep_label",       &Dep::dep_label,       "The depression's own label.")
     .def_readonly("cell_count",      &Dep::cell_count,      "Number of cells within the depression and its children.")
     .def_readonly("dep_vol",         &Dep::dep_vol,         "Volume of the depression and its children.")
-    .def_readonly("water_vol",       &Dep::water_vol,       "Volume of water within the depression and its children.")
     .def_readonly("total_elevation", &Dep::total_elevation, "Sum of the elevations of the cells within the depression and its children.");
 
   py::class_<Depressions>(m, "Depressions", "An immutable sequence of depressions. A depression's label is its index.")
