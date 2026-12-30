@@ -27,35 +27,33 @@ Choosing the size of tiles
 
 Process 0 needs to hold a summary of every tile. Summaries are usually proportional
 to the perimeters of tiles, so larger tiles are better. (They can be larger if flats are
-interrupted many times where they meet the edge of a tile.) However, a tile which is covered by a flat
-that isn't a rectangle, such as a lake with islands, temporarily needs up to about 650 bytes
-per cell. These were measured using a DEM of 3000x3000 32-bit cells, all of which is a lake
-with islands:
+interrupted many times where they meet the edge of a tile.) However, larger tiles take
+longer per cell if they have large flats which aren't rectangles, such as lakes with
+islands. These were measured using 32-bit DEMs, all of which are a lake with islands. The
+time and memory are for summarizing one tile:
 
-| Tile size | Summaries (bytes per cell of the DEM) | Peak memory per tile being processed |
-|-----------|---------------------------------------|--------------------------------------|
-| 250x250   | 1.05                                  | ~50 MB                               |
-| 500x500   | 0.53                                  | ~180 MB                              |
-| 1000x1000 | 0.27                                  | ~680 MB                              |
-
-Such tiles are also the slowest: one of 1000x1000 cells takes about 6 s.
+| Tile size | Summaries (bytes per cell of the DEM) | Time   | Memory |
+|-----------|---------------------------------------|--------|--------|
+| 250x250   | 1.05                                  | 0.04 s | 6 MB   |
+| 500x500   | 0.53                                  | 0.2 s  | 12 MB  |
+| 1000x1000 | 0.27                                  | 0.7 s  | 38 MB  |
 
 Very large datasets
 -------------------
 
+The program hasn't been run on a dataset with trillions of cells. These are measurements of
+summarizing single synthetic tiles of 16-bit cells:
+
+| Tile                          | 3601x3601    | 10803x10803    |
+|-------------------------------|--------------|----------------|
+| Only has small flats          | 0.3 GB, 1 s  | 2.7 GB, 8 s    |
+| 10% is sea with islands       | 0.3 GB, 2 s  | 2.6 GB, 27 s   |
+| All of it is sea with islands | 0.3 GB, 20 s | 2.4 GB, 10 min |
+
 Process 0 also needs memory to solve for the interactions between tiles. This is several
-times larger than the summaries. The program hasn't been run on a dataset with trillions of
-cells. These are estimates for 14,297 tiles, extrapolated from solving 400-900 synthetic
-tiles of 3601x3601 16-bit cells and summarizing single tiles:
-
-| Part                                           | 3601x3601 tiles | 10803x10803 tiles      |
-|------------------------------------------------|-----------------|------------------------|
-| Process 0                                      | ~33 GB          | ~100 GB                |
-| Each tile, if it only has small flats          | 0.4 GB          | 3.2 GB                 |
-| Each tile, if it's all sea with islands        | 8.5 GB, 2 min   | Too large; it's an error |
-
-When processing separate files with `many`, tiles are the size of the files. If they have
-large lakes or seas which aren't NoData, split them into smaller files first.
+times larger than the summaries. For 14,297 tiles, it's estimated to need about 33 GB if
+they're 3601x3601 and 100 GB if they're 10803x10803. This was extrapolated from solving
+400-900 synthetic tiles of 3601x3601.
 
 Research notes
 --------------

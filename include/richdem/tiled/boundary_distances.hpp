@@ -9,49 +9,34 @@
   O(P*N) time (a breadth-first search per perimeter cell) and O(P^2) space. Two
   observations make this much cheaper.
 
-  1. **The matrix is compressible.** A D8 grid behaves like a planar graph: where
-     the two diagonals of a 2x2 block cross, all four cells are present and
-     mutually adjacent, so the crossing can be replaced by a vertex at the
-     block's center joined to each cell by an edge of length 1/2. The perimeter
-     cells all lie on the outer face of this graph. If `i-1,i,j,k` are in cyclic
-     order around the perimeter then a shortest path `i-1 -> j` crosses a
-     shortest path `i -> k`, from which it follows that `D(i,j)-D(i-1,j)` is
-     monotone as `j` travels around the perimeter from `i` to `i-1`. The
-     difference is bounded by `D(i-1,i)`, which is 1 for adjacent cells, so it
-     takes only the values -1,0,1, in that order: two breakpoints describe a
-     whole row. We therefore store only the nonzero second differences of `D`.
-     There are O(P) of them if the region's successive perimeter cells are
-     adjacent. If they aren't, because something interrupts the region at the
-     perimeter, row `i` can have as many as O(min(P, D(i-1,i))). The total is then
-     bounded by O(P^2) and by O(length of the region's outline), which can be
-     longer than the tile's perimeter, but not by O(P).
+  1. **The matrix is compressible.** Join each cell to its four corners with edges
+     of length 1/2. Cells which share a corner are D8 neighbours, and vice versa,
+     so this planar graph has the same distances as the D8 grid. The perimeter
+     cells all lie on its outer face. If `i-1,i,j,k` are in cyclic order around
+     that face then a shortest path `i-1 -> j` crosses a shortest path `i -> k`,
+     from which it follows that `D(i,j)-D(i-1,j)` is monotone as `j` travels
+     around the face from `i` to `i-1`. The difference is bounded by `D(i-1,i)`,
+     which is 1 for adjacent cells, so it takes only the values -1,0,1, in that
+     order: two breakpoints describe a whole row. We therefore store only the
+     nonzero second differences of `D`. There are O(P) of them if the region's
+     successive perimeter cells are adjacent. If they aren't, because something
+     interrupts the region at the perimeter, row `i` can have as many as
+     O(min(P, D(i-1,i))). The total is then bounded by O(P^2) and by O(length of
+     the region's outline), which can be longer than the tile's perimeter, but not
+     by O(P).
 
-  2. **The searches share almost all their work.** We compute the rows by
-     divide-and-conquer on the sources, in the manner of Das, Kipouridis, Probst
-     Gutenberg, and Wulff-Nilsen (2022) "A Simple Algorithm for Multiple-Source
-     Shortest Paths in Planar Digraphs". Given distances from sources `a` and
-     `b`, a vertex `v` which is reached through the same edge `u->v` from both
-     is also reached through it from every source between `a` and `b`, unless
-     `v` is on the side of the paths `a->u`, `b->u` which faces those sources.
-     Such a `v` is merged into `u` before recursing, so the graphs shrink as the
-     range of sources does. In practice a level of the recursion costs about as
-     much as a few searches of the region and there are only log2(P) levels.
+  2. **Neighbouring sources have similar shortest path trees.** We do a single
+     breadth-first search and then move its source around the outer face, updating
+     the tree as we go. See OuterFaceSweep. This gives the second differences
+     directly, without calculating every distance.
 
-  This compresses the space needed to store the distances, not the time needed to
-  find them: every one of the P^2 distances is still calculated, a row at a time,
-  before being compressed. The time is therefore O(P^2) plus that of the recursion
-  above, for which we have measurements but no useful bound. P^2 is at most 16
-  times the number of cells in a square tile, but is worse for elongated ones.
-
-  The other price is memory: up to about 650 bytes per cell of the largest region
-  being processed. Rectangular regions, such as tiles of open ocean, are
-  special-cased. They need neither the recursion nor the memory, but still take
+  The sweep needs about 16 bytes per cell of the tile. Rectangular regions, such as
+  tiles of open ocean, are special-cased. They don't need the sweep, but do take
   O(P^2) time.
 */
 #pragma once
 
 #include <richdem/common/constants.hpp>
-#include <richdem/common/radix_heap.hpp>
 #include <richdem/tiled/layout.hpp>
 
 #include <algorithm>
@@ -140,346 +125,398 @@ struct CompactDistanceMatrix {
 
 
 
-namespace boundary_distances_detail {
-
-constexpr int32_t INF = std::numeric_limits<int32_t>::max();
-
-///One end of a directed edge, as seen from one of the vertices it joins
-struct HalfEdge {
-  int32_t other;   ///< Vertex at the other end, or -1 for an outside marker
-  int32_t weight;  ///< >0: edge leaves this vertex. <0: edge enters. 0: marker
-  int32_t twin;    ///< Index of the other end's HalfEdge
-};
-
-///Plane directed graph. The half-edges of each vertex are in clockwise order.
-///A vertex which is a source holds a marker showing where the outer face is.
-struct PlaneGraph {
-  std::vector<int32_t>  start = {0};
-  std::vector<HalfEdge> adj;
-  std::vector<int32_t>  source;   ///< Source index of the vertex, or -1
-
-  int size() const { return source.size(); }
-  void close_vertex(const int32_t source_idx){
-    source.push_back(source_idx);
-    start.push_back(adj.size());
-  }
-};
-
-///Where each target has ended up following contractions
-struct Target {
-  int32_t vertex;
-  int32_t offset;
-};
-
-struct Problem {
-  PlaneGraph           graph;
-  std::vector<Target>  targets;
-  std::vector<int32_t> dist_a;  ///< Distances from first source; non-decreasing
-  std::vector<int32_t> dist_b;  ///< Distances from last source
-};
-
-///Dijkstra's algorithm. `order` lists the vertices by increasing distance.
-inline void shortest_paths(
-  const PlaneGraph     &g,
-  const int32_t         from,
-  std::vector<int32_t> &dist,
-  std::vector<int32_t> &order
-){
-  dist.assign(g.size(), INF);
-  order.clear();
-  order.reserve(g.size());
-
-  radix_heap::pair_radix_heap<uint32_t, int32_t> q;
-  dist[from] = 0;
-  q.push(0, from);
-  while(!q.empty()){
-    const int32_t d = q.top_key();
-    const int32_t c = q.top_value();
-    q.pop();
-    if(d!=dist[c]){
-      continue;
-    }
-    order.push_back(c);
-    for(int32_t p=g.start[c];p<g.start[c+1];p++){
-      const auto &h = g.adj[p];
-      if(h.weight>0 && d+h.weight<dist[h.other]){
-        dist[h.other] = d+h.weight;
-        q.push(dist[h.other], h.other);
-      }
-    }
-  }
-}
-
-///Is q strictly between a and b, travelling clockwise (up, with wrap) from a?
-inline bool strictly_clockwise_between(const int32_t a, const int32_t q, const int32_t b){
-  return (a<b) ? (a<q && q<b) : (q>a || q<b);
-}
-
-///@brief Shrink a graph while preserving distances from sources `a..b`
-///
-///@param g       Graph to shrink
-///@param targets Vertices to which distances are needed
-///@param a,b     First and last source to preserve. Note a<b.
-///@param da,db   Distances from sources a and b
-///@param order   Vertices in order of increasing `da`
-inline Problem contract(
-  const PlaneGraph           &g,
-  const std::vector<Target>  &targets,
-  const int a,
-  const int b,
-  const std::vector<int32_t> &da,
-  const std::vector<int32_t> &db,
-  const std::vector<int32_t> &order
-){
-  const int n = g.size();
-
-  //How are the shortest paths from a and b to this vertex related?
-  enum : uint8_t {
-    SPLIT,   //They arrive by different edges
-    BEYOND,  //They arrive together; vertex is cut off from sources between a & b
-    FACING   //They arrive together; vertex faces the sources between a & b
-  };
-  std::vector<uint8_t> state(n);
-  std::vector<int32_t> edge_a(n,-1);       //Half-edge by which a's path arrives
-  std::vector<int32_t> edge_b(n,-1);       //Half-edge by which b's path arrives
-  std::vector<int32_t> root(n);            //Vertex this one is merged into
-  std::vector<int32_t> offset(n,0);        //Distance from that vertex
-
-  for(const auto v: order){
-    const bool is_a = g.source[v]==a;
-    const bool is_b = g.source[v]==b;
-    int indegree = 0;
-    int shared   = -1;
-    state[v]     = SPLIT;
-    for(int32_t p=g.start[v];p<g.start[v+1];p++){
-      const auto &h = g.adj[p];
-      if(h.weight==0){
-        //Paths which start here arrive from outside
-        if(is_a){
-          edge_a[v] = p;
-        }
-        if(is_b){
-          edge_b[v] = p;
-        }
-      }
-      if(h.weight>=0){
-        continue;
-      }
-      indegree++;
-      const auto u       = h.other;
-      const bool tight_a = !is_a && da[u]-h.weight==da[v];
-      const bool tight_b = !is_b && db[u]-h.weight==db[v];
-      if(tight_a && tight_b){
-        const bool facing = state[u]==SPLIT
-          ? strictly_clockwise_between(edge_a[u], h.twin, edge_b[u])
-          : state[u]==FACING;
-        shared   = p;
-        state[v] = facing ? FACING : BEYOND;
-        if(!facing){
-          break;
-        }
-      } else if(tight_a){
-        edge_a[v] = p;
-      } else if(tight_b){
-        edge_b[v] = p;
-      }
-    }
-
-    root[v] = v;
-    if(shared>=0){
-      edge_a[v] = edge_b[v] = shared;
-      const bool is_source  = a<=g.source[v] && g.source[v]<=b;
-      //A vertex with only one way in is always reached that way
-      if(state[v]==BEYOND || (indegree==1 && !is_source)){
-        root[v]   = root[g.adj[shared].other];
-        offset[v] = da[v]-da[root[v]];
-      }
-    }
-  }
-
-  std::vector<uint8_t> important(n,0);
-  for(const auto &t: targets)
-    important[root[t.vertex]] = 1;
-
-  //Edges into merged vertices are never needed: we already know the best way to
-  //reach them. Of several edges joining two merged groups we need the shortest.
-  //`keep` is indexed by the half-edge at the head of the edge.
-  std::vector<uint8_t> keep(g.adj.size(),0);
-  std::vector<int32_t> outdegree(n,0);
-  {
-    std::vector<int32_t> best(n,-1);
-    std::vector<int32_t> seen;
-    const auto length = [&](const int32_t p){ return offset[g.adj[p].other]-g.adj[p].weight; };
-    for(int v=0;v<n;v++){
-      if(root[v]!=v){
-        continue;
-      }
-      seen.clear();
-      for(int32_t p=g.start[v];p<g.start[v+1];p++){
-        if(g.adj[p].weight>=0){
-          continue;
-        }
-        const auto ru = root[g.adj[p].other];
-        if(ru==v){
-          continue;
-        }
-        if(best[ru]==-1){
-          best[ru] = p;
-          seen.push_back(ru);
-        } else if(length(p)<length(best[ru])){
-          best[ru] = p;
-        }
-      }
-      for(const auto ru: seen){
-        keep[best[ru]] = 1;
-        outdegree[ru]++;
-        best[ru] = -1;
-      }
-    }
-  }
-
-  //Vertices which lead nowhere and aren't targets can be discarded
-  std::vector<uint8_t> discard(n,0);
-  {
-    std::vector<int32_t> to_check;
-    for(int v=0;v<n;v++)
-      if(root[v]==v && outdegree[v]==0 && !important[v]){
-        to_check.push_back(v);
-      }
-    while(!to_check.empty()){
-      const auto v = to_check.back();
-      to_check.pop_back();
-      discard[v] = 1;
-      for(int32_t p=g.start[v];p<g.start[v+1];p++){
-        if(!keep[p]){
-          continue;
-        }
-        keep[p] = 0;
-        const auto ru = root[g.adj[p].other];
-        if(--outdegree[ru]==0 && !important[ru]){
-          to_check.push_back(ru);
-        }
-      }
-    }
-  }
-
-  Problem ret;
-
-  //New vertices are numbered by distance from a
-  std::vector<int32_t> new_id(n,-1);
-  std::vector<int32_t> survivors;
-  for(const auto v: order)
-    if(root[v]==v && !discard[v]){
-      new_id[v] = survivors.size();
-      survivors.push_back(v);
-      ret.dist_a.push_back(da[v]);
-      ret.dist_b.push_back(db[v]);
-    }
-
-  ret.targets.reserve(targets.size());
-  for(const auto &t: targets)
-    ret.targets.push_back({new_id[root[t.vertex]], t.offset+offset[t.vertex]});
-
-  //Walk clockwise around each merged group, emitting the edges that survive.
-  //When we meet an edge along which a vertex was merged we make a detour around
-  //that vertex.
-  struct Position {
-    int32_t v, p, remaining;
-  };
-  std::vector<Position> stack;
-  std::vector<int32_t>  new_pos(g.adj.size(),-1);
-  auto &ng = ret.graph;
-  {
-    size_t half_edges = b-a+1;
-    for(const auto r: survivors)
-      half_edges += 2*static_cast<size_t>(outdegree[r]);
-    ng.adj.reserve(half_edges);
-    ng.start.reserve(survivors.size()+1);
-    ng.source.reserve(survivors.size());
-  }
-  for(const auto r: survivors){
-    stack.push_back({r, g.start[r], g.start[r+1]-g.start[r]});
-    while(!stack.empty()){
-      auto &pos = stack.back();
-      if(pos.remaining==0){
-        stack.pop_back();
-        continue;
-      }
-      const auto v = pos.v;
-      const auto p = pos.p;
-      pos.remaining--;
-      if(++pos.p==g.start[v+1]){
-        pos.p = g.start[v];
-      }
-
-      const auto &h = g.adj[p];
-      if(h.weight>0){
-        const auto w = h.other;
-        if(root[w]!=w){
-          if(edge_a[w]==h.twin){
-            const auto next = (h.twin+1==g.start[w+1]) ? g.start[w] : h.twin+1;
-            stack.push_back({w, next, g.start[w+1]-g.start[w]-1});
-          }
-        } else if(keep[h.twin]){
-          new_pos[p] = ng.adj.size();
-          ng.adj.push_back({new_id[w], offset[v]+h.weight, h.twin});
-        }
-      } else if(v==r && h.weight<0){
-        if(keep[p]){
-          new_pos[p] = ng.adj.size();
-          ng.adj.push_back({new_id[root[h.other]], h.weight-offset[h.other], h.twin});
-        }
-      } else if(v==r && a<=g.source[r] && g.source[r]<=b){
-        ng.adj.push_back({-1, 0, -1});
-      }
-    }
-    ng.close_vertex(g.source[r]);
-  }
-  for(auto &h: ng.adj)
-    if(h.weight!=0){
-      h.twin = new_pos[h.twin];
-    }
-
-  return ret;
-}
-
-///Calls `emit(targets, dist)` for sources `a` to `b-1`, in order
-template<class F>
-void solve(Problem prob, const int a, const int b, F &emit){
-  if(b-a==1){
-    emit(prob.targets, prob.dist_a);
-    return;
-  }
-
-  const int m = a+(b-a)/2;
-  Problem second;
-  {
-    std::vector<int32_t> dist_m, order_m;
-    shortest_paths(prob.graph, prob.targets[m].vertex, dist_m, order_m);
-    second = contract(prob.graph, prob.targets, m, b, dist_m, prob.dist_b, order_m);
-
-    //Vertices are already ordered by distance from a
-    std::vector<int32_t> order_a(prob.graph.size());
-    for(size_t i=0;i<order_a.size();i++)
-      order_a[i] = i;
-    prob = contract(prob.graph, prob.targets, a, m, prob.dist_a, dist_m, order_a);
-  }
-  solve(std::move(prob),   a, m, emit);
-  solve(std::move(second), m, b, emit);
-}
-
-}
-
-
-
 ///@brief Distances between the perimeter cells of one connected region
 struct RegionDistances {
-  std::vector<uint32_t> terminals; ///< TileSize::index() of the region's perimeter cells, clockwise
+  std::vector<uint32_t> terminals; ///< TileSize::index() of the region's perimeter cells, in order around it
   CompactDistanceMatrix dist;      ///< Distances between `terminals`
 
   template<class Archive>
   void serialize(Archive &ar){ ar(terminals, dist); }
 };
+
+namespace boundary_distances_detail {
+
+/**
+  @brief Finds distances between cells on the outer faces of regions
+
+  This is the algorithm of Eisenstat and Klein (2013) "Linear-time algorithms for max flow
+  and multiple-source shortest paths in unit-weight planar graphs". See also chapter 5 of
+  Eisenstat's thesis, "Toward practical planar graph algorithms".
+
+  The graph has a vertex for each cell and each corner of a cell. Cells are joined to their
+  corners by edges of unit length, so distances here are twice those of the D8 grid.
+
+  A _dart_ is an edge with a direction. The _slack_ of a dart from `u` to `v` is
+  `1+dist(u)-dist(v)`; it's zero if a shortest path can use the dart. We hold a tree of
+  shortest paths. The edges which aren't part of it form a tree which joins the faces of the
+  graph. To move the source along a dart, we reduce the distances of the vertices which are
+  on the far side of it. This changes the slacks of only those darts which cross between the
+  two sides, which form a path in the tree of faces. When a slack reaches zero, a dart
+  replaces another in the tree of shortest paths and we continue.
+
+  The sum of `1-slack` along a walk is the difference between the distances of its ends.
+  Walking around the outer face, we divide the darts into the _gaps_ between successive
+  terminals. Tracking the sums of the gaps gives the differences between the elements of a
+  row of the matrix, and the changes in the sums give the second differences.
+*/
+class OuterFaceSweep {
+ private:
+  using Vertex = int64_t;
+  using Dart   = int64_t;
+
+  static constexpr uint8_t NO_PARENT = 4;
+  static constexpr int8_t  UNVISITED = -1;
+
+  //Bits of `exits`
+  static constexpr uint8_t ALL_EXITS       = 15;
+  static constexpr uint8_t IS_TERMINAL     = 16;
+  static constexpr int     DIRECTION_SHIFT = 5;
+
+  //Everything is padded by a cell on each side. Vertices are numbered so that all of the
+  //cells come before all of the corners. Vertex `v` has darts `4*v` to `4*v+3`, which go
+  //to the NE, SE, SW, and NW.
+  const TileSize size;
+  const int64_t  stride;
+  const int64_t  cells;
+  const int64_t  vertices;
+  const int64_t  corner[4];             ///< Offset from a cell to each of its corners
+  const int64_t  side_offset[4];
+
+  std::vector<uint8_t> exits;           ///< Which of a vertex's darts exist, and see gap()
+  std::vector<uint8_t> parent;          ///< Direction to the next vertex towards the source
+  std::vector<int8_t>  dist;            ///< From the source, modulo 4. Only used at first.
+  std::vector<uint8_t> slacks;          ///< Two bits for each of a vertex's darts
+
+  //There's an element for each side of each cell. Faces are represented by one of their
+  //sides. There's an extra element for the outer face of the region that's being swept.
+  //  >=0             The side represents a face. This is the dart from the face's parent in
+  //                  the tree of faces: the parent is to the right and the face to the left.
+  //  UNLABELLED      Only used at first
+  //  NO_PARENT_FACE  The side represents a face which is the root or isn't in the tree yet
+  //  up to -3        The side belongs to the face represented by side -3-x
+  //  then            The side is on the outer face and is in gap -3-vertices-x
+  std::vector<int32_t> faces;
+  static constexpr int32_t UNLABELLED     = -1;
+  static constexpr int32_t NO_PARENT_FACE = -2;
+
+  static int opposite(const int direction){ return direction^2; }
+  static Vertex tail(const Dart a){ return a/4; }
+  Vertex head(const Dart a) const {
+    const auto v = a/4;
+    const auto d = a%4;
+    return v<cells ? v+corner[d] : v-corner[opposite(d)];
+  }
+  Dart reverse(const Dart a) const { return 4*head(a)+opposite(a%4); }
+
+  bool has_exit(const Vertex v, const int d) const { return (exits[v]>>d)&1; }
+
+  int slack(const Dart a) const { return (slacks[a/4]>>(2*(a%4)))&3; }
+  void change_slack(const Dart a, const int by){ slacks[a/4] += by*(1<<(2*(a%4))); }
+
+  ///Each dart runs along two of the sides of its cell. This numbers the one to its right.
+  int64_t side(const Dart a) const {
+    const auto v = a/4;
+    const auto d = a%4;
+    return v<cells ? v+side_offset[d] : head(a)+side_offset[(d+1)%4];
+  }
+
+  ///Side which represents the face to the right of a dart
+  int64_t right_face(const Dart a) const {
+    const auto s = side(a);
+    if(faces[s]<=-3-vertices){
+      return vertices; //The extra element
+    }
+    return faces[s]<=-3 ? -3-faces[s] : s;
+  }
+
+  ///Next dart when walking around the face to the right
+  Dart next(const Dart a) const {
+    const auto v = head(a);
+    const int  d = a%4;
+    for(int k=0;k<4;k++){
+      const int e = (d+5-k)%4;
+      if(has_exit(v,e)){
+        return 4*v+e;
+      }
+    }
+    throw std::logic_error("A dart leads to a vertex without exits!");
+  }
+
+  ///Gap which a dart of the outer face is in, if there are `gap_count`
+  int gap(const Dart a, const int gap_count) const {
+    const int ret = -3-vertices-faces[side(a)];
+    //Each side has a dart which enters its cell and then one which leaves it. Gaps begin
+    //where a dart leaves a terminal, so the one which entered it is in the previous gap.
+    if(a/4>=cells){
+      const auto bits = exits[head(a)];
+      if((bits&IS_TERMINAL) && (bits>>DIRECTION_SHIFT)==(a+1)%4){
+        return ret==0 ? gap_count-1 : ret-1;
+      }
+    }
+    return ret;
+  }
+
+  Vertex cell(const int x, const int y) const { return (y+1)*stride+(x+1); }
+  int x_of(const Vertex v) const { return v%stride-1; }
+  int y_of(const Vertex v) const { return v/stride-1; }
+
+  ///Join the faces of a region using the edges which aren't in the tree of shortest paths.
+  ///`start` has the outer face to its right.
+  void join_faces(const Dart start){
+    //Walk around the tree of faces as it's built. There isn't a queue.
+    const auto outer = right_face(start);
+    auto a = start;
+    do {
+      const auto r       = reverse(a);
+      const auto f       = right_face(r);
+      const bool in_tree = parent[head(a)]==opposite(a%4) || parent[tail(a)]==a%4;
+      if(f!=outer && faces[f]==NO_PARENT_FACE && !in_tree){
+        faces[f] = a;
+        a        = next(r);
+      } else if(right_face(a)!=outer && faces[right_face(a)]==r){
+        a = next(r); //Finished with this face, so return to its parent
+      } else {
+        a = next(a);
+      }
+    } while(a!=start);
+  }
+
+ public:
+  struct Rectangle {
+    int min_x, min_y, max_x, max_y;
+  };
+
+  explicit OuterFaceSweep(const TileSize &size0) :
+    size(size0),
+    stride(static_cast<int64_t>(size0.width)+2),
+    cells(stride*(static_cast<int64_t>(size0.height)+2)),
+    vertices(2*cells),
+    corner{cells-stride, cells, cells-1, cells-stride-1},
+    side_offset{0, cells, -1, cells-stride}
+  {
+    //Darts are stored using 32 bits
+    if(4*vertices-1>std::numeric_limits<int32_t>::max()){
+      throw std::runtime_error("Tile is too large to resolve its flats. Use smaller tiles.");
+    }
+    exits .assign(vertices, 0);
+    parent.assign(vertices, NO_PARENT);
+    dist  .assign(vertices, UNVISITED);
+  }
+
+  void add_cell(const int x, const int y){
+    const auto v = cell(x,y);
+    exits[v]     = ALL_EXITS;
+    for(int d=0;d<4;d++)
+      exits[v+corner[d]] |= 1<<opposite(d);
+  }
+
+  bool visited(const int x, const int y) const { return dist[cell(x,y)]!=UNVISITED; }
+
+  ///@brief Find the tree of shortest paths from a cell. Do this for one cell of each region.
+  ///@return The region's bounds, and whether it fills them
+  std::pair<Rectangle,bool> find_region(const int x0, const int y0){
+    Rectangle bounds{x0, y0, x0, y0};
+    int64_t   area = 0;
+    //Hold only the edge of the search, since a region can cover the whole tile
+    std::vector<Vertex> current = {cell(x0,y0)}, upcoming;
+    dist[current[0]] = 0;
+    for(int d=1;!current.empty();d=(d+1)%4){
+      for(const auto v: current){
+        if(v<cells){
+          bounds.min_x = std::min(bounds.min_x, x_of(v));
+          bounds.max_x = std::max(bounds.max_x, x_of(v));
+          bounds.min_y = std::min(bounds.min_y, y_of(v));
+          bounds.max_y = std::max(bounds.max_y, y_of(v));
+          area++;
+        }
+        for(int e=0;e<4;e++){
+          if(!has_exit(v,e)){
+            continue;
+          }
+          const auto u = head(4*v+e);
+          if(dist[u]==UNVISITED){
+            dist  [u] = d;
+            parent[u] = opposite(e);
+            upcoming.push_back(u);
+          }
+        }
+      }
+      current.swap(upcoming);
+      upcoming.clear();
+    }
+    const auto width  = static_cast<int64_t>(bounds.max_x)-bounds.min_x+1;
+    const auto height = static_cast<int64_t>(bounds.max_y)-bounds.min_y+1;
+    return {bounds, area==width*height};
+  }
+
+  ///Prepare to sweep. Call this once, after finding all of the regions.
+  void find_faces(){
+    slacks.assign(vertices, 0);
+    faces .assign(vertices+1, UNLABELLED);
+    for(Vertex v=0;v<vertices;v++){
+      if(dist[v]==UNVISITED){
+        continue; //The region doesn't touch the perimeter
+      }
+      for(int d=0;d<4;d++){
+        const Dart a = 4*v+d;
+        if(!has_exit(v,d)){
+          continue;
+        }
+        //The distances differ by one, so knowing them modulo 4 is enough
+        change_slack(a, (5+dist[v]-dist[head(a)])%4);
+        const auto s = side(a);
+        if(faces[s]!=UNLABELLED){
+          continue;
+        }
+        auto b = a;
+        do {
+          faces[side(b)] = -3-s;
+          b              = next(b);
+        } while(b!=a);
+        faces[s] = NO_PARENT_FACE;
+      }
+    }
+    std::vector<int8_t>().swap(dist);
+  }
+
+  /**
+    @brief Find the distances between all of a region's perimeter cells
+
+    @param[in] x0,y0    The cell that was given to find_region()
+    @param[in] on_side  A side of the tile which the cell is on: D8_NORTH, &c
+
+    @return The perimeter cells and their distances. Can be called once for each region.
+  */
+  RegionDistances sweep(const int x0, const int y0, const int on_side){
+    //The outer face is to the right of this
+    const int  leave = on_side==D8_NORTH ? 3 : (on_side==D8_EAST ? 0 : (on_side==D8_SOUTH ? 1 : 2));
+    const Dart start = 4*cell(x0,y0)+leave;
+    join_faces(start);
+
+    //Walk around the outer face to find the terminals and gaps
+    RegionDistances ret;
+    std::vector<Vertex>  terminals;
+    //The first row and, since the matrix is symmetric, the first column. Element `j` is
+    //twice `D(0,j+1)-D(0,j)`.
+    std::vector<int32_t> first;
+    auto a = start;
+    do {
+      const auto v = tail(a);
+      if(v<cells){
+        if(size.on_perimeter(x_of(v),y_of(v)) && !(exits[v]&IS_TERMINAL)){
+          exits[v] |= IS_TERMINAL | ((a%4)<<DIRECTION_SHIFT);
+          terminals.push_back(v);
+          ret.terminals.push_back(size.index(x_of(v),y_of(v)));
+          first.push_back(0);
+        }
+        faces[side(a)] = -3-vertices-(static_cast<int64_t>(terminals.size())-1);
+      }
+      first.back() += 1-slack(a);
+      a = next(a);
+    } while(a!=start);
+
+    const int  P     = terminals.size();
+    const auto outer = vertices; //Every side of the outer face now leads to this
+    faces[outer]     = NO_PARENT_FACE;
+
+    auto &entries = ret.dist.entries;
+    for(int j=1;j<P;j++)
+      if(first[j-1]!=0){
+        entries.push_back({j, first[j-1]/2});
+      }
+    ret.dist.row_end.push_back(entries.size());
+
+    std::vector<int32_t> change(P, 0); //In the sum of each gap since the last terminal
+    std::vector<int32_t> changed;      //Gaps which might have changed. Can have repeats.
+    const auto change_gap = [&](const Dart dart, const int by){
+      const auto g = gap(dart, P);
+      if(change[g]==0){
+        changed.push_back(g);
+      }
+      change[g] += by;
+    };
+
+    //Root of the tree of faces. While moving the source, this is the face that we've got to.
+    auto root = outer;
+    //Make face `f` the root's replacement by reversing the path between them. `from_parent`
+    //joins it to its new parent.
+    const auto reroot = [&](int64_t from_parent, int64_t f){
+      while(true){
+        const auto old = faces[f];
+        faces[f]       = from_parent;
+        if(f==root){
+          break;
+        }
+        from_parent = reverse(old);
+        f           = right_face(old);
+      }
+    };
+    //Reduce the slack of the dart that joins the root to its parent, and go to the parent
+    const auto tighten = [&](){
+      const Dart d = faces[root];
+      const auto r = reverse(d);
+      root         = right_face(d);
+      if(root==outer){
+        change_gap(d, 1);
+      }
+      if(right_face(r)==outer){
+        change_gap(r, -1);
+      }
+      change_slack(d, -1);
+      change_slack(r,  1);
+    };
+
+    for(int i=1;i<P;a=next(a)){
+      //Move the source to the head of `a`. Vertices between there and the old source need
+      //new parents.
+      auto    v         = head(a);
+      uint8_t to_parent = NO_PARENT;
+      while(true){
+        const auto old = parent[v];
+        parent[v]      = to_parent;
+        if(old==NO_PARENT){
+          break;
+        }
+        //The edge between `v` and its old parent leaves the tree, so it joins faces instead
+        const Dart up = 4*v+old;
+        reroot(up, right_face(reverse(up)));
+        while(slack(faces[root])!=0)
+          tighten();
+        //This edge replaces it
+        const Dart d = faces[root];
+        v            = head(d);
+        to_parent    = opposite(d%4);
+      }
+      reroot(NO_PARENT_FACE, outer);
+      while(root!=outer)
+        tighten();
+
+      if(head(a)!=terminals[i]){
+        continue;
+      }
+      //Gap `j` is the difference between columns `j` and `j+1`. The last gap leads back to
+      //column 0, for which we use the first row instead.
+      if(first[i-1]!=0){
+        entries.push_back({0, first[i-1]/2});
+      }
+      std::sort(changed.begin(), changed.end());
+      for(const auto g: changed){
+        if(change[g]!=0 && g+1<P){
+          entries.push_back({g+1, change[g]/2});
+        }
+        change[g] = 0;
+      }
+      changed.clear();
+      ret.dist.row_end.push_back(entries.size());
+      i++;
+    }
+    return ret;
+  }
+};
+
+}
+
+
 
 /**
   @brief Finds the distances between all perimeter cells of each region
@@ -496,185 +533,60 @@ struct RegionDistances {
 */
 template<class F>
 std::vector<RegionDistances> boundary_distances(const TileSize &size, F inside){
-  using namespace boundary_distances_detail;
-
-  //Clockwise from north
-  static constexpr int cwx[8] = { 0, 1, 1, 1, 0,-1,-1,-1};
-  static constexpr int cwy[8] = {-1,-1, 0, 1, 1, 1, 0,-1};
-
   std::vector<RegionDistances> ret;
-  if(size.empty()){
+
+  bool any = false;
+  size.for_perimeter([&](const int x, const int y){ any = any || inside(x,y); });
+  if(!any){
     return ret;
   }
-  const int width  = size.width;
-  const int height = size.height;
 
-  const auto to_index = [&](const int x, const int y){ return static_cast<size_t>(y)*width+x; };
-  const auto ok    = [&](const int x, const int y){
-    return 0<=x && 0<=y && x<width && y<height && inside(x,y);
+  boundary_distances_detail::OuterFaceSweep sweep(size);
+  for(int y=0;y<size.height;y++)
+  for(int x=0;x<size.width;x++)
+    if(inside(x,y)){
+      sweep.add_cell(x,y);
+    }
+
+  struct Source {
+    int x, y, side;
   };
-
-  std::vector<int32_t> vertex(static_cast<size_t>(width)*height,-1);  //Vertex id of a cell
-  std::vector<int32_t> center;                                       //Vertex id of the 2x2 block whose top-left is this cell
-
-  std::vector<std::pair<int,int>> cells;
-  for_perimeter_clockwise(size, [&](const int x0, const int y0, int){
-    if(!inside(x0,y0) || vertex[to_index(x0,y0)]!=-1){
+  std::vector<Source> sources; //One for each region which isn't a rectangle
+  for_perimeter_clockwise(size, [&](const int x0, const int y0, const int side){
+    if(!inside(x0,y0) || sweep.visited(x0,y0)){
+      return;
+    }
+    const auto found  = sweep.find_region(x0,y0);
+    const auto bounds = found.first;
+    if(!found.second){
+      sources.push_back({x0, y0, side});
       return;
     }
 
-    //Find the cells of the region
-    cells.assign(1,{x0,y0});
-    vertex[to_index(x0,y0)] = 0;
-    int minx=x0, maxx=x0, miny=y0, maxy=y0;
-    for(size_t i=0;i<cells.size();i++){
-      const auto [x,y] = cells[i];
-      minx = std::min(minx,x); maxx = std::max(maxx,x);
-      miny = std::min(miny,y); maxy = std::max(maxy,y);
-      for(int n=0;n<8;n++){
-        const int nx = x+cwx[n];
-        const int ny = y+cwy[n];
-        if(ok(nx,ny) && vertex[to_index(nx,ny)]==-1){
-          vertex[to_index(nx,ny)] = cells.size();
-          cells.emplace_back(nx,ny);
-        }
-      }
-    }
-
+    //The region is a rectangle, so there's nothing to walk around
     RegionDistances region;
-    std::vector<std::pair<int,int>> txy;          //Coordinates of terminals
-    std::vector<int32_t> source_of(cells.size(),-1);
-    std::vector<int8_t>  marker_of(cells.size(),-1);
-    for_perimeter_clockwise(size, [&](const int x, const int y, const int side){
-      const auto v = vertex[to_index(x,y)];
-      if(v>=0 && static_cast<size_t>(v)<cells.size() && cells[v]==std::make_pair(x,y)){
-        source_of[v] = region.terminals.size();
-        marker_of[v] = (side==D8_NORTH) ? 0 : (side==D8_EAST) ? 2 : (side==D8_SOUTH) ? 4 : 6;
+    std::vector<std::pair<int,int>> terminals;
+    for_perimeter_clockwise(size, [&](const int x, const int y, int){
+      if(bounds.min_x<=x && x<=bounds.max_x && bounds.min_y<=y && y<=bounds.max_y){
         region.terminals.push_back(size.index(x,y));
-        txy.emplace_back(x,y);
+        terminals.emplace_back(x,y);
       }
     });
-
-    const int P = region.terminals.size();
-    std::vector<int32_t> row(P), prev(P,0);
-
-    if(cells.size()==static_cast<size_t>(maxx-minx+1)*(maxy-miny+1)){
-      //The region is a rectangle, so there's nothing to walk around
-      for(const auto &[ax,ay]: txy){
-        for(int j=0;j<P;j++)
-          row[j] = std::max(std::abs(ax-txy[j].first),std::abs(ay-txy[j].second));
-        region.dist.push_row(row,prev);
-        std::swap(row,prev);
-      }
-      ret.push_back(std::move(region));
-      return;
+    std::vector<int32_t> row(terminals.size()), prev(terminals.size(), 0);
+    for(const auto &[ax, ay]: terminals){
+      for(size_t j=0;j<terminals.size();j++)
+        row[j] = std::max(std::abs(ax-terminals[j].first), std::abs(ay-terminals[j].second));
+      region.dist.push_row(row, prev);
+      std::swap(row, prev);
     }
-
-    //Build a planar graph in which all distances are doubled
-    if(center.empty()){
-      center.assign(vertex.size(),-1);
-    }
-    const auto full = [&](const int x, const int y){ //Is the 2x2 block with this top-left all inside?
-      return ok(x,y) && ok(x+1,y) && ok(x,y+1) && ok(x+1,y+1);
-    };
-
-    std::vector<size_t> center_cells;
-    int32_t vertices = cells.size();
-    for(const auto &[x,y]: cells)
-      if(full(x,y)){
-        center[to_index(x,y)] = vertices++;
-        center_cells.push_back(to_index(x,y));
-      }
-
-    //Each cell gives rise to about 16 half-edges, which are indexed by int32_t
-    if(vertices>std::numeric_limits<int32_t>::max()/12){
-      throw std::runtime_error("Flat is too large to process within one tile. Use smaller tiles.");
-    }
-
-    PlaneGraph g;
-    g.start.reserve(vertices+1);
-    g.source.reserve(vertices);
-    g.adj.reserve(16*static_cast<size_t>(center_cells.size())+4*cells.size());
-    const auto add_edge = [&](const int32_t to, const int32_t weight){
-      g.adj.push_back({to,  weight, -1});
-      g.adj.push_back({to, -weight, -1});
-    };
-    for(size_t c=0;c<cells.size();c++){
-      const auto [x,y] = cells[c];
-      //Blocks to the NE, SE, SW, NW
-      int32_t block[4];
-      for(int q=0;q<4;q++){
-        const int bx = x-(q>=2);
-        const int by = y-(q==0 || q==3);
-        block[q] = (bx>=0 && by>=0) ? center[to_index(bx,by)] : -1;
-      }
-      for(int n=0;n<8;n++){
-        if(marker_of[c]==n){
-          g.adj.push_back({-1,0,-1});
-        }
-        const int nx = x+cwx[n];
-        const int ny = y+cwy[n];
-        if(n%2==1){
-          if(block[n/2]!=-1){
-            add_edge(block[n/2],1);
-          } else if(ok(nx,ny)){
-            add_edge(vertex[to_index(nx,ny)],2);
-          }
-        } else if(block[n/2]==-1 && block[(n/2+3)%4]==-1 && ok(nx,ny)){
-          add_edge(vertex[to_index(nx,ny)],2);
-        }
-      }
-      g.close_vertex(source_of[c]);
-    }
-    for(const auto i: center_cells){
-      add_edge(vertex[i],        1);
-      add_edge(vertex[i+1],      1);
-      add_edge(vertex[i+width+1],1);
-      add_edge(vertex[i+width],  1);
-      g.close_vertex(-1);
-    }
-    for(const auto i: center_cells)
-      center[i] = -1;
-
-    //Pair up the half-edges. Two vertices are joined by at most one edge in each
-    //direction at this point.
-    for(int32_t v=0;v<g.size();v++)
-    for(int32_t p=g.start[v];p<g.start[v+1];p++){
-      auto &h = g.adj[p];
-      if(h.weight<=0){
-        continue;
-      }
-      for(int32_t o=g.start[h.other];o<g.start[h.other+1];o++)
-        if(g.adj[o].other==v && g.adj[o].weight<0){
-          h.twin        = o;
-          g.adj[o].twin = p;
-          break;
-        }
-    }
-
-    std::vector<Target> targets(P);
-    for(int j=0;j<P;j++)
-      targets[j] = {vertex[to_index(txy[j].first,txy[j].second)],0};
-
-    const auto emit = [&](const std::vector<Target> &tgts, const std::vector<int32_t> &dist){
-      for(int j=0;j<P;j++)
-        row[j] = (dist[tgts[j].vertex]+tgts[j].offset)/2;
-      region.dist.push_row(row,prev);
-      std::swap(row,prev);
-    };
-
-    std::vector<int32_t> da, db, order, order_b;
-    shortest_paths(g, targets[P-1].vertex, db, order_b);
-    if(P>1){
-      shortest_paths(g, targets[0].vertex, da, order);
-      auto prob = contract(g, targets, 0, P-1, da, db, order);
-      g         = PlaneGraph();
-      solve(std::move(prob), 0, P-1, emit);
-    }
-    emit(targets, db);
-
     ret.push_back(std::move(region));
   });
+
+  if(!sources.empty()){
+    sweep.find_faces();
+    for(const auto &source: sources)
+      ret.push_back(sweep.sweep(source.x, source.y, source.side));
+  }
 
   return ret;
 }

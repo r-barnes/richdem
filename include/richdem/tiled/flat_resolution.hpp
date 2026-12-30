@@ -42,8 +42,9 @@
   each tile is processed twice no matter how many tiles a flat covers.
 
   For a tile with N cells, P of which are on its perimeter, finish_flats() takes O(N) time.
-  summarize_flats() takes O(N) time and also needs that of boundary_distances(), which is
-  at least O(P^2) for a tile covered by a flat. In solve_flats(), considering all of the
+  summarize_flats() takes O(N) time and also needs that of boundary_distances(). If a tile
+  is covered by a flat with holes, this has been measured to grow as about N^1.5. In
+  solve_flats(), considering all of the
   excursions could also take O(P^2) time for each tile, but RegionSearch avoids most of
   this work.
 */
@@ -414,6 +415,11 @@ FlatSummary<T> summarize_flats(const Array2D<T> &dem){
     ret.towards1   .push_back(towards[index(x+1,y+1)]);
     ret.away1      .push_back(away   [index(x+1,y+1)]);
   });
+
+  //Finding the distances needs a lot of memory
+  std::vector<int64_t>().swap(towards);
+  std::vector<int64_t>().swap(away);
+  flags.clear();
 
   ret.regions = boundary_distances(inner, [&](const int x, const int y){ return flat[index(x+1,y+1)]!=0; });
 
