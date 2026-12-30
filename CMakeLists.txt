@@ -19,7 +19,10 @@ find_package(MPI)
 find_package(Boost COMPONENTS serialization)
 
 set(CMAKE_MACOSX_RPATH 1)
-set(BUILD_SHARED_LIBS ON)
+# RichDEM is a shared library unless the user, or a project which includes it, says otherwise
+if(NOT DEFINED BUILD_SHARED_LIBS)
+  set(BUILD_SHARED_LIBS ON)
+endif()
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 add_subdirectory(apps)
