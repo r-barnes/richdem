@@ -103,6 +103,9 @@ C++:
   `ta_slope_degrees()`, and `ta_slope_radians()` are gone too.
 * `rd_flow_accumulation.exe` no longer lists algorithms 7-9, which were disabled. They wrote
   an output without any flow accumulated. Unrecognised algorithms are now an error.
+* `Array2D` raises an error if asked for more than 4,294,967,295 cells, which is as many
+  as it can address. Previously, such a raster was made, but `size()` and `xy_to_i()`
+  wrapped around, so the wrong cells were read and written.
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.

@@ -156,7 +156,7 @@ class Array2D {
     assert(width>0);
     assert(height>0);
     assert(width<=std::numeric_limits<xy_t>::max()-2);
-    _data       = ManagedVector<T>(data0, (uint64_t)width*(uint64_t)height);
+    _data       = ManagedVector<T>(data0, checked_size((uint64_t)width, (uint64_t)height));
     view_width  = width;
     view_height = height;
     _nshift     = {{0,-1,-width-1,-width,-width+1,1,width+1,width,width-1}};
@@ -181,6 +181,24 @@ class Array2D {
 
   ///@brief Number of cells in the DEM
   i_t size() const { return (i_t)view_width*(i_t)view_height; }
+
+  /**
+    @brief Number of cells in a raster of the given dimensions. Raises an error
+           if there are more than i-addressing can reach.
+
+    Everything which gives a raster its dimensions calls this first, since
+    size() and xy_to_i() would otherwise wrap around and address the wrong cells.
+
+    @param[in] width   Width of the raster
+    @param[in] height  Height of the raster
+  */
+  static i_t checked_size(const uint64_t width, const uint64_t height){
+    const uint64_t max_size = std::numeric_limits<i_t>::max();
+    if(height!=0 && width>max_size/height){
+      throw std::runtime_error("A raster of "+std::to_string(width)+" x "+std::to_string(height)+" cells is too large! Array2D can address at most "+std::to_string(max_size)+" cells.");
+    }
+    return width*height;
+  }
 
   ///Width of the raster
   xy_t width() const { return view_width; }
@@ -547,7 +565,7 @@ class Array2D {
     assert(width0>=0);
     assert(height0>=0);
     assert(width0<=std::numeric_limits<xy_t>::max()-2);
-    _data.resize((uint64_t)width0*(uint64_t)height0);
+    _data.resize(checked_size((uint64_t)width0, (uint64_t)height0));
 
     _nshift     = {{0,-1,-width0-1,-width0,-width0+1,1,width0+1,width0,width0-1}};
 
@@ -596,6 +614,7 @@ class Array2D {
     if(new_height<view_height){
       throw std::runtime_error("expand(): new_height<view_height");
     }
+    checked_size(new_width, new_height); //Before the old data is moved from
 
     auto old_width  = width();
     auto old_height = height();
