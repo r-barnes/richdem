@@ -128,6 +128,9 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* `BUILD_SHARED_LIBS` is respected if it's set, so `-DBUILD_SHARED_LIBS=OFF` builds a static
+  library, as does a project which sets it before including RichDEM. Previously, the library
+  was always shared. It still is by default.
 
 Python:
 
