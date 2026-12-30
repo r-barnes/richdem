@@ -16,7 +16,13 @@ cmake_policy(SET CMP0077 NEW)
 find_package(GDAL)
 find_package(OpenMP REQUIRED)
 find_package(MPI)
-find_package(Boost COMPONENTS serialization)
+# Boost.Serialization is used, if it's found, to save and load arrays and depression
+# hierarchies. A project which includes RichDEM can turn this off so that it isn't linked
+# to Boost.
+option(USE_BOOST_SERIALIZATION "Whether or not to compile with Boost.Serialization, if it's found." ON)
+if(USE_BOOST_SERIALIZATION)
+  find_package(Boost COMPONENTS serialization)
+endif()
 
 set(CMAKE_MACOSX_RPATH 1)
 set(BUILD_SHARED_LIBS ON)
@@ -71,7 +77,7 @@ if(OpenMP_CXX_FOUND)
   target_link_libraries(richdem PUBLIC OpenMP::OpenMP_CXX)
 endif()
 
-if(Boost_SERIALIZATION_FOUND)
+if(USE_BOOST_SERIALIZATION AND Boost_SERIALIZATION_FOUND)
   target_compile_definitions(richdem PUBLIC -DRICHDEM_USE_BOOST_SERIALIZATION)
   target_link_libraries(richdem PUBLIC Boost::serialization)
 endif()
