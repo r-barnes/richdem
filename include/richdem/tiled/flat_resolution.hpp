@@ -43,8 +43,9 @@
 
   For a tile with N cells, P of which are on its perimeter, finish_flats() takes O(N) time.
   summarize_flats() takes O(N) time and also needs that of boundary_distances(), which is
-  at least O(P^2) for a tile covered by a flat. In solve_flats(), most cells' excursions
-  don't need to be considered, but in the worst case they take O(P^2) time for each tile.
+  at least O(P^2) for a tile covered by a flat. In solve_flats(), considering all of the
+  excursions could also take O(P^2) time for each tile, but RegionSearch avoids most of
+  this work.
 */
 #pragma once
 
@@ -163,6 +164,160 @@ inline void spread_distances(
     d++;
   }
 }
+
+/**
+  @brief The cells of one region of ring 1 during a search using Dijkstra's algorithm
+
+  When a path enters the region at terminal `i`, we need to compare the current value of
+  every terminal `j` to that of `i` plus the distance `D(i,j)`. Three things make this fast:
+
+    * Paths usually enter the region near to where the last one did. We hold the row of `D`
+      that was used last and update it using only the entries between it and the next one.
+    * Terminals are divided into blocks. For each, we know the least distance in the current
+      row and the greatest value of a terminal, so we can skip blocks which can't improve.
+    * A terminal's value may improve many times before it's final. So, only the best terminal
+      of each block is in the queue.
+*/
+class RegionSearch {
+ private:
+  static constexpr int BLOCK = 32;
+
+  struct Block {
+    int64_t highest = FLAT_UNREACHED; ///< No key in the block is greater than this
+    int64_t queued  = FLAT_UNREACHED; ///< Least value which isn't final. The queue has this.
+    int32_t sum     = 0;              ///< Of the block's part of `steps`
+    int32_t lowest  = 0;              ///< Least partial sum of the block's part of `steps`
+    bool    stale   = true;           ///< Whether `sum` and `lowest` need to be recalculated
+  };
+
+  const CompactDistanceMatrix *dist;
+  int row = -1;                       ///< Row of the matrix which `steps` describes; -1 is all zeros
+  std::vector<int32_t> steps;         ///< Differences between successive elements of the row
+  //Twice the terminal's value, plus one if the value came from outside of the region. If it
+  //came from within, then the values of the other terminals already account for it.
+  std::vector<int64_t> keys;
+  std::vector<Block>   blocks;
+
+  int block_end(const int b) const { return std::min<int>(keys.size(), (b+1)*BLOCK); }
+
+  void change_steps(const int i, const int sign){
+    for(uint32_t e=(i==0 ? 0 : dist->row_end[i-1]);e<dist->row_end[i];e++){
+      const auto &entry = dist->entries[e];
+      steps[entry.col] += sign*entry.val;
+      blocks[entry.col/BLOCK].stale = true;
+    }
+  }
+
+  void go_to_row(const int i){
+    while(row<i)
+      change_steps(++row, 1);
+    while(row>i)
+      change_steps(row--, -1);
+  }
+
+ public:
+  ///`dist0` must outlive this
+  explicit RegionSearch(const CompactDistanceMatrix &dist0) :
+    dist(&dist0),
+    steps(dist0.size(), 0),
+    keys(dist0.size(), FLAT_UNREACHED),
+    blocks((dist0.size()+BLOCK-1)/BLOCK)
+  {}
+
+  int block_count() const { return blocks.size(); }
+  static int block_of(const int j){ return j/BLOCK; }
+
+  int64_t value(const int j) const { return keys[j]==FLAT_UNREACHED ? FLAT_UNREACHED : keys[j]/2; }
+
+  ///Offer a terminal a value before the search begins
+  void initialize(const int j, const int64_t value, const bool from_outside){
+    if(value<this->value(j)){
+      keys[j]      = 2*value+from_outside;
+      auto &queued = blocks[block_of(j)].queued;
+      queued       = std::min(queued, value);
+    }
+  }
+
+  ///The value for which a block is in the queue, or FLAT_UNREACHED
+  int64_t queued(const int b) const { return blocks[b].queued; }
+
+  ///Offer a terminal a value from outside of the region. Returns true if its block needs to
+  ///be added to the queue.
+  bool enter(const int j, const int64_t value){
+    if(value>=this->value(j)){
+      return false;
+    }
+    keys[j]     = 2*value+1;
+    auto &block = blocks[block_of(j)];
+    if(value>=block.queued){
+      return false;
+    }
+    block.queued = value;
+    return true;
+  }
+
+  ///Find the terminals of a block whose value is `d`, which is now final. Afterwards, the
+  ///block needs to be added to the queue again unless queued() is FLAT_UNREACHED.
+  void take(const int b, const int64_t d, std::vector<int> &terminals){
+    terminals.clear();
+    auto &queued = blocks[b].queued;
+    queued       = FLAT_UNREACHED;
+    for(int j=b*BLOCK;j<block_end(b);j++){
+      const auto v = value(j);
+      if(v==d){
+        terminals.push_back(j);
+      } else if(v>d){
+        queued = std::min(queued, v);
+      }
+    }
+  }
+
+  ///Offer values to the other terminals using paths from terminal `i` within the region.
+  ///Calls `add_to_queue(block, value)` for blocks which need to be added to the queue.
+  template<class F>
+  void expand(const int i, const F add_to_queue){
+    if(keys[i]%2==0){
+      return;
+    }
+    const auto d = value(i);
+    go_to_row(i);
+
+    auto before = d; //Value offered to the last terminal of the previous block
+    for(int b=0;b<block_count();b++){
+      auto &block = blocks[b];
+      if(block.stale){
+        block.sum    = 0;
+        block.lowest = std::numeric_limits<int32_t>::max();
+        for(int j=b*BLOCK;j<block_end(b);j++){
+          block.sum   += steps[j];
+          block.lowest = std::min(block.lowest, block.sum);
+        }
+        block.stale = false;
+      }
+
+      if(2*(before+block.lowest)<block.highest){
+        auto offer    = before;
+        auto best     = block.queued;
+        block.highest = 0;
+        for(int j=b*BLOCK;j<block_end(b);j++){
+          offer += steps[j];
+          if(2*offer<keys[j]){
+            if(offer<value(j)){
+              best = std::min(best, offer);
+            }
+            keys[j] = 2*offer;
+          }
+          block.highest = std::max(block.highest, keys[j]);
+        }
+        if(best<block.queued){
+          block.queued = best;
+          add_to_queue(b, best);
+        }
+      }
+      before += block.sum;
+    }
+  }
+};
 
 }
 
@@ -286,11 +441,15 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
     sizes.push_back(tile.size);
   const TileLayout layout(sizes, grid_width);
 
-  //Cells are numbered consecutively by tile: ring 0 and then ring 1
-  std::vector<uint64_t> first = {0};
+  //Cells are numbered by tile. All of the ring 0s come before all of the ring 1s.
+  std::vector<uint64_t> first0 = {0};
   for(const auto &tile: tiles)
-    first.push_back(first.back()+tile.size.perimeter()+tile.inner().perimeter());
-  const uint64_t count = first.back();
+    first0.push_back(first0.back()+tile.size.perimeter());
+  const uint64_t count0 = first0.back();
+  std::vector<uint64_t> first1 = {count0};
+  for(const auto &tile: tiles)
+    first1.push_back(first1.back()+tile.inner().perimeter());
+  const uint64_t count = first1.back();
 
   struct Cell {
     size_t   tile;
@@ -319,7 +478,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
     return std::nullopt; //Deeper within the tile
   };
 
-  const auto id        = [&](const Cell &c){ return first[c.tile]+(c.ring==0 ? 0 : tiles[c.tile].size.perimeter())+c.index; };
+  const auto id        = [&](const Cell &c){ return (c.ring==0 ? first0 : first1)[c.tile]+c.index; };
   const auto elevation = [&](const Cell &c){ return c.ring==0 ? tiles[c.tile].elevations0[c.index] : tiles[c.tile].elevations1[c.index]; };
   const auto flags     = [&](const Cell &c){ return c.ring==0 ? tiles[c.tile].flags0     [c.index] : tiles[c.tile].flags1     [c.index]; };
   const auto is_nodata = [&](const Cell &c){ return (flags(c) & Summary::NO_DATA)!=0; };
@@ -332,10 +491,29 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
     tiles[t].inner().for_perimeter([&](const int x, const int y){ f(Cell{t, 1, i++}, x+1, y+1); });
   };
 
+  //Regions are also numbered by tile
+  struct Region {
+    size_t   tile;
+    const RegionDistances *distances;
+    uint64_t first_block; ///< Blocks of all of the regions are numbered, too
+  };
+  std::vector<Region>   regions;
+  std::vector<uint64_t> first_region;
+  std::vector<uint32_t> region_of_block;
+  for(size_t t=0;t<tiles.size();t++){
+    first_region.push_back(regions.size());
+    for(const auto &distances: tiles[t].regions){
+      const auto blocks = flat_resolution_detail::RegionSearch(distances.dist).block_count();
+      regions.push_back({t, &distances, region_of_block.size()});
+      region_of_block.insert(region_of_block.end(), blocks, regions.size()-1);
+    }
+  }
+
   //We can see neighbouring tiles, so we know which cells of ring 0 are in flats
   std::vector<uint8_t> flat(count);
-  std::vector<int32_t> region  (count, -1); //Which of the tile's regions a cell is in
-  std::vector<int32_t> terminal(count, -1); //Which of the region's terminals it is
+  //These are for ring 1. Subtract count0 from a cell's number.
+  std::vector<int64_t> region  (count-count0, -1); //Region the cell is in
+  std::vector<int32_t> terminal(count-count0, -1); //Which of the region's terminals it is
   #pragma omp parallel for schedule(dynamic)
   for(size_t t=0;t<tiles.size();t++){
     for_rings(t, [&](const Cell &c, const int x, const int y){
@@ -349,112 +527,137 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
     });
     for(size_t r=0;r<tiles[t].regions.size();r++)
     for(size_t j=0;j<tiles[t].regions[r].terminals.size();j++){
-      const auto i = id({t, 1, tiles[t].regions[r].terminals[j]});
-      region  [i]  = r;
+      const auto i = first1[t]-count0+tiles[t].regions[r].terminals[j];
+      region  [i]  = first_region[t]+r;
       terminal[i]  = j;
     }
   }
 
   struct Field {
-    std::vector<int64_t> values;
-    //Whether the value came from within ring 1 of the cell's own tile. If so, the values
-    //of the region's other cells already account for it.
-    std::vector<uint8_t> internal;
+    std::vector<int64_t> values; //For ring 0
+    std::vector<flat_resolution_detail::RegionSearch> regions; //For the flats of ring 1
   };
-  Field towards{std::vector<int64_t>(count, FLAT_UNREACHED), std::vector<uint8_t>(count, false)};
-  Field away   {std::vector<int64_t>(count, FLAT_UNREACHED), std::vector<uint8_t>(count, false)};
+  Field towards, away;
+  for(auto *field: {&towards, &away}){
+    field->values.assign(count0, FLAT_UNREACHED);
+    field->regions.reserve(regions.size());
+    for(const auto &r: regions)
+      field->regions.emplace_back(r.distances->dist);
+  }
 
   #pragma omp parallel for schedule(dynamic)
   for(size_t t=0;t<tiles.size();t++)
     for_rings(t, [&](const Cell &c, const int x, const int y){
-      if(is_nodata(c)){
+      const auto i = id(c);
+      if(is_nodata(c) || (c.ring==1 && !flat[i])){
         return;
       }
-      const auto i = id(c);
 
-      if(c.ring==1 && flat[i]){
-        towards.values  [i] = tiles[t].towards1[c.index];
-        away.values     [i] = tiles[t].away1   [c.index];
-        towards.internal[i] = true;
-        away.internal   [i] = true;
-      }
-
+      //Value of `towards` due to neighbours, and of `away`
+      auto t_value = FLAT_UNREACHED;
+      auto a_value = FLAT_UNREACHED;
       for(int n=1;n<=8;n++){
         const auto nc = locate(t, x+d8x[n], y+d8y[n]);
         if(!nc || is_nodata(*nc)){
           continue;
         }
         if(elevation(*nc)==elevation(c)){
-          if(!flat[i] && flat[id(*nc)]){
-            towards.values[i] = 1;          //This is a low edge
-          } else if(flat[i] && !flat[id(*nc)] && towards.values[i]>2){
-            towards.values  [i] = 2;        //This is next to a low edge
-            towards.internal[i] = false;
+          if(flat[i]!=flat[id(*nc)]){
+            t_value = flat[i] ? 2 : 1; //This is next to a low edge, or is one
           }
-        } else if(flat[i] && c.ring==0 && elevation(*nc)>elevation(c)){
-          away.values[i] = 1;
+        } else if(flat[i] && elevation(*nc)>elevation(c)){
+          a_value = 1;
         }
+      }
+
+      if(c.ring==0){
+        towards.values[i] = t_value;
+        away.values   [i] = a_value;
+      } else {
+        const auto r = region  [i-count0];
+        const auto j = terminal[i-count0];
+        //Values from the summary come from inside of the region
+        towards.regions[r].initialize(j, tiles[t].towards1[c.index], false);
+        towards.regions[r].initialize(j, t_value,                    true);
+        away.regions   [r].initialize(j, tiles[t].away1[c.index],    false);
       }
     });
 
-  //Dijkstra's algorithm
+  //Dijkstra's algorithm. The queue has cells of ring 0, which are represented by their
+  //numbers, and blocks of the regions of ring 1, which are represented by count0 plus theirs.
   const auto solve = [&](Field &field){
-    auto &values   = field.values;
-    auto &internal = field.internal;
-
     radix_heap::pair_radix_heap<uint64_t, uint64_t> queue;
-    for(uint64_t i=0;i<count;i++)
-      if(flat[i] && values[i]!=FLAT_UNREACHED){
-        queue.push(values[i], i);
+    for(uint64_t i=0;i<count0;i++)
+      if(flat[i] && field.values[i]!=FLAT_UNREACHED){
+        queue.push(field.values[i], i);
       }
-
-    std::vector<int32_t> row;
-    while(!queue.empty()){
-      const int64_t  d = queue.top_key();
-      const uint64_t i = queue.top_value();
-      queue.pop();
-      if(d!=values[i]){
-        continue;
+    for(uint64_t b=0;b<region_of_block.size();b++){
+      const auto r = region_of_block[b];
+      const auto d = field.regions[r].queued(b-regions[r].first_block);
+      if(d!=FLAT_UNREACHED){
+        queue.push(d, count0+b);
       }
+    }
 
-      const size_t t     = std::upper_bound(first.begin(), first.end(), i)-first.begin()-1;
-      const auto  &tile  = tiles[t];
-      const auto   ring0 = tile.size.perimeter();
-      const int    ring  = i-first[t]>=ring0;
-      auto [x, y]        = (ring==0 ? tile.size : tile.inner()).coordinates(i-first[t]-ring*ring0);
-      x += ring;
-      y += ring;
-
-      //Single steps. Those between cells of ring 1 are excursions.
+    //Take single steps from a cell whose value is `d`. Those between cells of ring 1 are
+    //excursions.
+    const auto step = [&](const size_t t, const int ring, const int x, const int y, const int64_t d){
       for(int n=1;n<=8;n++){
         const auto nc = locate(t, x+d8x[n], y+d8y[n]);
         if(!nc || (ring==1 && nc->ring==1)){
           continue;
         }
         const auto ni = id(*nc);
-        if(flat[ni] && d+1<values[ni]){
-          values  [ni] = d+1;
-          internal[ni] = false;
-          queue.push(d+1, ni);
+        if(!flat[ni]){
+          continue;
+        }
+        if(nc->ring==0){
+          if(d+1<field.values[ni]){
+            field.values[ni] = d+1;
+            queue.push(d+1, ni);
+          }
+        } else {
+          const auto r = region  [ni-count0];
+          const auto j = terminal[ni-count0];
+          if(field.regions[r].enter(j, d+1)){
+            queue.push(d+1, count0+regions[r].first_block+field.regions[r].block_of(j));
+          }
         }
       }
+    };
 
-      //Excursions
-      if(ring==1 && !internal[i]){
-        const auto &reg = tile.regions[region[i]];
-        reg.dist.get_row(terminal[i], row);
-        for(size_t j=0;j<row.size();j++){
-          const auto ni = id({t, 1, reg.terminals[j]});
-          const auto nd = d+row[j];
-          if(ni==i || nd>values[ni]){
-            continue;
-          }
-          internal[ni] = true;
-          if(nd<values[ni]){
-            values[ni] = nd;
-            queue.push(nd, ni);
-          }
+    std::vector<int> finished;
+    while(!queue.empty()){
+      const int64_t  d = queue.top_key();
+      const uint64_t i = queue.top_value();
+      queue.pop();
+
+      if(i<count0){
+        if(d==field.values[i]){
+          const size_t t    = std::upper_bound(first0.begin(), first0.end(), i)-first0.begin()-1;
+          const auto [x, y] = tiles[t].size.coordinates(i-first0[t]);
+          step(t, 0, x, y, d);
         }
+        continue;
+      }
+
+      const auto  r      = region_of_block[i-count0];
+      const auto &region = regions[r];
+      const int   b      = i-count0-region.first_block;
+      auto       &search = field.regions[r];
+      if(d!=search.queued(b)){
+        continue;
+      }
+      search.take(b, d, finished);
+      if(search.queued(b)!=FLAT_UNREACHED){
+        queue.push(search.queued(b), i);
+      }
+      for(const auto j: finished){
+        const auto [x, y] = tiles[region.tile].inner().coordinates(region.distances->terminals[j]);
+        step(region.tile, 1, x+1, y+1, d);
+        search.expand(j, [&](const int block, const int64_t value){
+          queue.push(value, count0+region.first_block+block);
+        });
       }
     }
   };
@@ -490,7 +693,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
       sol.dem_edges |= GRID_BOTTOM;
     }
 
-    const auto begin = static_cast<std::ptrdiff_t>(first[t]);
+    const auto begin = static_cast<std::ptrdiff_t>(first0[t]);
     const auto end   = begin+size.perimeter();
     sol.towards.assign(towards.values.begin()+begin, towards.values.begin()+end);
     sol.away   .assign(away   .values.begin()+begin, away   .values.begin()+end);

@@ -264,6 +264,30 @@ TEST_CASE_TEMPLATE("Resolving flats in tiles is the same as in the whole DEM", T
 
 
 
+TEST_CASE("Large flats with holes are resolved in tiles with long perimeters"){
+  std::mt19937 gen(99);
+  for(int rep=0;rep<24;rep++){
+    const int width  = 150+gen()%150;
+    const int height = 150+gen()%150;
+    Array2D<float> dem(width, height, 5);
+    const int holes = rep%4==0 ? 5 : 1+gen()%(width*height/3);
+    for(int i=0;i<holes;i++)
+      dem(gen()%width, gen()%height) = 6;
+    //Otherwise, flats would drain from all sides
+    dem.set_edges(6);
+    for(int i=gen()%3;i>=0;i--)
+      dem(1+gen()%(width-2), 0) = 5;
+
+    CAPTURE(rep);
+    const int longest = 40+gen()%150;
+    const auto xs = random_cuts(width,  longest, gen);
+    const auto ys = random_cuts(height, longest, gen);
+    CHECK(differences(dem, xs, ys, std::vector<bool>((xs.size()-1)*(ys.size()-1), false))==0);
+  }
+}
+
+
+
 TEST_CASE("Flats can wind back and forth between tiles"){
   //A channel which passes through most tiles many times and drains from only one end
   Array2D<int> dem(41, 41, 9);

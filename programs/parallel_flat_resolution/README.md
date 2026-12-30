@@ -39,3 +39,20 @@ with islands:
 | 1000x1000 | 0.27                                  | ~680 MB                              |
 
 Such tiles are also the slowest: one of 1000x1000 cells takes about 6 s.
+
+Very large datasets
+-------------------
+
+Process 0 also needs memory to solve for the interactions between tiles. This is several
+times larger than the summaries. The program hasn't been run on a dataset with trillions of
+cells. These are estimates for 14,297 tiles, extrapolated from solving 400-900 synthetic
+tiles of 3601x3601 16-bit cells and summarizing single tiles:
+
+| Part                                           | 3601x3601 tiles | 10803x10803 tiles      |
+|------------------------------------------------|-----------------|------------------------|
+| Process 0                                      | ~33 GB          | ~100 GB                |
+| Each tile, if it only has small flats          | 0.4 GB          | 3.2 GB                 |
+| Each tile, if it's all sea with islands        | 8.5 GB, 2 min   | Too large; it's an error |
+
+When processing separate files with `many`, tiles are the size of the files. If they have
+large lakes or seas which aren't NoData, split them into smaller files first.
