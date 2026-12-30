@@ -15,23 +15,20 @@
 
 namespace richdem {
 
-#ifndef RICHDEM_GIT_HASH
-  #pragma message "Compiling without a git hash!"
-  ///Git hash of program's source (used if RICHDEM_GIT_HASH is undefined)
-  const std::string git_hash = "NO HASH SPECIFIED!";
-#else
-  ///Git hash of program's source (Used if RICHDEM_GIT_HASH is defined)
-  const std::string git_hash = std::string(RICHDEM_GIT_HASH).substr(0,16);
-#endif
+///Git hash of the program's source, or "NO HASH SPECIFIED!" if RichDEM was compiled
+///without one. It and rd_compile_time() are defined in src/version.cpp, which is the only
+///file compiled with RICHDEM_GIT_HASH and RICHDEM_COMPILE_TIME. Otherwise, every file
+///which uses RichDEM would be recompiled whenever these changed.
+std::string rd_hash();
 
-#ifndef RICHDEM_COMPILE_TIME
-  #pragma message "Compiling without UTC compile time falling back to local!"
-  ///Date and time of when the program was compiled (used if RICHDEM_COMPILE_TIME is undefined)
-  const std::string compilation_datetime = __DATE__ " " __TIME__;
-#else
-  ///Date and imte of when the program was compiled
-  const std::string compilation_datetime = RICHDEM_COMPILE_TIME;
-#endif
+///Date and time of when the program was compiled
+std::string rd_compile_time();
+
+///Git hash of program's source
+const std::string git_hash = rd_hash();
+
+///Date and time of when the program was compiled
+const std::string compilation_datetime = rd_compile_time();
 
 ///Richdem vX.X.X
 const std::string program_name = "RichDEM v" RICHDEM_VERSION;
@@ -44,14 +41,6 @@ const std::string copyright    = "Richard Barnes © 2018";
 
 ///Richdem vX.X.X (hash=GIT HASH, compiled=COMPILATION DATE TIME)
 const std::string program_identifier = program_name + " (hash=" + git_hash + ", compiled="+compilation_datetime + ")";
-
-inline std::string rd_hash(){
-  return git_hash;
-}
-
-inline std::string rd_compile_time() {
-  return compilation_datetime;
-}
 
 ///Takes the program's command line arguments and prints to stdout a header with
 ///a variety of useful information for identifying the particulars of what was

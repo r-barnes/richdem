@@ -48,6 +48,7 @@ add_library(richdem
   src/gdal.cpp
   src/raster.cpp
   src/interface.cpp
+  src/version.cpp
 
   src/terrain_generation/terrain_generation.cpp
   src/terrain_generation/perlin_noise.cpp
@@ -76,10 +77,12 @@ if(Boost_SERIALIZATION_FOUND)
   target_link_libraries(richdem PUBLIC Boost::serialization)
 endif()
 
-target_compile_options(richdem
-  PUBLIC
-    -DRICHDEM_GIT_HASH="${RICHDEM_GIT_HASH}"
-    -DRICHDEM_COMPILE_TIME="${RICHDEM_TIMESTAMP}"
+# Only src/version.cpp is compiled with the hash and the time. The time changes whenever
+# CMake runs, so if these were options of the target, every file of RichDEM and of every
+# project which links to it would be recompiled each time.
+set_property(SOURCE src/version.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  "RICHDEM_GIT_HASH=\"${RICHDEM_GIT_HASH}\""
+  "RICHDEM_COMPILE_TIME=\"${RICHDEM_TIMESTAMP}\""
 )
 
 if(RICHDEM_NO_PROGRESS)

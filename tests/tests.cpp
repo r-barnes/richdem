@@ -125,6 +125,17 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
   fs::remove(out_name);
 }
 
+TEST_CASE("The hash and the compile time are given to src/version.cpp alone"){
+  //If this file were compiled with them, it would be recompiled whenever CMake ran
+  #if defined(RICHDEM_GIT_HASH) || defined(RICHDEM_COMPILE_TIME)
+    FAIL("The tests were compiled with RICHDEM_GIT_HASH or RICHDEM_COMPILE_TIME!");
+  #endif
+  CHECK(rd_hash()!="NO HASH SPECIFIED!");
+  CHECK(git_hash==rd_hash());
+  CHECK(compilation_datetime==rd_compile_time());
+  CHECK(program_identifier==program_name+" (hash="+git_hash+", compiled="+compilation_datetime+")");
+}
+
 TEST_CASE("Rasters without georeferencing"){
   const auto name = (fs::temp_directory_path() / "richdem_no_meta.tif").string();
   write_raster(name, Array2D<float>{{1,2},{3,4}}, {}, "command");

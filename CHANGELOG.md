@@ -128,6 +128,11 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* Running CMake again no longer recompiles everything. The git hash and the compile time are
+  given to `src/version.cpp` alone, rather than to every file of RichDEM and of every project
+  which links to it. `git_hash`, `compilation_datetime`, `rd_hash()`, and `rd_compile_time()`
+  are as before, but `RICHDEM_GIT_HASH` and `RICHDEM_COMPILE_TIME` are no longer defined for
+  other files.
 
 Python:
 
