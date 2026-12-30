@@ -349,25 +349,30 @@ TEST_CASE("Distances across many tiles can be larger than those within a tile"){
     Array2D<int> dem(WIDTH, 5, 9);
     set_block(dem, 0, 2, t==TILES-1 ? WIDTH-1 : WIDTH, 3, 5);
     summaries.push_back(tiled::summarize_flats(dem));
-    REQUIRE(summaries.back().regions.size()==1);
-    if(t>0){ //The first tile's distances were already used to find `towards1`
-      for(auto &e: summaries.back().regions[0].dist.entries)
+    REQUIRE(summaries.back().region_start.size()==2); //One region
+    if(t>0){ //The first tile's distances were already used to find `towards`
+      for(auto &e: summaries.back().entries)
         e.val *= SCALE;
     }
   }
   const auto solutions = tiled::solve_flats(summaries, TILES);
 
   //In each tile, there are WIDTH-3 steps between the ends of ring 1 and one more to each
-  //end of ring 0. The next tile is another step away. The low edge's value is 1.
+  //end of ring 0. The next tile is another step away. The low edge's value is 1. Solutions
+  //only have values for the perimeter's flat cells, which are the left and then right ends.
   int64_t expected = 1;
-  for(int t=0;t<TILES-1;t++){
-    const tiled::TileSize size{WIDTH, 5};
+  for(int t=0;t<TILES;t++){
     CAPTURE(t);
-    CHECK(solutions[t].towards[size.index(0,2)]==expected);
-    expected += 2+static_cast<int64_t>(WIDTH-3)*(t>0 ? SCALE : 1);
-    CHECK(solutions[t].towards[size.index(WIDTH-1,2)]==expected);
-    expected += 1;
+    std::vector<int64_t> ends;
+    if(t>0){ //Otherwise, this is the low edge
+      ends.push_back(expected);
+    }
+    if(t<TILES-1){ //Otherwise, this is a wall
+      expected += 2+static_cast<int64_t>(WIDTH-3)*(t>0 ? SCALE : 1);
+      ends.push_back(expected);
+      expected += 1;
+    }
+    CHECK(solutions[t].towards==ends);
   }
-  CHECK(solutions[TILES-1].towards[tiled::TileSize{WIDTH,5}.index(0,2)]==expected);
   CHECK(expected>std::numeric_limits<int32_t>::max());
 }

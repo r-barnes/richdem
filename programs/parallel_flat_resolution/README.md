@@ -34,9 +34,9 @@ time and memory are for summarizing one tile:
 
 | Tile size | Summaries (bytes per cell of the DEM) | Time   | Memory |
 |-----------|---------------------------------------|--------|--------|
-| 250x250   | 1.05                                  | 0.04 s | 6 MB   |
-| 500x500   | 0.53                                  | 0.2 s  | 12 MB  |
-| 1000x1000 | 0.27                                  | 0.7 s  | 38 MB  |
+| 250x250   | 0.93                                  | 0.04 s | 6 MB   |
+| 500x500   | 0.47                                  | 0.2 s  | 12 MB  |
+| 1000x1000 | 0.23                                  | 0.7 s  | 38 MB  |
 
 Very large datasets
 -------------------
@@ -50,10 +50,17 @@ summarizing single synthetic tiles of 16-bit cells:
 | 10% is sea with islands       | 0.3 GB, 2 s  | 2.6 GB, 27 s   |
 | All of it is sea with islands | 0.3 GB, 20 s | 2.4 GB, 10 min |
 
-Process 0 also needs memory to solve for the interactions between tiles. This is several
-times larger than the summaries. For 14,297 tiles, it's estimated to need about 33 GB if
-they're 3601x3601 and 100 GB if they're 10803x10803. This was extrapolated from solving
-400-900 synthetic tiles of 3601x3601.
+Process 0 also needs memory to solve for the interactions between tiles. These are for
+14,297 tiles, using copies of summaries of synthetic tiles. They don't include MPI's buffers:
+
+| Tiles                                    | Summaries | Peak memory | Time to solve |
+|------------------------------------------|-----------|-------------|---------------|
+| 3601x3601, only small flats              | 1.8 GB    | 6 GB        | 30 s          |
+| 3601x3601, 10% of each is sea            | 5 GB      | 14 GB       | 2 min         |
+| 10803x10803, only small flats            | 6 GB      | 23 GB       | 2 min         |
+| 10803x10803, 10% of each is sea          | 16 GB     | 39 GB       | 11 min        |
+
+The first was measured using 14,400 tiles. The others were extrapolated from 400-1,600.
 
 Research notes
 --------------
