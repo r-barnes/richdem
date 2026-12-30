@@ -42,7 +42,23 @@ get_git_head_revision(GIT_REFSPEC RICHDEM_GIT_HASH)
 
 STRING(TIMESTAMP RICHDEM_TIMESTAMP UTC)
 
+# Only src/version.cpp is compiled with the hash and the time. The time changes whenever
+# CMake runs, so if these were options of the library, every file of RichDEM and of every
+# project which links to it would be recompiled each time. The file has a target of its
+# own because the Makefile generators recompile all of a target's files if the options of
+# any one of them change.
+add_library(richdem_version OBJECT src/version.cpp)
+target_include_directories(richdem_version PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(richdem_version PRIVATE cxx_std_20)
+set_target_properties(richdem_version PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(richdem_version
+  PRIVATE
+    "RICHDEM_GIT_HASH=\"${RICHDEM_GIT_HASH}\""
+    "RICHDEM_COMPILE_TIME=\"${RICHDEM_TIMESTAMP}\""
+)
+
 add_library(richdem
+  $<TARGET_OBJECTS:richdem_version>
   src/richdem.cpp
   src/random.cpp
   src/gdal.cpp
@@ -75,12 +91,6 @@ if(Boost_SERIALIZATION_FOUND)
   target_compile_definitions(richdem PUBLIC -DRICHDEM_USE_BOOST_SERIALIZATION)
   target_link_libraries(richdem PUBLIC Boost::serialization)
 endif()
-
-target_compile_options(richdem
-  PUBLIC
-    -DRICHDEM_GIT_HASH="${RICHDEM_GIT_HASH}"
-    -DRICHDEM_COMPILE_TIME="${RICHDEM_TIMESTAMP}"
-)
 
 if(RICHDEM_NO_PROGRESS)
   target_compile_options(richdem
