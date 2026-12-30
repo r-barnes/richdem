@@ -79,6 +79,8 @@ void get_gdal_dimensions(
   @brief  Convert Array2D or any other template to its GDAL data type
   @author Richard Barnes (rbarnes@umn.edu)
 
+  Signed 8-bit integers need GDAL 3.7 and 64-bit integers need GDAL 3.5.
+
   @return The GDAL datatype of T
 */
 template<class T>
@@ -93,6 +95,16 @@ GDALDataType native_type_to_gdal() {
     return GDT_UInt32;
   } else if(typeid(T)==typeid(int32_t)){
     return GDT_Int32;
+#if GDAL_VERSION_NUM >= GDAL_COMPUTE_VERSION(3,7,0)
+  } else if(typeid(T)==typeid(int8_t)){
+    return GDT_Int8;
+#endif
+#if GDAL_VERSION_NUM >= GDAL_COMPUTE_VERSION(3,5,0)
+  } else if(typeid(T)==typeid(uint64_t)){
+    return GDT_UInt64;
+  } else if(typeid(T)==typeid(int64_t)){
+    return GDT_Int64;
+#endif
   } else if(typeid(T)==typeid(float)){
     return GDT_Float32;
   } else if(typeid(T)==typeid(double)){
