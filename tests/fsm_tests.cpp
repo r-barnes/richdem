@@ -169,13 +169,14 @@ TEST_CASE("move_water_into_pits 1"){
 
   wtd.set_all(1);
 
-  move_water_into_pits<double, double>(topo, label, flowdirs, DH, wtd);
+  std::vector<double> water_vols(DH.size(), 0);
+  move_water_into_pits<double, double>(topo, label, flowdirs, water_vols, wtd);
 
   CHECK(array_values_all_equal(wtd,0.0));
 
-  CHECK_EQ(DH.at(0).water_vol, 64);
-  CHECK_EQ(DH.at(1).water_vol, 30);
-  CHECK_EQ(DH.at(2).water_vol,  6);
+  CHECK_EQ(water_vols.at(0), 64);
+  CHECK_EQ(water_vols.at(1), 30);
+  CHECK_EQ(water_vols.at(2),  6);
 
   CHECK_EQ(DH.at(0).parent, NO_VALUE);
   CHECK_EQ(DH.at(1).parent, 3);
@@ -216,24 +217,27 @@ void move_water_into_pits_repeatedly(const int count, const int min_size, const 
 
     Array2D<double> wtd(dem.width(), dem.height(), 1);
 
-    move_water_into_pits<double,double>(dem, labels, flowdirs, deps1, wtd);
+    std::vector<double> water_vols1(deps1.size(), 0);
+    move_water_into_pits<double,double>(dem, labels, flowdirs, water_vols1, wtd);
 
     labels = labels_orig;
     auto deps2 = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
 
     wtd.set_all(0);
 
-    for(const auto &dep: deps1){
-      if(dep.water_vol>0 && dep.pit_cell!=NO_VALUE){
-        wtd(dep.pit_cell) = dep.water_vol;
+    for(size_t i=0;i<deps1.size();i++){
+      const auto &dep = deps1.at(i);
+      if(water_vols1.at(i)>0 && dep.pit_cell!=NO_VALUE){
+        wtd(dep.pit_cell) = water_vols1.at(i);
       }
     }
 
-    move_water_into_pits<double,double>(dem, labels, flowdirs, deps2, wtd);
+    std::vector<double> water_vols2(deps2.size(), 0);
+    move_water_into_pits<double,double>(dem, labels, flowdirs, water_vols2, wtd);
 
     CHECK_EQ(deps1.size(), deps2.size());
     for(size_t i=1;i<deps1.size();i++){
-      CHECK_EQ(deps1.at(i).water_vol, deps2.at(i).water_vol);
+      CHECK_EQ(water_vols1.at(i), water_vols2.at(i));
     }
   }
 }
@@ -672,14 +676,14 @@ void randomized_mass_conservation(const int count, const int min_size, const int
 
     auto DH = get_depression_hierarchy<double,Topology::D8>(dem, label, flowdirs);
 
-    fill_spill_merge(dem, label, flowdirs, DH, wtd);
+    const auto water_vols = fill_spill_merge(dem, label, flowdirs, DH, wtd);
 
     double sum = 0;
     for(auto i=wtd.i0();i<wtd.size();i++){
       sum += wtd(i);
     }
 
-    sum += DH.at(OCEAN).water_vol;
+    sum += water_vols.at(OCEAN);
 
     REQUIRE_MESSAGE(
       sum==doctest::Approx(surface_water_amount*wtd.size()),
