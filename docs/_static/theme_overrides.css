@@ -9,3 +9,7 @@ div[class^='highlight'] pre {
     white-space: pre;
     white-space: pre-wrap;
 }
+.richdem-version {
+    margin-bottom: 0.8em;
+    color: rgba(255, 255, 255, 0.8);
+}
