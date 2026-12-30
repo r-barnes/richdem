@@ -128,6 +128,9 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* Add the CMake option `USE_BOOST_SERIALIZATION`, which is on by default. If it's off, RichDEM
+  doesn't look for Boost.Serialization, so neither it nor a project which includes it is
+  linked to that library, and arrays and depression hierarchies can't be saved with it.
 
 Python:
 

@@ -129,7 +129,8 @@ Then compile using the standard `cmake` sequence:
     cmake --build build -j 6    # Adjust to use more or fewer processors
     ctest --test-dir build
 
-If you do not want to build *richdem* with *gdal*, use the `-DUSE_GDAL=OFF` option. To
+If you do not want to build *richdem* with *gdal*, use the `-DUSE_GDAL=OFF` option.
+Likewise, `-DUSE_BOOST_SERIALIZATION=OFF` builds it without Boost.Serialization. To
 install *richdem*:
 
     cmake --install build --prefix /my/install/prefix
