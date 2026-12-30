@@ -106,7 +106,9 @@ C++:
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.
-* NoData is optional and can be NaN.
+* NoData is optional and can be NaN. `Array2D::no_data()` raises an error if there is no
+  NoData value. Code which called `noData()` to compare it with cells should call
+  `has_no_data()` first, or use `is_no_data()`.
 * Functions which depend on the size of a cell take a `CellSize`.
 * Each flow metric has one name. `FM_OCallaghan`, `FM_FairfieldLeymarie`, `FM_Tarboton`,
   and the matching `FA_` functions are gone. Use `fm_d8`, `fm_d4`, `fm_rho8`, `fm_rho4`,

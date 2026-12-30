@@ -169,6 +169,26 @@ TEST_CASE("NoData"){
   CHECK(arr.num_data_cells()==6);
 }
 
+TEST_CASE("Asking for the NoData value of a raster without one is an error"){
+  Array2D<int16_t> arr = {{1,-1},{-1,4}};
+  arr.set_no_data(7);
+  CHECK(arr.no_data()==7);
+
+  //The value which is left over mustn't be handed out, since -1 here is data
+  arr.clear_no_data();
+  CHECK(!arr.has_no_data());
+  CHECK_THROWS_AS(arr.no_data(), std::logic_error);
+
+  //Nor that of a file without a NoData value
+  const auto name = (fs::temp_directory_path() / "richdem_without_no_data.tif").string();
+  write_raster(name, arr, {}, "");
+  const auto read = read_raster<int16_t>(name).grid;
+  CHECK(!read.has_no_data());
+  CHECK(read.num_data_cells()==4);
+  CHECK_THROWS_AS(read.no_data(), std::logic_error);
+  fs::remove(name);
+}
+
 TEST_CASE("NoData values are only used if the cells can hold them"){
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double inf = std::numeric_limits<double>::infinity();
@@ -361,8 +381,10 @@ TEST_CASE("Checking flow accumulation") {
         auto fds = load_grid<d8_flowdir_t>(this_path.string());
         auto   correct_ans = load_grid<int32_t>(this_path.replace_extension("out").string());
         std::vector<double> my_ans(fds.size());
+        //Some of the files have a NoData value of -1, which flow directions can't hold
         flow_accumulation_from_d8<d8_flowdir_t>(
-          {fds.data(), fds.width(), fds.height()}, {my_ans.data(), fds.width(), fds.height()}, fds.no_data()
+          {fds.data(), fds.width(), fds.height()}, {my_ans.data(), fds.width(), fds.height()},
+          fds.has_no_data() ? NoData<d8_flowdir_t>(fds.no_data()) : std::nullopt
         );
         for(size_t i=0;i<my_ans.size();i++){
           if(correct_ans.is_no_data(i)){

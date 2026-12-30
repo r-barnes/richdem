@@ -195,8 +195,15 @@ class Array2D {
   ///generally not be used in calculations. But note that the is_no_data() method
   ///is a much better choice for testing whether a cell is NoData or not.
   ///
-  ///The returned value is meaningless if has_no_data() is FALSE.
-  T no_data() const { return no_data_value; }
+  ///Raises an error if has_no_data() is FALSE, since there is then no such value.
+  ///Otherwise, code which compared cells with it would mistake cells holding
+  ///whatever value was left over for NoData.
+  T no_data() const {
+    if(!has_no_data_value){
+      throw std::logic_error("The raster has no NoData value! Check has_no_data() before calling no_data(), or use is_no_data().");
+    }
+    return no_data_value;
+  }
 
   ///Returns TRUE if the raster has a value which marks cells without data
   bool has_no_data() const { return has_no_data_value; }
