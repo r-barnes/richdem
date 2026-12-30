@@ -56,3 +56,10 @@ tiles of 3601x3601 16-bit cells and summarizing single tiles:
 
 When processing separate files with `many`, tiles are the size of the files. If they have
 large lakes or seas which aren't NoData, split them into smaller files first.
+
+Research notes
+--------------
+
+The [communication proofs and reproducible checks](../../research/tiled-flat-resolution/README.md)
+cover the standalone packed sweep, its gap-sensitive entry bound, and
+worst-case communication for exact D8 flat resolution.
