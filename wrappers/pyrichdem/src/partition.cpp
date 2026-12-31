@@ -1,4 +1,4 @@
-// Compact exact min-max and max-min partitioning of an implicit D8 forest.
+// Compact exact partitioning of an implicit D8 forest.
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -7,6 +7,10 @@
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+#include <compare>
+#include <map>
+#include <unordered_map>
+#include <tuple>
 
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -54,7 +58,6 @@ struct Grid {
             if (dirs[v] > 8) throw std::invalid_argument("invalid D8 direction");
             parent[v] = root;
         }
-        std::vector<uint8_t> degree(n);
         size_t valid = 0;
         for (Index v = 0; v < n; ++v) {
             if (parent[v] == absent) continue;
@@ -62,16 +65,38 @@ struct Grid {
             Index u = neighbor(v, dirs[v]);
             if (dirs[v] != 0 && u != root && parent[u] != absent) {
                 parent[v] = u;
-                ++degree[u];
             }
         }
+        // Stackless DFS gives a spatially more local postorder than
+        // a raster-wide leaf queue. Each incoming neighbor is examined
+        // once; the flow direction tells us where to resume on ascent.
         order.reserve(valid);
-        for (Index v = 0; v < n; ++v)
-            if (parent[v] != absent && degree[v] == 0) order.push_back(v);
-        for (size_t i = 0; i < order.size(); ++i) {
-            Index u = parent[order[i]];
-            if (u != root && --degree[u] == 0) order.push_back(u);
+        for (Index outlet = 0; outlet < n; ++outlet) {
+            if (parent[outlet] != root) continue;
+            Index v = outlet;
+            int next = 1;
+            while (true) {
+                Index c = root;
+                for (; next <= 8; ++next) {
+                    Index u = neighbor(v, next);
+                    if (u != root && parent[u] == v) {
+                        c = u;
+                        break;
+                    }
+                }
+                if (c != root) {
+                    v = c;
+                    next = 1;
+                    continue;
+                }
+                order.push_back(v);
+                if (v == outlet) break;
+                next = (dirs[v] + 3) % 8 + 2;  // opposite direction, plus one
+                v = parent[v];
+            }
         }
+        // In a single-receiver graph every cyclic component lacks an
+        // outlet, so a complete traversal is equivalent to acyclicity.
         if (order.size() != valid) throw std::invalid_argument("D8 flow cycle");
         if (order.empty()) throw std::invalid_argument("empty partition domain");
     }
@@ -101,35 +126,44 @@ Dyadic dyadic(double x) {
 }
 
 struct Weights {
+    // Integral input arrays (including exact integer-valued float
+    // accumulations) can be read in place. Only fractional scaling needs
+    // a second full weight array.
     std::vector<Weight> values;
+    const void* data = nullptr;
+    Weight (*load)(const void*, Index) = nullptr;
     int exponent = 0;
     Weight total = 0, largest = 0;
 
-    Weight operator[](Index v) const { return values.empty() ? 1 : values[v]; }
+    Weight operator[](Index v) const {
+        if (!values.empty()) return values[v];
+        return data ? load(data, v) : 1;
+    }
 
     template<class T>
     void read(const Grid& g, const py::array& input) {
         const auto* p = static_cast<const T*>(input.data());
-        values.resize(g.n);
-        for (auto v : g.order) {
-            if constexpr (std::is_floating_point_v<T>) {
+        data = p;
+        load = [](const void* ptr, Index v) {
+            return Weight(static_cast<const T*>(ptr)[v]);
+        };
+        if constexpr (std::is_floating_point_v<T>) {
+            for (auto v : g.order) {
                 const auto d = dyadic(p[v]);
                 if (d.mantissa) exponent = std::min(exponent, d.exponent);
-            } else if constexpr (std::is_signed_v<T>) {
-                if (p[v] < 0) throw std::invalid_argument("invalid weight");
             }
-        }
-        for (auto v : g.order) {
-            if constexpr (std::is_floating_point_v<T>) {
+            if (exponent < 0) values.resize(g.n);
+            for (auto v : g.order) {
                 const auto d = dyadic(p[v]);
                 if (!d.mantissa) continue;
                 int shift = d.exponent - exponent;
                 if (shift >= 64 || d.mantissa > (UINT64_MAX >> shift))
                     throw std::overflow_error("exact scaled weight exceeds uint64");
-                values[v] = d.mantissa << shift;
-            } else {
-                values[v] = Weight(p[v]);
+                if (!values.empty()) values[v] = d.mantissa << shift;
             }
+        } else if constexpr (std::is_signed_v<T>) {
+            for (auto v : g.order)
+                if (p[v] < 0) throw std::invalid_argument("invalid weight");
         }
     }
 
@@ -170,6 +204,7 @@ struct Solver {
     Weight lightest_tree = UINT64_MAX;
     // Only allocated when divider restrictions actually forbid an edge.
     std::vector<Index> owner, member_next;
+    std::vector<Index> outlets;  // populated only for the balanced DPs
 
     Solver(const Grid& g, const Weights& weights, const Mask& dividers, Index q,
            bool minimize_max)
@@ -187,7 +222,8 @@ struct Solver {
         }
         if (q < roots || q - roots > eligible)
             throw std::invalid_argument("infeasible partition count");
-        if (minimize_max && eligible != g.order.size() - roots) {
+        if (minimize_max && eligible != g.order.size() - roots
+            && q > 2 && q > roots && q - roots < eligible && weights.total != 0) {
             owner.resize(g.n);
             member_next.assign(g.n, root);
             for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
@@ -295,6 +331,11 @@ struct Solver {
         if (minimize_max) minmax(lo, label);
         else maxmin(lo, label);
 
+        return finish(labels, minimize_max, lo);
+    }
+
+    py::tuple finish(py::array_t<int32_t> labels, bool minimize_max = true, Weight lo = 0) {
+        auto* label = labels.mutable_data();
         py::array_t<Index> edges({py::ssize_t(q - roots), py::ssize_t(2)});
         auto* edge = edges.mutable_data();
         py::array_t<Weight> masses(q);
@@ -321,12 +362,53 @@ struct Solver {
         if (next != q) throw std::logic_error("partition witness count mismatch");
         return py::make_tuple(labels, edges, masses, lo, weights.exponent);
     }
+
+    py::tuple finish_cuts(const std::vector<Index>& cuts) {
+        py::array_t<int32_t> labels({g.rows, g.cols});
+        auto* label = labels.mutable_data();
+        std::fill(label, label + g.n, -1);
+        for (auto v : g.order) label[v] = 0;
+        for (auto v : cuts) label[v] = 1;
+        return finish(labels);
+    }
+
+    py::tuple balanced(int objective);
+
+    py::tuple partition(int objective) {
+        // These cases need only the subtree totals already computed during
+        // validation. In a two-part tree all six objectives agree.
+        if (q == roots || q - roots == eligible || weights.total == 0) {
+            std::vector<Index> cuts;
+            for (Index v : g.order) {
+                if (cuts.size() == q - roots) break;
+                if (g.parent[v] != root && dividers.selected(g.parent[v]))
+                    cuts.push_back(v);
+            }
+            return finish_cuts(cuts);
+        }
+        if (q == 2) {
+            Index best = root;
+            Weight value = UINT64_MAX;
+            for (Index v : g.order) {
+                if (g.parent[v] == root || !dividers.selected(g.parent[v])) continue;
+                Weight candidate = std::max(residual[v], weights.total - residual[v]);
+                if (best == root || candidate < value) {
+                    best = v;
+                    value = candidate;
+                }
+            }
+            return finish_cuts({best});
+        }
+        return objective < 2 ? solve(objective == 0) : balanced(objective);
+    }
 };
+
+#include "partition_balanced.hpp"
 
 py::tuple partition(py::array_t<uint8_t> dirs, Index q, int nodata,
                     py::object weights, py::object partition_mask,
                     bool partition_exclude, py::object divider_mask,
-                    bool divider_exclude, bool minimize_max) {
+                    bool divider_exclude, int objective) {
     if (dirs.ndim() != 2 || !dirs.size() || dirs.size() > INT32_MAX
         || !(dirs.flags() & py::array::c_style) || !q || q > dirs.size())
         throw std::invalid_argument("invalid directions or partition count");
@@ -348,8 +430,10 @@ py::tuple partition(py::array_t<uint8_t> dirs, Index q, int nodata,
     Mask dividers(divider_mask, divider_exclude);
     Grid grid(dirs, nodata, domain);
     Weights w(grid, weights);
-    Solver solver(grid, w, dividers, q, minimize_max);
-    return solver.solve(minimize_max);
+    if (objective < 0 || objective > 5)
+        throw std::invalid_argument("unknown partition objective");
+    Solver solver(grid, w, dividers, q, objective != 1);
+    return solver.partition(objective);
 }
 }  // namespace
 

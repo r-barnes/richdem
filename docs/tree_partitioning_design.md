@@ -374,14 +374,14 @@ label raster for cut marks and recovery.
 The initial kernels accept unit, signed/unsigned integer, and finite
 float32/float64 cell weights, including exact dyadic fractional weights
 whose common integer scaling and sum fit uint64. Overflow raises
-OverflowError; wider exact arithmetic remains to be implemented. The
-other four native objectives remain pending. Neither initial kernel has
-an accumulation-specific dispatch because its greedy threshold test works
-for general nonnegative weights.
+OverflowError; wider exact arithmetic remains to be implemented. All six native objectives are implemented. No accumulation-specific dispatch
+is needed for the general greedy threshold tests. The balanced-objective
+solvers also contract light subtrees, regardless of the source of the weights.
 
 For N raster cells and n selected cells, arrays use about 4N bytes for
 parents, 4n for the traversal, 8N for residuals, 4N for output labels,
-and another 8N for converted weights when supplied. Min-max with
+and another 8N only when fractional weights require scaling. Contiguous
+integer and integer-valued floating-point inputs are read directly. Min-max with
 mandatory edges needs another 8N for group membership, plus temporary
 storage for the largest contracted degree. Add the input arrays and O(q)
 result metadata. The unrestricted unit case is approximately 21 bytes per
@@ -397,3 +397,56 @@ for the run. The input is constructed with `np.full((1, 100_000_000), 5,
 np.uint8)` and its last direction set to zero. This is an easy instance
 with an exactly attainable mean, not a performance guarantee for branched
 DEMs, accumulated weights, or 1 billion cells.
+
+### Remaining four native objectives
+
+The maximum-deviation and range solvers reuse the exact interval feasibility
+DP (gap compression, Minkowski sums, and forest-root closure). Total absolute
+and squared deviations use a sparse cost DP and convex dominance envelopes.
+All four use the same stackless, heaviest-child-first subtree fold. Root
+components are closed into a virtual forest accumulator, so the requested
+part count and the objective's mean are global, not per watershed.
+The fold contracts subtrees whose total is below the minimum possible
+component mass. It never cuts a mandatory edge. One-sided windows reuse
+already-computed greedy extrema. Fixed-count and two-part instances bypass
+the DP; an integer-weight partition whose masses differ by at most one is
+optimal for all six objectives and also bypasses the DP.
+
+The objective comparisons use a portable two-word unsigned integer for
+intermediate arithmetic. Minimizing squared deviations from floor(W/q) is
+equivalent to minimizing squared deviations from W/q: the difference in
+summed costs depends only on W and q. Likewise, the total absolute
+deviation is twice the sum of positive deviations. Both avoid unnecessary
+large factors. For a partial partition with k <= q closed masses totaling
+s <= W and m = floor(W/q), the shifted squared cost is bounded by
+s^2 - 2*m*s + q*m^2 <= W^2 (a convex quadratic, maximized at an endpoint).
+This fits the two-word arithmetic when W fits uint64. The reported
+objectives use the actual global rational mean, not its floor.
+
+The interval DP is gap-compressed; the additive DP retains nondominated
+states, with an exact affine crossing calculation (integer search for the
+squared case). Range and additive optimization retain their
+pseudo-polynomial worst-case behavior for general integer weights. DP
+state tables and traceback provenance require additional, instance-dependent
+memory beyond the baseline arrays. A heaviest-child-first traversal avoids
+keeping a table for every leaf at once; for positive subtree masses the
+number of pending ancestor tables is logarithmic in W. This is not a
+uniform memory bound on the state tables or traceback arena. General
+billion-cell exact DP performance has not been demonstrated.
+
+### Updated scaling baseline
+
+A local single-threaded run with 100 million unit-weight cells arranged as
+10,000 east-draining rows and a south-draining outlet column (q=100) attained
+perfect balance. Maximum absolute deviation took 20.27 s, max-min 9.30 s;
+peak process RSS was 2,071,260 KiB. The same greedy shortcut applies to all
+four balanced objectives when perfect balance is attained.
+
+A 100-million-cell path with float64 ordinary accumulation weights
+(1 through 100 million), q=2, attained the analytical squared deviation
+7,723,872,725,522 in 11.18 s with 2,852,456 KiB peak RSS; the closest
+triangular prefix is found by scanning subtree masses. A smaller 500x500
+accumulated comb with q=7 (non-perfect balance) completed all six objectives
+in under 0.4 s each in a preliminary run. These synthetic cases are not a
+real DEM performance guarantee. In particular, general nontrivial range
+and additive DP scaling needs further testing.

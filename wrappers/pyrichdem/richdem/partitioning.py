@@ -80,7 +80,7 @@ def _solve(
     partition_mask_mode,
     divider_mask,
     divider_mask_mode,
-    minimize_max,
+    objective,
 ):
     if (
         isinstance(q, (bool, np.bool_))
@@ -88,6 +88,7 @@ def _solve(
         or not 1 <= q <= np.iinfo(np.int32).max
     ):
         raise ValueError("q must be a positive integer")
+    q = int(q)
     dirs, missing = _directions(flowdirs, nodata)
     domain = _mask(partition_mask, partition_mask_mode, dirs.shape)
     dividers = _mask(divider_mask, divider_mask_mode, dirs.shape)
@@ -110,60 +111,88 @@ def _solve(
         partition_mask_mode == "exclude",
         dividers,
         divider_mask_mode == "exclude",
-        minimize_max,
+        objective,
     )
+    low, high = int(masses.min()), int(masses.max())
+    if objective == 0:
+        optimum = high
+    elif objective == 1:
+        optimum = low
+    elif objective == 3:
+        optimum = high - low
+    else:
+        W = sum(map(int, masses))
+        if objective == 2:
+            optimum = Fraction(max(q * high - W, W - q * low), q)
+        elif objective == 4:
+            optimum = Fraction(sum(abs(q * int(w) - W) for w in masses), q)
+        else:
+            optimum = Fraction(q * sum(int(w) ** 2 for w in masses) - W**2, q)
     if exponent < 0:
         scale = 1 << -exponent
         masses = [Fraction(int(w), scale) for w in masses]
-        optimum = Fraction(optimum, scale)
+        optimum = Fraction(optimum, scale ** (2 if objective == 5 else 1))
     return PartitionResult(labels, edges, masses, optimum, optimum, optimum)
 
 
-def min_max_partition_from_d8(
-    flowdirs,
-    q,
-    nodata=None,
-    weights=None,
-    *,
-    partition_mask=None,
-    partition_mask_mode="include",
-    divider_mask=None,
-    divider_mask_mode="include"
-):
-    """Minimize the largest connected part weight over an induced D8 forest."""
-    return _solve(
+def _entry_point(name, objective, doc):
+    def partition(
         flowdirs,
         q,
-        nodata,
-        weights,
-        partition_mask,
-        partition_mask_mode,
-        divider_mask,
-        divider_mask_mode,
-        True,
-    )
+        nodata=None,
+        weights=None,
+        *,
+        partition_mask=None,
+        partition_mask_mode="include",
+        divider_mask=None,
+        divider_mask_mode="include"
+    ):
+        return _solve(
+            flowdirs,
+            q,
+            nodata,
+            weights,
+            partition_mask,
+            partition_mask_mode,
+            divider_mask,
+            divider_mask_mode,
+            objective,
+        )
+
+    partition.__name__ = partition.__qualname__ = name + "_partition_from_d8"
+    partition.__doc__ = doc
+    return partition
 
 
-def max_min_partition_from_d8(
-    flowdirs,
-    q,
-    nodata=None,
-    weights=None,
-    *,
-    partition_mask=None,
-    partition_mask_mode="include",
-    divider_mask=None,
-    divider_mask_mode="include"
-):
-    """Maximize the smallest connected part weight over an induced D8 forest."""
-    return _solve(
-        flowdirs,
-        q,
-        nodata,
-        weights,
-        partition_mask,
-        partition_mask_mode,
-        divider_mask,
-        divider_mask_mode,
-        False,
-    )
+min_max_partition_from_d8 = _entry_point(
+    "min_max",
+    0,
+    "Minimize the largest connected part weight over an induced D8 forest.",
+)
+max_min_partition_from_d8 = _entry_point(
+    "max_min",
+    1,
+    "Maximize the smallest connected part weight over an induced D8 forest.",
+)
+min_max_abs_dev_partition_from_d8 = _entry_point(
+    "min_max_abs_dev",
+    2,
+    "Minimize the maximum absolute deviation from the global mean.",
+)
+min_range_partition_from_d8 = _entry_point(
+    "min_range", 3, "Minimize the range of connected part weights."
+)
+min_total_abs_dev_partition_from_d8 = _entry_point(
+    "min_total_abs_dev",
+    4,
+    "Minimize the total absolute deviation from the global mean.",
+)
+min_sum_squared_dev_partition_from_d8 = _entry_point(
+    "min_sum_squared_dev",
+    5,
+    "Minimize the sum of squared deviations from the global mean.",
+)
+
+__all__ = ["PartitionResult"] + [
+    name for name in globals() if name.endswith("_partition_from_d8")
+]

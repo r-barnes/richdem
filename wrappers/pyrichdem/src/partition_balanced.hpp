@@ -1,0 +1,546 @@
+// Included by partition.cpp, inside its anonymous namespace.
+// Exact objective comparisons for uint64 masses without platform-specific
+// 128-bit types. Products of two uint64 values and their bounded sums fit.
+struct Wide {
+    Weight hi = 0, lo = 0;
+    Wide() = default;
+    Wide(Weight value) : lo(value) {}
+    Wide(Weight high, Weight low) : hi(high), lo(low) {}
+    auto operator<=>(const Wide&) const = default;
+    Wide operator+(Wide b) const {
+        Weight low = lo + b.lo;
+        return {hi + b.hi + (low < lo), low};
+    }
+    Wide operator-(Wide b) const {
+        return {hi - b.hi - (lo < b.lo), lo - b.lo};
+    }
+    Wide operator/(Index d) const {
+        Weight r = 0;
+        auto word = [&](Weight x) {
+            Weight a = (r << 32) | (x & UINT32_MAX);
+            r = a % d;
+            return a / d;
+        };
+        Weight a = word(hi >> 32), b = word(hi);
+        Weight c = word(lo >> 32), e = word(lo);
+        return {(a << 32) | b, (c << 32) | e};
+    }
+    static Wide product(Weight a, Weight b) {
+        Weight a0 = a & UINT32_MAX, a1 = a >> 32;
+        Weight b0 = b & UINT32_MAX, b1 = b >> 32;
+        Weight t = a0 * b0, low = t & UINT32_MAX;
+        t = a1 * b0 + (t >> 32);
+        Weight high = t >> 32;
+        t = a0 * b1 + (t & UINT32_MAX);
+        return {a1 * b1 + high + (t >> 32), (t << 32) | low};
+    }
+};
+
+struct Candidate {
+    std::vector<Index> cuts;
+    std::vector<Weight> masses;
+    Candidate(const py::tuple& result) {
+        auto edges = result[1].cast<py::array_t<Index>>();
+        const auto* p = edges.data();
+        for (py::ssize_t i = 0; i < edges.shape(0); ++i) cuts.push_back(p[2 * i]);
+        auto a = result[2].cast<py::array_t<Weight>>();
+        masses.assign(a.data(), a.data() + a.size());
+    }
+    Weight min() const { return *std::min_element(masses.begin(), masses.end()); }
+    Weight max() const { return *std::max_element(masses.begin(), masses.end()); }
+    Weight spread() const { return max() - min(); }
+};
+
+// Shared postorder fold for both DPs. Light subtrees cannot contain a
+// closed component, so their whole mass is incorporated into their parent.
+// The virtual forest root is never a component: every real root is closed.
+template<class Table, class Initial, class Merge>
+Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
+    const auto& g = s.g;
+    // Descend the heaviest active child first. Only a node with an
+    // already processed child needs a live partial table. Parent links
+    // permit a stackless traversal, even on billion-cell paths.
+    auto children = [&](Index v, auto visit) {
+        for (int d = 1; d <= 8; ++d) {
+            Index c = g.neighbor(v, d);
+            if (c != root && g.parent[c] == v && s.residual[c] >= lower)
+                visit(c);
+        }
+    };
+    auto key = [&](Index v) { return std::pair{s.residual[v], v}; };
+    auto next_child = [&](Index v, Index previous) {
+        Index next = root;
+        children(v, [&](Index c) {
+            if ((previous == root || key(c) < key(previous))
+                && (next == root || key(c) > key(next))) next = c;
+        });
+        return next;
+    };
+    auto base = [&](Index v) {
+        Weight mass = s.residual[v];
+        children(v, [&](Index c) { mass -= s.residual[c]; });
+        return mass;
+    };
+    std::unordered_map<Index, std::pair<Weight, Table>> partial;
+    Table forest = initial(0);
+    Weight B = 0;
+    for (Index outlet : s.outlets) {
+        if (s.residual[outlet] < lower) return {};
+        Index v = outlet;
+        while (true) {
+            Index c = next_child(v, root);
+            if (c != root) {
+                v = c;
+                continue;
+            }
+
+            Table table = initial(s.residual[v]);
+            // Ascend finished subtrees until an unvisited sibling remains.
+            while (v != outlet) {
+                Index p = g.parent[v];
+                auto it = partial.find(p);
+                Weight mass = it == partial.end() ? base(p) : it->second.first;
+                Table parent = it == partial.end() ? initial(mass) : std::move(it->second.second);
+                if (it != partial.end()) partial.erase(it);
+                mass += s.residual[v];
+                table = merge(parent, table, mass, v, true, s.dividers.selected(p));
+                if (table.empty()) return {};
+                Index next = next_child(p, v);
+                if (next != root) {
+                    partial.emplace(p, std::make_pair(mass, std::move(table)));
+                    v = next;
+                    break;
+                }
+                v = p;
+            }
+            if (v == outlet) {
+                B += s.residual[outlet];
+                forest = merge(forest, table, B, root, false, true);
+                if (forest.empty()) return {};
+                break;
+            }
+        }
+    }
+    return forest;
+}
+
+// Gap-compressed attainable mass intervals, including witness provenance.
+// All gaps in a span are <= U-L. A query of that width intersects a
+// span iff it intersects an attainable mass. Minkowski sums and unions
+// preserve this invariant; never clip an interval to the upper bound.
+enum class TraceKind { leaf, keep, cut, join };
+struct Trace {
+    Weight lo, hi;
+    size_t a, b;
+    Index edge;
+    TraceKind kind;
+};
+struct Span {
+    Index k;
+    Weight lo, hi;
+    size_t trace;
+};
+struct Window {
+    Solver& s;
+    Weight L, U, width;
+    bool witness;
+    std::vector<Trace> trace;
+
+    Window(Solver& solver, Weight lower, Weight upper, bool recover)
+        : s(solver), L(lower), U(upper), width(U - L), witness(recover) {}
+
+    Span record(Index k, Weight lo, Weight hi, TraceKind kind,
+                size_t a = 0, size_t b = 0, Index edge = root) {
+        size_t id = trace.size();
+        if (witness) trace.push_back({lo, hi, a, b, edge, kind});
+        return {k, lo, hi, id};
+    }
+    bool hits(const Span& b) const { return b.lo <= U && b.hi >= L; }
+
+    using Table = std::vector<Span>;
+    Table initial(Weight x) {
+        if (x > U) return {};
+        return {record(0, x, x, TraceKind::leaf)};
+    }
+    Table merge(const Table& a, const Table& b, Weight B, Index edge,
+                bool keep, bool cut) {
+        Table candidates;
+        const Weight remaining = s.weights.total - B;
+        auto retain = [&](Index k, Weight lo, Weight hi, TraceKind kind,
+                          size_t pa, size_t pb) {
+            if (k > s.q || (keep && k == s.q) || lo > U) return;
+            Wide min_mass = Wide::product(s.q - k, L);
+            Wide max_mass = Wide::product(s.q - k, U);
+            if (Wide(hi) + remaining < min_mass || Wide(lo) + remaining > max_mass)
+                return;
+            candidates.push_back(record(k, lo, hi, kind, pa, pb, edge));
+        };
+        for (const auto& x : a) for (const auto& y : b) {
+            if (x.k > s.q - y.k) continue;
+            Index k = x.k + y.k;
+            if (keep) retain(k, x.lo + y.lo, x.hi + y.hi, TraceKind::keep, x.trace, y.trace);
+            if (cut && k < s.q && hits(y))
+                retain(k + 1, x.lo, x.hi, TraceKind::cut, x.trace, y.trace);
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const Span& x, const Span& y) {
+            return std::tie(x.k, x.lo, x.hi) < std::tie(y.k, y.lo, y.hi);
+        });
+        Table result;
+        for (auto x : candidates) {
+            if (!result.empty() && result.back().k == x.k
+                && (x.lo <= result.back().hi || x.lo - result.back().hi <= width)) {
+                auto& a = result.back();
+                if (x.hi > a.hi)
+                    a = record(a.k, a.lo, x.hi, TraceKind::join, a.trace, x.trace);
+            } else result.push_back(x);
+        }
+        return result;
+    }
+
+    // Explicit stack: long drainage paths must not consume the call stack.
+    void recover(size_t id, std::vector<Index>& cuts) {
+        struct Frame { size_t id; Weight lo, hi, mass = 0; int stage = 0; };
+        std::vector<Frame> stack{{id, 0, 0}};
+        Weight returned = 0;
+        while (!stack.empty()) {
+            auto& f = stack.back();
+            const auto& t = trace[f.id];
+            const auto& a = trace[t.a];
+            const auto& b = trace[t.b];
+            if (t.kind == TraceKind::leaf) {
+                returned = t.lo;
+                stack.pop_back();
+            } else if (t.kind == TraceKind::join) {
+                f.id = (a.lo <= f.hi && a.hi >= f.lo) ? t.a : t.b;
+            } else if (f.stage == 0) {
+                f.stage = 1;
+                if (t.kind == TraceKind::cut) {
+                    if (t.edge != root) cuts.push_back(t.edge);
+                    stack.push_back({t.b, L, U});
+                } else {
+                    Weight low = f.lo > b.hi ? f.lo - b.hi : 0;
+                    stack.push_back({t.a, low, f.hi - b.lo});
+                }
+            } else if (f.stage == 1) {
+                f.stage = 2;
+                f.mass = returned;
+                if (t.kind == TraceKind::cut)
+                    stack.push_back({t.a, f.lo, f.hi});
+                else
+                    stack.push_back({t.b, f.lo > returned ? f.lo - returned : 0,
+                                     f.hi - returned});
+            } else {
+                if (t.kind == TraceKind::keep) returned += f.mass;
+                stack.pop_back();
+            }
+        }
+    }
+
+    bool solve(std::vector<Index>* cuts) {
+        auto table = fold<Table>(s, L,
+            [&](Weight x) { return initial(x); },
+            [&](const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {
+                return merge(a, b, B, edge, keep, cut);
+            });
+        for (auto state : table) if (state.k == s.q) {
+            if (cuts) recover(state.trace, *cuts);
+            return true;
+        }
+        return false;
+    }
+};
+
+struct Balance {
+    Solver& s;
+    const Weight W;
+    const Index q;
+    const Candidate& minmax, &maxmin;
+    Balance(Solver& solver, const Candidate& a, const Candidate& b)
+        : s(solver), W(s.weights.total), q(s.q), minmax(a), maxmin(b) {}
+
+    Wide dev(Weight x) const {
+        Wide a = Wide::product(x, q);
+        return a >= Wide(W) ? a - W : Wide(W) - a;
+    }
+    Wide dev(const Candidate& a) const { return std::max(dev(a.min()), dev(a.max())); }
+    Weight lower(Wide d) const {
+        return d >= Wide(W) ? 0 : ((Wide(W) - d + (q - 1)) / q).lo;
+    }
+    Weight upper(Wide d) const {
+        return std::min(Wide(W), (Wide(W) + d) / q).lo;
+    }
+    bool window(Weight L, Weight U, std::vector<Index>* cuts = nullptr) {
+        if (L > U || Wide::product(q, L) > Wide(W) || Wide::product(q, U) < Wide(W))
+            return false;
+        if (L == 0 || U == W) {
+            const auto& candidate = L == 0 ? minmax : maxmin;
+            if (candidate.min() < L || candidate.max() > U) return false;
+            if (cuts) *cuts = candidate.cuts;
+            return true;
+        }
+        return Window(s, L, U, cuts != nullptr).solve(cuts);
+    }
+    Candidate witness(Weight L, Weight U) {
+        std::vector<Index> cuts;
+        if (!window(L, U, &cuts)) throw std::logic_error("window witness missing");
+        return Candidate(s.finish_cuts(cuts));
+    }
+    Candidate maxdev(const Candidate& a, const Candidate& b) {
+        Candidate incumbent = dev(a) <= dev(b) ? a : b;
+        Wide lo = std::max(dev(a.max()), dev(b.min())), hi = dev(incumbent);
+        if (lo == hi) return incumbent;
+        while (lo < hi) {
+            Wide d = lo + (hi - lo) / 2;
+            if (window(lower(d), upper(d))) hi = d;
+            else lo = d + 1;
+        }
+        return witness(lower(lo), upper(lo));
+    }
+    Candidate range(const Candidate& a, const Candidate& b, const Candidate& d) {
+        Candidate incumbent = a.spread() <= b.spread() ? a : b;
+        if (d.spread() < incumbent.spread()) incumbent = d;
+        Weight best = incumbent.spread(), M = a.max(), m = b.min();
+        Weight bound = std::max(M - m, ((dev(d) + (q - 1)) / q).lo);
+        Weight L = M >= best ? M - best + 1 : 0, U = M;
+        while (L <= m && best > bound) {
+            Weight limit = m + std::min(best - 1, W - m);
+            if (U > limit) break;
+            Weight start = U, step = 1;
+            while (!window(L, U)) {
+                if (U == limit) return incumbent;
+                start = U + 1;
+                U += std::min(step, limit - U);
+                step += std::min(step, W - step);
+            }
+            while (start < U) {
+                Weight mid = start + (U - start) / 2;
+                if (window(L, mid)) U = mid;
+                else start = mid + 1;
+            }
+            auto candidate = witness(L, U);
+            if (candidate.spread() < best) {
+                best = candidate.spread();
+                incumbent = std::move(candidate);
+            }
+            L = std::max(L + 1, U >= best ? U - best + 1 : 0);
+        }
+        return incumbent;
+    }
+
+    Candidate additive(const Candidate& incumbent, bool squared);
+};
+
+py::tuple Solver::balanced(int objective) {
+    auto result = solve(true);
+    Candidate a(result);
+    // Integer masses differing by at most one minimize all objectives.
+    if (a.spread() <= 1) return result;
+    result = py::tuple();
+    result = solve(false);
+    Candidate b(result);
+    if (b.spread() <= 1) return result;
+    result = py::tuple();
+    // No contracted adjacency is needed during the general DP.
+    std::vector<Index>().swap(owner);
+    std::vector<Index>().swap(member_next);
+    // Reuse residual storage for fixed subtree totals throughout the DP.
+    std::fill(residual.begin(), residual.end(), 0);
+    for (auto v : g.order) {
+        residual[v] += weights[v];
+        if (g.parent[v] != root) residual[g.parent[v]] += residual[v];
+        else outlets.push_back(v);
+    }
+    Balance balance(*this, a, b);
+    Candidate best = balance.maxdev(a, b);
+    if (objective == 3) best = balance.range(a, b, best);
+    else if (objective >= 4) best = balance.additive(best, objective == 5);
+    return finish_cuts(best.cuts);
+}
+
+// Sparse exact additive DP. For fixed q and W, minimizing sum of
+// squared deviations from floor(W/q) is equivalent to using the true
+// mean. For L1 it suffices to minimize positive scaled deviations.
+struct Additive {
+    Balance& balance;
+    Solver& s;
+    bool squared;
+    Weight L, U, mean;
+    Wide E;
+    struct Entry { Wide cost; size_t trace; };
+    using Key = std::pair<Index, Weight>;
+    using Table = std::map<Key, Entry>;
+    struct Link { size_t a, b; Index edge; };
+    std::vector<Link> links{{0, 0, root}};
+
+    Wide cost(Weight x) const {
+        if (squared) {
+            Weight d = x >= mean ? x - mean : mean - x;
+            return Wide::product(d, d);
+        }
+        Wide scaled = Wide::product(x, s.q);
+        return scaled > Wide(balance.W) ? scaled - balance.W : Wide(0);
+    }
+
+    Additive(Balance& b, const Candidate& incumbent, bool square)
+        : balance(b), s(b.s), squared(square), mean(b.W / b.q), E(0) {
+        for (Weight x : incumbent.masses) E = E + cost(x);
+        if (squared) {
+            Weight lo = 0, hi = b.W;
+            while (lo < hi) {
+                Weight d = lo + (hi - lo) / 2 + 1;
+                if (Wide::product(d, d) <= E) lo = d;
+                else hi = d - 1;
+            }
+            L = mean > lo ? mean - lo : 0;
+            U = mean + std::min(lo, b.W - mean);
+        } else {
+            L = b.lower(E);
+            U = b.upper(E);
+        }
+    }
+
+    Table initial(Weight x) {
+        if (x > U) return {};
+        return {{{0, x}, {0, 0}}};
+    }
+
+    // Dominance envelope: for each count, as the open part grows a
+    // smaller mass can overtake a larger one at most once (convex cost).
+    // Compare exact costs and binary-search the first integer crossing.
+    Table envelope(Table& candidates, Weight remaining) {
+        Table result;
+        struct Hull { Key key; Entry entry; Weight start; };
+        std::vector<Hull> hull;
+        auto it = candidates.rbegin();
+        while (it != candidates.rend()) {
+            Index k = it->first.first;
+            Weight limit = std::min(remaining, U - candidates.lower_bound({k, 0})->first.second);
+            hull.clear();
+            while (it != candidates.rend() && it->first.first == k) {
+                const auto key = it->first;
+                const auto entry = it->second;
+                Weight x = key.second, start = 0;
+                bool useful = true;
+                while (!hull.empty()) {
+                    auto old = hull.back();
+                    Weight y = old.key.second;
+                    if (!squared) {
+                        // Positive-part penalties differ by a ramp of
+                        // slope q, then a plateau q*(y-x).
+                        if (entry.cost <= old.entry.cost) start = 0;
+                        else {
+                            Wide delta = entry.cost - old.entry.cost;
+                            if (delta > Wide::product(s.q, y - x)) {
+                                useful = false;
+                                break;
+                            }
+                            Wide crossing = (Wide(balance.W) + delta + (s.q - 1)) / s.q;
+                            if (crossing > Wide(y) + limit) {
+                                useful = false;
+                                break;
+                            }
+                            start = crossing > Wide(y) ? (crossing - y).lo : 0;
+                        }
+                    } else {
+                        // Difference of shifted square penalties is
+                        // affine in the extension t: 2*(y-x)*t.
+                        Wide a = entry.cost + cost(x), b = old.entry.cost + cost(y);
+                        if (a <= b) start = 0;
+                        else {
+                            Wide required = a - b;
+                            auto enough = [&](Weight t) {
+                                Wide p = Wide::product(y - x, t);
+                                return p + p >= required;
+                            };
+                            if (!enough(limit)) { useful = false; break; }
+                            Weight lo = 0, hi = limit;
+                            while (lo < hi) {
+                                Weight mid = lo + (hi - lo) / 2;
+                                if (enough(mid)) hi = mid;
+                                else lo = mid + 1;
+                            }
+                            start = lo;
+                        }
+                    }
+                    if (start > old.start) break;
+                    hull.pop_back();
+                }
+                if (useful) {
+                    if (hull.empty()) start = 0;
+                    hull.push_back({key, entry, start});
+                }
+                ++it;
+            }
+            for (const auto& h : hull) result.emplace(h.key, h.entry);
+        }
+        return result;
+    }
+
+    Table merge(const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {
+        Table result;
+        std::map<Index, Entry> closed;
+        if (cut) for (const auto& [key, entry] : b) {
+            auto [j, y] = key;
+            if (y < L || y > U) continue;
+            Wide value = entry.cost + cost(y);
+            auto it = closed.find(j);
+            if (it == closed.end() || value < it->second.cost)
+                closed[j] = {value, entry.trace};
+        }
+        auto retain = [&](Index k, Weight x, Wide value, size_t pa, size_t pb, Index c) {
+            if (k > s.q || (keep && k == s.q) || x > U || value >= E) return;
+            Weight remaining = balance.W - B;
+            if (Wide(x) + remaining < Wide::product(s.q - k, L)
+                || Wide(x) + remaining > Wide::product(s.q - k, U)) return;
+            Key key{k, x};
+            auto it = result.find(key);
+            if (it != result.end() && it->second.cost <= value) return;
+            size_t trace;
+            if (c == root && pa == 0) trace = pb;
+            else if (c == root && pb == 0) trace = pa;
+            else {
+                trace = links.size();
+                links.push_back({pa, pb, c});
+            }
+            result[key] = {value, trace};
+        };
+        for (const auto& [key, x] : a) {
+            auto [i, mass] = key;
+            if (keep) for (const auto& [other, y] : b) {
+                auto [j, weight] = other;
+                if (j <= s.q - i)
+                    retain(i + j, mass + weight, x.cost + y.cost, x.trace, y.trace, root);
+            }
+            for (const auto& [j, y] : closed) if (j < s.q - i)
+                retain(i + j + 1, mass, x.cost + y.cost, x.trace, y.trace, edge);
+        }
+        return envelope(result, balance.W - B);
+    }
+
+    Candidate solve(const Candidate& incumbent) {
+        if (E == Wide(0) || incumbent.spread() <= 1) return incumbent;
+        auto result = fold<Table>(s, L,
+            [&](Weight x) { return initial(x); },
+            [&](const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {
+                return merge(a, b, B, edge, keep, cut);
+            });
+        auto it = result.find({s.q, 0});
+        if (it == result.end()) return incumbent;
+        std::vector<size_t> stack{it->second.trace};
+        std::vector<Index> cuts;
+        while (!stack.empty()) {
+            auto id = stack.back();
+            stack.pop_back();
+            if (id == 0) continue;
+            auto link = links[id];
+            if (link.edge != root) cuts.push_back(link.edge);
+            stack.push_back(link.a);
+            stack.push_back(link.b);
+        }
+        return Candidate(s.finish_cuts(cuts));
+    }
+};
+
+Candidate Balance::additive(const Candidate& incumbent, bool squared) {
+    return Additive(*this, incumbent, squared).solve(incumbent);
+}

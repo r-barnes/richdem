@@ -32,6 +32,10 @@ from .partitioning import (
     PartitionResult,
     min_max_partition_from_d8,
     max_min_partition_from_d8,
+    min_max_abs_dev_partition_from_d8,
+    min_range_partition_from_d8,
+    min_total_abs_dev_partition_from_d8,
+    min_sum_squared_dev_partition_from_d8,
 )
 
 __version__: str = _richdem.version
@@ -40,6 +44,10 @@ __all__ = [
     "PartitionResult",
     "min_max_partition_from_d8",
     "max_min_partition_from_d8",
+    "min_max_abs_dev_partition_from_d8",
+    "min_range_partition_from_d8",
+    "min_total_abs_dev_partition_from_d8",
+    "min_sum_squared_dev_partition_from_d8",
     "NO_VALUE",
     "OCEAN",
     "Depression",

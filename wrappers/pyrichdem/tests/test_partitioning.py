@@ -803,7 +803,7 @@ def test_random_edge_weighted_forest(objective):
             assert len(parts) == q and value(parts) == optimum
 
 
-@pytest.mark.parametrize("objective", ["min_max", "max_min"])
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
 def test_native_exact_weight_overflow(objective):
     func = raster_function(objective)
     dirs = np.array([[5, 0]], dtype=np.uint8)
@@ -813,5 +813,88 @@ def test_native_exact_weight_overflow(objective):
         func(dirs, 1, weights=np.array([[1.0, np.nextafter(0.0, 1.0)]]))
     # Excluded cells do not enter validation or exact scaling.
     result = func(dirs, 1, partition_mask=[1], weights=np.array([[np.nan, 3.0]]))
-    assert result.objective_value == 3
+    assert result.objective_value == ref.value(objective, [3])
     assert result.labels.tolist() == [[-1, 1]]
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_random_native_masked_forests(objective):
+    func = raster_function(objective)
+    rng = np.random.default_rng(12301)
+    offsets = [
+        (0, 0),
+        (0, -1),
+        (-1, -1),
+        (-1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+        (1, 0),
+        (1, -1),
+    ]
+    for _ in range(60):
+        rank = rng.permutation(12).reshape(3, 4)
+        dirs = np.zeros(rank.shape, dtype=np.uint8)
+        for r, c in np.ndindex(rank.shape):
+            choices = [
+                d
+                for d, (dr, dc) in enumerate(offsets)
+                if 0 <= r + dr < 3
+                and 0 <= c + dc < 4
+                and rank[r + dr, c + dc] < rank[r, c]
+            ]
+            if choices:
+                dirs[r, c] = rng.choice(choices)
+        domain = rng.random(rank.shape) > 0.15
+        dividers = rng.random(rank.shape) > 0.3
+        nodes, parent = ref.d8_forest(dirs, mask=domain)
+        if not nodes:
+            continue
+        weights = rng.integers(0, 12, rank.shape, dtype=np.uint64)
+        roots = len(nodes) - len(parent)
+        for q in range(roots, roots + len(ref.eligible_edges(parent, dividers)) + 1):
+            result = func(
+                dirs,
+                q,
+                weights=weights,
+                partition_mask=np.flatnonzero(~domain),
+                partition_mask_mode="exclude",
+                divider_mask=dividers,
+            )
+            check_result(
+                result,
+                dirs,
+                nodes,
+                parent,
+                ref.node_weights(nodes, parent, weights),
+                q,
+                objective,
+                divider_mask=dividers,
+            )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_native_near_uint64_total(objective):
+    func = raster_function(objective)
+    # Nontrivial choices with W close to UINT64_MAX. Scaled deviations
+    # exceed 64 bits, and squared penalties require 128-bit arithmetic.
+    dirs = np.array([[5, 0, 1, 255, 5, 0], [3, 3, 3, 255, 3, 3]], dtype=np.uint8)
+    weights = np.array(
+        [
+            [2**61, 2**62, 2**60, 0, 2**60, 2**61],
+            [2**59, 2**58, 2**60, 0, 2**59, 2**58],
+        ],
+        dtype=np.uint64,
+    )
+    nodes, parent = ref.d8_forest(dirs, 255)
+    for q in (3, 4, 5, 6):
+        result = func(dirs, np.int64(q), nodata=255, weights=weights)
+        check_result(
+            result,
+            dirs,
+            nodes,
+            parent,
+            ref.node_weights(nodes, parent, weights),
+            q,
+            objective,
+        )
