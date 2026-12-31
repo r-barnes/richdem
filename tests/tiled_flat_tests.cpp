@@ -179,6 +179,28 @@ TEST_CASE("Boundary distances match breadth-first search"){
 
 
 
+TEST_CASE("Blocks which are too large for 32-bit indices are rejected"){
+  //Only the first few cells are looked at, and nothing is allocated
+  const tiled::TileSize size{16385, 16385};
+  CHECK_THROWS_AS(tiled::boundary_distances(size, [](const int x, const int){ return x==0; }), std::runtime_error);
+  CHECK(tiled::boundary_distances(size, [](int, int){ return false; }).empty());
+}
+
+
+
+TEST_CASE("Regions can't be given numbers which are too large"){
+  using tiled::flat_resolution_detail::checked_add;
+  constexpr uint32_t MAX = std::numeric_limits<uint32_t>::max();
+  CHECK(checked_add(0, 0)==0);
+  CHECK(checked_add(MAX-5, 5)==MAX);
+  CHECK(checked_add(MAX, 0)==MAX);
+  CHECK_THROWS_AS(checked_add(MAX-5, 6), std::overflow_error);
+  CHECK_THROWS_AS(checked_add(MAX, 1), std::overflow_error);
+  CHECK_THROWS_AS(checked_add(1, uint64_t(MAX)+1), std::overflow_error);
+}
+
+
+
 TEST_CASE("The size of boundary distances is proportional to the perimeter"){
   //A flat which is full of holes, except at its perimeter
   const int width = 150;

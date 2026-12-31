@@ -136,6 +136,30 @@ struct RegionDistances {
 
 namespace boundary_distances_detail {
 
+struct Rectangle {
+  int min_x, min_y, max_x, max_y;
+};
+
+///Distances for a region which is a rectangle, so there's nothing to walk around
+inline RegionDistances rectangle_distances(const TileSize &size, const Rectangle &bounds){
+  RegionDistances ret;
+  std::vector<std::pair<int,int>> terminals;
+  for_perimeter_clockwise(size, [&](const int x, const int y, int){
+    if(bounds.min_x<=x && x<=bounds.max_x && bounds.min_y<=y && y<=bounds.max_y){
+      ret.terminals.push_back(size.index(x,y));
+      terminals.emplace_back(x,y);
+    }
+  });
+  std::vector<int32_t> row(terminals.size()), prev(terminals.size(), 0);
+  for(const auto &[ax, ay]: terminals){
+    for(size_t j=0;j<terminals.size();j++)
+      row[j] = std::max(std::abs(ax-terminals[j].first), std::abs(ay-terminals[j].second));
+    ret.dist.push_row(row, prev);
+    std::swap(row, prev);
+  }
+  return ret;
+}
+
 /**
   @brief Finds distances between cells on the outer faces of regions
 
@@ -282,10 +306,6 @@ class OuterFaceSweep {
   }
 
  public:
-  struct Rectangle {
-    int min_x, min_y, max_x, max_y;
-  };
-
   explicit OuterFaceSweep(const TileSize &size0) :
     size(size0),
     stride(static_cast<int64_t>(size0.width)+2),
@@ -530,6 +550,9 @@ class OuterFaceSweep {
                         Only called for cells in the block.
 
   @return One entry per region which touches the perimeter of the block.
+
+  Throws std::runtime_error if the block is larger than about 16384x16384, unless all of it
+  is inside or none of its perimeter is.
 */
 template<class F>
 std::vector<RegionDistances> boundary_distances(const TileSize &size, F inside){
@@ -538,6 +561,16 @@ std::vector<RegionDistances> boundary_distances(const TileSize &size, F inside){
   bool any = false;
   size.for_perimeter([&](const int x, const int y){ any = any || inside(x,y); });
   if(!any){
+    return ret;
+  }
+
+  //There's no need to search for a rectangle which covers everything
+  bool all = true;
+  for(int y=0;y<size.height && all;y++)
+  for(int x=0;x<size.width && all;x++)
+    all = inside(x,y);
+  if(all){
+    ret.push_back(boundary_distances_detail::rectangle_distances(size, {0, 0, size.width-1, size.height-1}));
     return ret;
   }
 
@@ -563,23 +596,7 @@ std::vector<RegionDistances> boundary_distances(const TileSize &size, F inside){
       return;
     }
 
-    //The region is a rectangle, so there's nothing to walk around
-    RegionDistances region;
-    std::vector<std::pair<int,int>> terminals;
-    for_perimeter_clockwise(size, [&](const int x, const int y, int){
-      if(bounds.min_x<=x && x<=bounds.max_x && bounds.min_y<=y && y<=bounds.max_y){
-        region.terminals.push_back(size.index(x,y));
-        terminals.emplace_back(x,y);
-      }
-    });
-    std::vector<int32_t> row(terminals.size()), prev(terminals.size(), 0);
-    for(const auto &[ax, ay]: terminals){
-      for(size_t j=0;j<terminals.size();j++)
-        row[j] = std::max(std::abs(ax-terminals[j].first), std::abs(ay-terminals[j].second));
-      region.dist.push_row(row, prev);
-      std::swap(row, prev);
-    }
-    ret.push_back(std::move(region));
+    ret.push_back(boundary_distances_detail::rectangle_distances(size, bounds));
   });
 
   if(!sources.empty()){

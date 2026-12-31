@@ -6,7 +6,7 @@ The [general construction](raster.md) also covers these cases.
 ## One upload
 
 The grid below can encode an arbitrary n by n bit array in place of the
-pointer residuals. Use m=n, M=4, H=40Mn and T=10nH. Set each residual
+pointer residuals. Use m=n, M=4, H=40Mn² and T=10nH. Set each residual
 to four times its bit. Query one row from the neighboring tile and lead
 all columns directly to competing probes, with a public straight guard
 of length T to prohibit shortcuts. At fixed row the formula below changes
@@ -14,7 +14,15 @@ by four for a flipped bit. The first tile's upload must distinguish every
 array, since the other worker can choose any differing row with no prior
 exchange. With width O(n) and side of order n³, order n² copies require
 order n⁴ bits, giving $\Omega(P^{4/3})$. For these parameters the horizontal
-cost is below 2H, and earlier intervals cost at least 18M extra.
+cost is below 2H, and earlier intervals cost at least 18M extra. The extra
+factor of n in H, compared to the two-upload case, is needed for the former:
+row 1 costs n(16+80n) before residuals, which exceeds 2H=320n for H=40Mn
+and n of at least four.
+
+A quadratic side, H=40Mn, may still suffice, because the coefficient of q
+in the excess below remains positive. That would pack order n copies and give
+$\Omega(P^{3/2})$. The path, guard and probe arguments haven't been checked
+for it, so it isn't claimed here.
 
 ## Two uploads
 

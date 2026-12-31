@@ -41,7 +41,8 @@
   nothing here reads files or communicates. The result doesn't depend on the tiling, and
   each tile is processed twice no matter how many tiles a flat covers.
 
-  For a tile with N cells, P of which are on its perimeter, finish_flats() takes O(N) time.
+  For a tile with N cells, P of which are on its perimeter, finish_flats() takes
+  O(N + P log P) time.
   summarize_flats() takes O(N) time and also needs that of boundary_distances(). If a tile
   is covered by a flat with holes, this has been measured to grow as about N^1.5. In
   solve_flats(), considering all of the
@@ -155,17 +156,15 @@ namespace flat_resolution_detail {
 
   @param[in]     stride  Width of the grid
   @param[in]     flat    Cells which may be entered. None can be on the edge of the grid.
-  @param[in]     seeds   Cells to start from
+  @param[in]     seeds   Cells to start from, in order of increasing value
   @param[in,out] values  Initial values of the seeds; FLAT_UNREACHED elsewhere in the flats
 */
 inline void spread_distances(
   const int64_t               stride,
   const std::vector<uint8_t> &flat,
-  std::vector<int64_t>        seeds,
+  const std::vector<int64_t> &seeds,
   std::vector<int64_t>       &values
 ){
-  std::sort(seeds.begin(), seeds.end(), [&](const int64_t a, const int64_t b){ return values[a]<values[b]; });
-
   std::vector<int64_t> current, next;
   size_t  s = 0;
   int64_t d = 0;
@@ -189,6 +188,14 @@ inline void spread_distances(
     next.clear();
     d++;
   }
+}
+
+///Add to a count which is used to number things with 32 bits
+inline uint32_t checked_add(const uint32_t count, const uint64_t more){
+  if(more>std::numeric_limits<uint32_t>::max()-count){
+    throw std::overflow_error("There are too many flats to resolve! Use larger tiles.");
+  }
+  return count+static_cast<uint32_t>(more);
 }
 
 ///A subset of the numbers less than some limit. The subset's members are also numbered.
@@ -517,8 +524,9 @@ FlatSummary<T> summarize_flats(const Array2D<T> &dem){
     }
   }
 
-  flat_resolution_detail::spread_distances(width, flat, std::move(low),  towards);
-  flat_resolution_detail::spread_distances(width, flat, std::move(high), away);
+  //Within each of these, the seeds all have the same value
+  flat_resolution_detail::spread_distances(width, flat, low,  towards);
+  flat_resolution_detail::spread_distances(width, flat, high, away);
 
   inner.for_perimeter([&](const int x, const int y){
     ret.elevations1.push_back(dem(x+1,y+1));
@@ -639,7 +647,7 @@ std::vector<FlatSolution<T>> solve_flats(const std::vector<FlatSummary<T>> &tile
   for(size_t t=0;t<tiles.size();t++){
     first0.push_back(first0.back()+flats0[t].size());
     first1.push_back(first1.back()+flats1[t].size());
-    first_region.push_back(first_region.back()+tiles[t].region_start.size()-1);
+    first_region.push_back(flat_resolution_detail::checked_add(first_region.back(), tiles[t].region_start.size()-1));
   }
   const auto is_flat = [&](const Cell &c){ return (c.ring==0 ? flats0 : flats1)[c.tile].contains(c.index); };
   const auto number0 = [&](const Cell &c){ return first0[c.tile]+flats0[c.tile].rank(c.index); };
@@ -942,16 +950,7 @@ void finish_flats(const Array2D<T> &dem, const FlatSolution<T> &solution, Array2
       high.push_back(i);
     }
   };
-  flat_cells = 0;
-  size.for_perimeter([&](const int x, const int y){
-    const auto i = index(x,y);
-    if(flat[i]){
-      towards[i] = solution.towards.at(flat_cells);
-      away   [i] = solution.away   .at(flat_cells);
-      flat_cells++;
-      add_known(i);
-    }
-  });
+  //These all have the least value that a flat's cells can have
   for(int y=1;y<height-1;y++)
   for(int x=1;x<width-1;x++){
     const auto i = index(x,y);
@@ -969,9 +968,25 @@ void finish_flats(const Array2D<T> &dem, const FlatSolution<T> &solution, Array2
     }
     add_known(i);
   }
+  //These can have any value
+  const auto inner_low  = static_cast<std::ptrdiff_t>(low .size());
+  const auto inner_high = static_cast<std::ptrdiff_t>(high.size());
+  flat_cells = 0;
+  size.for_perimeter([&](const int x, const int y){
+    const auto i = index(x,y);
+    if(flat[i]){
+      towards[i] = solution.towards.at(flat_cells);
+      away   [i] = solution.away   .at(flat_cells);
+      flat_cells++;
+      add_known(i);
+    }
+  });
+  //There can be many more cells inside of the tile than on its perimeter, so sort only these
+  std::sort(low .begin()+inner_low,  low .end(), [&](const int64_t a, const int64_t b){ return towards[a]<towards[b]; });
+  std::sort(high.begin()+inner_high, high.end(), [&](const int64_t a, const int64_t b){ return away   [a]<away   [b]; });
 
-  flat_resolution_detail::spread_distances(padded.width, flat, std::move(low),  towards);
-  flat_resolution_detail::spread_distances(padded.width, flat, std::move(high), away);
+  flat_resolution_detail::spread_distances(padded.width, flat, low,  towards);
+  flat_resolution_detail::spread_distances(padded.width, flat, high, away);
 
   //Low edges are lower than all of a flat's cells. Either all of the cells of a flat that
   //are connected to each other have a value for `away`, or none do.
