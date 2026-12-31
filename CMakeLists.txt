@@ -34,6 +34,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     -Wdeprecated-declarations
     -Wimplicit-fallthrough
     -Wmisleading-indentation
+    -Wmismatched-tags
     -Wmissing-braces
     -Wtautological-compare
     -Wunused
@@ -47,12 +48,46 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     -Wunused-value
     -Wunused-variable
   )
+  # GCC either doesn't have these or includes them in -Wall
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(
+      # Some of these don't exist in older versions
+      -Wno-unknown-warning-option
+      -Wambiguous-reversed-operator
+      -Wbitwise-instead-of-logical
+      -Wdangling
+      -Wdeprecated-copy-with-user-provided-copy
       -Wdeprecated-dynamic-exception-spec
+      -Wdeprecated-implementations
+      -Wdeprecated-redundant-constexpr-static-def
       -Wdeprecated-this-capture
+      -Wenum-compare
+      -Wgcc-compat
       -Wheader-hygiene
+      -Wimplicitly-unsigned-literal
+      -Wimport-preprocessor-directive-pedantic
+      -Wincompatible-function-pointer-types
+      -Winfinite-recursion
+      -Wmove
+      -Wnull-conversion
+      -Wpacked-non-pod
+      -Wparentheses
+      -Wpessimizing-move
+      -Wself-assign
+      -Wsemicolon-before-method-body
+      -Wshift-sign-overflow
+      -Wstring-concatenation
+      -Wstring-conversion
+      -Wtautological-constant-in-range-compare
+      -Wthread-safety
+      -Wundefined-var-template
+      -Wuninitialized
+      -Wuninitialized-const-reference
+      -Wunreachable-code-break
+      -Wunreachable-code-fallthrough
       -Wunused-const-variable
+      -Wunused-exception-parameter
+      -Wvexing-parse
     )
   else()
     # Level 1 ignores headers, as Clang does. Otherwise, each file would warn about every

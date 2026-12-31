@@ -12,18 +12,23 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: C++ unit tests
+    name: C++ unit tests with ${{ matrix.compiler }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each compiler has warnings which the other lacks
+        compiler: [clang++, g++]
     steps:
       - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ libgdal-dev libopenmpi-dev libboost-iostreams-dev
+          sudo apt-get install -y clang cmake g++ libgdal-dev libopenmpi-dev libboost-iostreams-dev libomp-dev
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
 
       # Builds the library, the unit tests, the command-line apps, and the
       # MPI programs so that we know all of them still compile.
