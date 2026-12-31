@@ -84,7 +84,7 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
             Table table = initial(s.residual[v]);
             // Ascend finished subtrees until an unvisited sibling remains.
             while (v != outlet) {
-                Index p = g.parent[v];
+                Index p = g.downstream(v);
                 auto it = partial.find(p);
                 Weight mass = it == partial.end() ? base(p) : it->second.first;
                 Table parent = it == partial.end() ? initial(mass) : std::move(it->second.second);
@@ -317,6 +317,7 @@ struct Balance {
     Candidate additive(const Candidate& incumbent, bool squared);
 };
 
+template<>
 inline Candidate Solver::balanced(int objective) {
     Candidate a = solve(true);
     // Integer masses differing by at most one minimize all objectives.
@@ -330,7 +331,7 @@ inline Candidate Solver::balanced(int objective) {
     std::fill(residual.begin(), residual.end(), 0);
     for (auto v : g.order) {
         residual[v] += weights[v];
-        if (g.parent[v] != root) residual[g.parent[v]] += residual[v];
+        if (g.downstream(v) != root) residual[g.downstream(v)] += residual[v];
         else outlets.push_back(v);
     }
     if (!g.dirs) {

@@ -98,6 +98,15 @@ struct Topology {
     const uint8_t* dirs;
     const Mask dividers;
     std::vector<Index> parent, order;
+    // Raster links use two bytes per cell. Bit d-1 denotes an upstream
+    // neighbor in direction d. Only validated links use the flat offsets.
+    std::vector<uint8_t> flow, incoming;
+    std::array<int64_t, 9> offset{};
+
+    Index downstream(Index v) const {
+        if (!dirs) return parent[v];
+        return flow[v] ? Index(v + offset[flow[v]]) : root;
+    }
     // Explicit forests only: compressed adjacency and original edge IDs.
     struct Adjacent { Index node, edge; };
     std::vector<Index> offsets, parent_edge;
@@ -113,51 +122,45 @@ struct Topology {
              int nodata, const Mask& mask, const Mask& divider_mask)
         : rows(checked_size(height)), cols(checked_size(width)),
           n(checked_size(directions.size())), dirs(directions.data()),
-          dividers(divider_mask), parent(n, absent) {
+          dividers(divider_mask), flow(n, 255), incoming(n) {
         if (size_t(rows) * cols != n)
             throw std::invalid_argument("directions shape mismatch");
         mask.validate(n);
         dividers.validate(n);
+        for (int d = 1; d <= 8; ++d)
+            offset[d] = int64_t(dr[d]) * cols + dc[d];
+        size_t valid = 0;
         for (Index v = 0; v < n; ++v) {
             if (!mask.selected(v) || dirs[v] == nodata) continue;
             if (dirs[v] > 8) throw std::invalid_argument("invalid D8 direction");
-            parent[v] = root;
-        }
-        size_t valid = 0;
-        for (Index v = 0; v < n; ++v) {
-            if (parent[v] == absent) continue;
+            flow[v] = dirs[v];
             ++valid;
-            Index u = neighbor(v, dirs[v]);
-            if (dirs[v] != 0 && u != root && parent[u] != absent) {
-                parent[v] = u;
-            }
         }
-        // Stackless DFS gives a spatially more local postorder than
-        // a raster-wide leaf queue. Each incoming neighbor is examined
-        // once; the flow direction tells us where to resume on ascent.
+        for (Index v = 0; v < n; ++v) {
+            const int d = flow[v];
+            if (d == 255 || !d) continue;
+            Index u = neighbor(v, d);
+            if (u == root || flow[u] == 255) flow[v] = 0;
+            else incoming[u] |= 1u << ((d + 3) % 8);
+        }
+        // Stackless DFS. On ascent skip the child just completed and
+        // all earlier directions. Keep the bitmaps for subsequent probes.
         order.reserve(valid);
         for (Index outlet = 0; outlet < n; ++outlet) {
-            if (parent[outlet] != root) continue;
+            if (flow[outlet] != 0) continue;
             Index v = outlet;
-            int next = 1;
+            unsigned remaining = incoming[v];
             while (true) {
-                Index c = root;
-                for (; next <= 8; ++next) {
-                    Index u = neighbor(v, next);
-                    if (u != root && parent[u] == v) {
-                        c = u;
-                        break;
-                    }
-                }
-                if (c != root) {
-                    v = c;
-                    next = 1;
+                if (remaining) {
+                    v = Index(v + offset[1 + std::countr_zero(remaining)]);
+                    remaining = incoming[v];
                     continue;
                 }
                 order.push_back(v);
                 if (v == outlet) break;
-                next = (dirs[v] + 3) % 8 + 2;  // opposite direction, plus one
-                v = parent[v];
+                int next = (flow[v] + 3) % 8 + 1;
+                v = downstream(v);
+                remaining = incoming[v] & (~0u << next);
             }
         }
         // In a single-receiver graph every cyclic component lacks an
@@ -240,10 +243,8 @@ struct Topology {
     template<class Visit>
     void children(Index v, Visit visit) const {
         if (dirs) {
-            for (int d = 1; d <= 8; ++d) {
-                Index c = neighbor(v, d);
-                if (c != root && parent[c] == v) visit(c);
-            }
+            for (unsigned bits = incoming[v]; bits; bits &= bits - 1)
+                visit(Index(v + offset[1 + std::countr_zero(bits)]));
         } else {
             for (Index i = offsets[v]; i < offsets[v + 1]; ++i) {
                 Index c = adjacent[i].node;
@@ -253,8 +254,8 @@ struct Topology {
     }
 
     bool can_cut(Index v) const {
-        return parent[v] != root && parent[v] != absent
-            && dividers.selected(dirs ? parent[v] : parent_edge[v]);
+        Index u = downstream(v);
+        return u != root && u != absent && dividers.selected(dirs ? u : parent_edge[v]);
     }
 
     Index neighbor(Index v, int d) const {
@@ -338,11 +339,14 @@ struct Weights {
     Weights(const Topology& g, std::span<const T> input) {
         static_assert(std::is_integral_v<T> || std::is_floating_point_v<T>);
         static_assert(sizeof(T) <= sizeof(Weight));
-        if (!input.empty()) {
-            if (input.size() != g.n)
-                throw std::invalid_argument("weight count mismatch");
-            read(g, input);
+        if (input.empty()) {
+            total = g.order.size();
+            largest = 1;
+            return;
         }
+        if (input.size() != g.n)
+            throw std::invalid_argument("weight count mismatch");
+        read(g, input);
         for (auto v : g.order) {
             const auto w = (*this)[v];
             if (w > UINT64_MAX - total)
@@ -370,10 +374,10 @@ Index visit_parts(const Topology& g, const std::vector<Index>& cuts, Visit visit
     std::vector<std::pair<Index, Index>> active;
     Index previous = root, next = 0;
     for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
-        Index v = *it, p = g.parent[v];
+        Index v = *it, p = g.downstream(v);
         while (previous != p) {
             if (active.back().first == previous) active.pop_back();
-            previous = g.parent[previous];
+            previous = g.downstream(previous);
         }
         if (p == root || cut.contains(v)) active.emplace_back(v, next++);
         visit(v, active.back().second);
@@ -382,11 +386,12 @@ Index visit_parts(const Topology& g, const std::vector<Index>& cuts, Visit visit
     return next;
 }
 
-struct Solver {
+template<class Mass>
+struct BasicSolver {
     const Topology& g;
     const Weights& weights;
     const Index q;
-    std::vector<Weight> residual;
+    std::vector<Mass> residual;
     Index roots = 0, eligible = 0;
     Weight lightest_tree = UINT64_MAX;
     // Only allocated when divider restrictions actually forbid an edge.
@@ -395,14 +400,14 @@ struct Solver {
     // Explicit graphs can have high degree; sort children once for the DP.
     std::vector<Index> first_child, next_sibling;
 
-    Solver(const Topology& g, const Weights& weights, Index q, bool minimize_max)
+    BasicSolver(const Topology& g, const Weights& weights, Index q, bool minimize_max)
         : g(g), weights(weights), q(q), residual(g.n) {
         for (auto v : g.order) {
-            auto u = g.parent[v];
+            auto u = g.downstream(v);
             residual[v] += weights[v];
             if (u == root) {
                 ++roots;
-                lightest_tree = std::min(lightest_tree, residual[v]);
+                lightest_tree = std::min(lightest_tree, Weight(residual[v]));
             } else {
                 residual[u] += residual[v];
                 eligible += g.can_cut(v);
@@ -415,7 +420,7 @@ struct Solver {
             owner.resize(g.n);
             member_next.assign(g.n, root);
             for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
-                auto v = *it, u = g.parent[v];
+                auto v = *it, u = g.downstream(v);
                 owner[v] = u == root || g.can_cut(v) ? v : owner[u];
                 if (owner[v] != v) {
                     member_next[v] = member_next[owner[v]];
@@ -451,12 +456,11 @@ struct Solver {
             for (auto c : children) {
                 if (residual[c] <= U - w) w += residual[c];
                 else {
-                    ++cuts;
+                    if (++cuts > q - roots) return false;
                     if (witness) witness->push_back(c);
                 }
             }
             residual[v] = w;
-            if (cuts > q - roots) return false;
         }
         if (witness && cuts < q - roots) {
             std::unordered_set<Index> already(witness->begin(), witness->end());
@@ -476,7 +480,7 @@ struct Solver {
         std::fill(residual.begin(), residual.end(), 0);
         Index parts = 0;
         for (auto v : g.order) {
-            auto u = g.parent[v];
+            auto u = g.downstream(v);
             residual[v] += weights[v];
             if (u == root) parts += residual[v] >= L;
             else if (residual[v] >= L && g.can_cut(v)) {
@@ -491,8 +495,15 @@ struct Solver {
         const Weight mean_ceil = mean_floor + (weights.total % q != 0);
         Weight lo = minimize_max ? std::max(weights.largest, mean_ceil) : 0;
         Weight hi = minimize_max ? weights.total : std::min(mean_floor, lightest_tree);
-        if (minimize_max && minmax(lo)) hi = lo;
-        if (!minimize_max && maxmin(hi)) lo = hi;
+        std::vector<Index> cuts;
+        cuts.reserve(q - roots);
+        if (minimize_max) {
+            if (minmax(lo, &cuts)) return measure(std::move(cuts));
+            cuts.clear();
+            ++lo;
+        }
+        const bool at_upper_bound = !minimize_max && maxmin(hi);
+        if (at_upper_bound) lo = hi;
         while (lo < hi) {
             Weight mid = lo + (hi - lo) / 2;
             if (minimize_max) {
@@ -504,18 +515,16 @@ struct Solver {
                 else hi = mid - 1;
             }
         }
-        std::vector<Index> cuts;
-        cuts.reserve(q - roots);
         if (minimize_max) {
             if (!minmax(lo, &cuts)) throw std::logic_error("min-max witness missing");
         } else {
-            if (!maxmin(lo)) throw std::logic_error("max-min witness missing");
+            if (!at_upper_bound && !maxmin(lo)) throw std::logic_error("max-min witness missing");
             // Residuals identify all greedy heavy cuts without a marks
             // raster. A light outlet merges its first heavy component.
             bool light = false;
             for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
                 Index v = *it;
-                if (g.parent[v] == root) light = residual[v] < lo;
+                if (g.downstream(v) == root) light = residual[v] < lo;
                 else if (residual[v] >= lo && g.can_cut(v)) {
                     if (light) light = false;
                     else if (cuts.size() < q - roots) cuts.push_back(v);
@@ -555,7 +564,7 @@ struct Solver {
             Weight value = UINT64_MAX;
             for (Index v : g.order) {
                 if (!g.can_cut(v)) continue;
-                Weight candidate = std::max(residual[v], weights.total - residual[v]);
+                Weight candidate = std::max(Weight(residual[v]), weights.total - residual[v]);
                 if (best == root || candidate < value) {
                     best = v;
                     value = candidate;
@@ -563,10 +572,13 @@ struct Solver {
             }
             return measure({best});
         }
-        return objective < 2 ? solve(objective == 0) : balanced(objective);
+        if (objective < 2) return solve(objective == 0);
+        if constexpr (std::is_same_v<Mass, Weight>) return balanced(objective);
+        throw std::logic_error("balanced DP requires wide residuals");
     }
 };
 
+using Solver = BasicSolver<Weight>;
 #include "partition_balanced.hpp"
 
 // Compute the exact objective in scaled weight units. For squared
@@ -613,14 +625,19 @@ PartitionResult partition(const Topology& g, Index q, PartitionObjective objecti
     Candidate candidate;
     {
         Weights weights(g, input);
-        candidate = Solver(g, weights, q, code != 1).partition(code);
+        // Every residual is a subset sum. The greedy and two-part cases
+        // can use half-width storage when the scaled total fits.
+        if ((code < 2 || q <= 2) && weights.total <= UINT32_MAX)
+            candidate = BasicSolver<uint32_t>(g, weights, q, code != 1).partition(code);
+        else
+            candidate = Solver(g, weights, q, code != 1).partition(code);
         result.weight_exponent = weights.exponent;
     }
     result.partition_weights = std::move(candidate.masses);
     result.objective_value = result.lower_bound = result.upper_bound =
         objective_value(result.partition_weights, code, result.weight_exponent);
     result.cut_edges.reserve(candidate.cuts.size());
-    for (Index v : candidate.cuts) result.cut_edges.push_back({v, g.parent[v]});
+    for (Index v : candidate.cuts) result.cut_edges.push_back({v, g.downstream(v)});
     if (labels) {
         result.labels.assign(g.n, -1);
         visit_parts(g, candidate.cuts, [&](Index v, Index part) {

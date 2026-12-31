@@ -215,3 +215,17 @@ TEST_CASE("Partitioning: named defaults and exact large objective") {
     CHECK(result.objective_value == result.lower_bound);
     CHECK(result.objective_value == result.upper_bound);
 }
+
+TEST_CASE("Partitioning: scaled totals on both sides of the uint32 boundary") {
+    const std::vector<uint8_t> path{5, 5, 5, 5, 0};
+    for (PartitionWeight total : {PartitionWeight(UINT32_MAX), PartitionWeight(UINT32_MAX) + 1}) {
+        const std::vector<PartitionWeight> weights{1, 1, total - 4, 1, 1};
+        auto w = std::span<const PartitionWeight>(weights);
+        auto upper = min_max_partition_from_d8(path, 1, 5, 3, w);
+        auto lower = max_min_partition_from_d8(path, 1, 5, 3, w);
+        auto range = min_range_partition_from_d8(path, 1, 5, 2, w);
+        CHECK(upper.objective_value.whole_lo == total - 4);
+        CHECK(lower.objective_value.whole_lo == 2);
+        CHECK(range.objective_value.whole_lo == total - 4);
+    }
+}

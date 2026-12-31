@@ -365,9 +365,11 @@ this optional namespace; the native path is independent of it.
 
 ## Native implementation status
 
-The initial direct C++ min-max and max-min kernels use a compact parent
-array, a leaf-to-root topological order, and a reusable residual-weight
-array, not NetworkX. Both use exact integer threshold search. Min-max
+The direct C++ kernels store a normalized downstream direction and a
+bitmap of incoming D8 directions for each raster cell. Traversal visits
+only set bits, in direction order. Off-grid and masked destinations
+are normalized to outlets before flat offsets are used. The min-max
+and max-min kernels reuse a leaf-to-root order and residual weights. Both use exact integer threshold search. Min-max
 merges the lightest incoming residuals first; where edges are mandatory,
 their connected groups are treated as single nodes before sorting eligible
 incoming residuals. Max-min closes eligible heavy upstream components,
@@ -386,20 +388,22 @@ are implemented. No accumulation-specific dispatch
 is needed for the general greedy threshold tests. The balanced-objective
 solvers also contract light subtrees, regardless of the source of the weights.
 
-For N raster cells and n selected cells, the solver uses about 4N bytes for
-parents, 4n for the traversal, 8N for residuals, and another 8N only when
-fractional weights require scaling. Optional 4N output labels are allocated
+For N raster cells and n selected cells, links take 2N bytes and traversal
+takes 4n. Min-max, max-min and all objectives with q <= 2 use 4N bytes for
+residuals when the scaled total fits uint32. Every residual sums a subset of
+nonnegative weights, so the total bounds it. Other cases use 8N bytes.
+Fractional weights that require scaling add 8N bytes. Optional 4N output labels are allocated
 after the solver's residual and weight workspace is destroyed. Contiguous
 integer and integer-valued floating-point inputs are read directly. Min-max with
 mandatory edges needs another 8N for group membership, plus temporary
 storage for the largest contracted degree. Add the input arrays and O(q)
-result metadata. The unrestricted unit case is approximately 17 bytes per
-cell including uint8 input; these are allocation estimates, not measured
-billion-cell resource guarantees. Both unrestricted greedy probes take
+result metadata. Unrestricted unit min-max and max-min use approximately 11 bytes
+per cell including uint8 input. The other four objectives with q > 2
+start at 15 bytes per cell plus instance-dependent DP storage. Both unrestricted greedy probes take
 O(N) time per threshold (constant D8 degree). Min-max with contraction
 additionally sorts the eligible incoming weights of each group.
 
-A local single-threaded synthetic-path benchmark (uint8 directions, unit
+An earlier single-threaded synthetic-path benchmark (uint8 directions, unit
 weights, q=100, 100 million valid cells) completed in 10.75 seconds for
 min-max and 3.16 seconds for max-min, with 2,071,212 KiB peak process RSS
 for the run. The input is constructed with `np.full((1, 100_000_000), 5,
@@ -514,15 +518,27 @@ after the solver workspace is released and transferred to NumPy without a
 copy. General DP states and traceback still require instance-dependent
 storage. Inputs must not be mutated concurrently during the native call.
 
-On a 100-million-cell unit path with q=100, min-max took 10.92 s with
-labels omitted and 12.24 s with labels returned. Peak process RSS was about
-1,680,500 KiB in both cases, versus approximately 2,071,200 KiB in the
-previous implementation. The cuts-only result avoids retaining the
-400,000,000-byte label array. The unrestricted unit baseline at one billion
-cells is approximately 17 GB, rather than 21 GB; weighted input with
-64-bit integral values is approximately 25 GB including inputs, or 33 GB
-with min-max mandatory-group arrays. These remain estimates for large
-arrays, not DP memory guarantees.
+Local cuts-only measurements against commit 6b4a4ef (one timed call
+per fresh Python process, gcc -O3, peak process RSS in KiB including input).
+The path is the 100-million-cell unit case above. Branching inputs have
+1,000 columns. Interior cells drain east, southeast or south with equal
+probability (NumPy default_rng(31), uint8 integers in [5,8), blocks of
+1,000 rows). The last row drains east, the last column south, and the
+bottom right cell is the outlet. Weighted cells use uint32 flat index
+modulo 37. All objective values matched. Timings depend on machine load.
+
+| Input | Objective | q | Seconds before / after | KiB before / after |
+|---|---|---:|---:|---:|
+| 100M path | min-max | 100 | 10.048 / 6.939 | 1680464 / 1094872 |
+| 2M branching | min-max | 31 | 4.308 / 2.286 | 58912 / 47112 |
+| 2M branching | max-min | 31 | 1.212 / 0.525 | 58872 / 47132 |
+| 2M weighted branching | min-max | 31 | 4.216 / 2.120 | 66732 / 55120 |
+| 5M branching | range | 2 | 0.701 / 0.344 | 108572 / 79376 |
+
+At one billion cells, unrestricted unit min-max and max-min therefore
+budget about 11 GB including input. A uint64 accumulation input with a
+wide scaled total requires about 23 GB, rising to 31 GB with mandatory
+group arrays, before masks and temporary storage. These are estimates.
 
 The C++ tests in `tests/partitioning_tests.cpp` exercise all six objectives
 against independently enumerated cut sets on small undirected forests,
