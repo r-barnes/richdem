@@ -399,17 +399,36 @@ are implemented. No accumulation-specific dispatch
 is needed for the general greedy threshold tests. The balanced-objective
 solvers also contract light subtrees, regardless of the source of the weights.
 
+For a single selected D8 tree without a divider mask, min-max and the
+four balanced objectives with q = 2 can stream subtree totals. Min-max
+also streams for larger q. Trivial cases with one part, one part per
+cell or zero total weight retain the indexed path. Max-min always keeps
+its indexed residuals for cut recovery.
+
+In DFS postorder, the last k pending totals at a cell with k children
+belong to those children in direction order. Each child subtree leaves
+one total on the stack. Replacing those k entries with the parent total
+preserves the invariant. A counting pass computes the exact peak stack
+size S before allocation. A path needs one slot. S can grow linearly
+on branching trees. For a min-max threshold, cutting the heaviest
+child repeatedly until the sum fits leaves the same lightest prefix
+as sorting, up to ties. With two parts the best single cut minimizes
+the larger of the subtree weight and its complement.
+
 For N raster cells and n selected cells, links take 2N bytes and traversal
-takes 4n. Min-max, max-min and all objectives with q <= 2 use 4N bytes for
-residuals when the scaled total fits uint32. Every residual sums a subset of
-nonnegative weights, so the total bounds it. Other cases use 8N bytes.
+takes 4n. The streaming solver stores S residuals and the indexed solver
+stores N. Min-max, max-min and all objectives with q <= 2 use four bytes
+per residual when the scaled total fits uint32. Every residual sums a subset
+of nonnegative weights, so the total bounds it. Other cases use eight bytes
+per residual.
 Fractional weights that require scaling add 8N bytes. Optional 4N output labels are allocated
 after the solver's residual and weight workspace is destroyed. Contiguous
 integer and integer-valued floating-point inputs are read directly. Min-max with
 mandatory edges needs another 8N for group membership, plus temporary
 storage for the largest contracted degree. Add the input arrays and O(q)
-result metadata. Unrestricted unit min-max and max-min use approximately 11 bytes
-per cell including uint8 input. The other four objectives with q > 2
+result metadata. With every cell selected and unit weights,
+streaming min-max uses 7N + 4S bytes including uint8 input, and indexed
+min-max and max-min use 11N bytes. The other four objectives with q > 2
 start at 15 bytes per cell plus instance-dependent DP storage. Both unrestricted greedy probes take
 O(N) time per threshold (constant D8 degree). Min-max with contraction
 additionally sorts the eligible incoming weights of each group.
@@ -546,10 +565,25 @@ modulo 37. All objective values matched. Timings depend on machine load.
 | 2M weighted branching | min-max | 31 | 4.216 / 2.120 | 66732 / 55120 |
 | 5M branching | range | 2 | 0.701 / 0.344 | 108572 / 79376 |
 
-At one billion cells, unrestricted unit min-max and max-min therefore
-budget about 11 GB including input. A uint64 accumulation input with a
-wide scaled total requires about 23 GB, rising to 31 GB with mandatory
-group arrays, before masks and temporary storage. These are estimates.
+Streaming measurements against 88561f4 used the same branching generator
+and weights as above and a 10M-cell eastward path. Each entry is the
+median of five fresh native processes with alternating execution order
+(GCC 14.2, C++20, -O3 -march=native, cuts only). Timings cover the D8
+call and RSS includes input. All objective values matched.
+
+| Input | Objective | q | Seconds before / after | KiB before / after |
+|---|---|---:|---:|---:|
+| 2M branching | min-max | 31 | 1.493 / 0.770 | 23180 / 15372 |
+| 2M weighted branching | min-max | 31 | 1.983 / 1.249 | 30988 / 23180 |
+| 5M branching | max absolute deviation minimized | 2 | 0.366 / 0.246 | 55436 / 35852 |
+| 10M path | min-max | 100 | 0.583 / 0.357 | 108940 / 69900 |
+
+For one billion selected unit cells, streaming min-max therefore needs
+about 7 GB plus the stack, compared with 11 GB for indexed min-max and
+max-min. A uint64 accumulation input with a wide scaled total needs
+about 15 GB plus the stack when streamed or 23 GB when indexed, rising
+to 31 GB with mandatory group arrays. These estimates exclude output,
+masks and temporary storage.
 
 The C++ tests in `tests/partitioning_tests.cpp` exercise all six objectives
 against independently enumerated cut sets on small undirected forests,

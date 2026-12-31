@@ -45,6 +45,7 @@ public:
             || (!sparse_.empty() && sparse_.back() >= size)))
             throw std::invalid_argument("sparse mask must be sorted and in bounds");
     }
+    bool unrestricted() const { return kind_ == Kind::all; }
     bool selected(PartitionIndex v) const {
         if (kind_ == Kind::all) return true;
         if (kind_ == Kind::dense) return dense_[v] != exclude_;
@@ -410,6 +411,7 @@ struct BasicSolver {
     const Weights& weights;
     const Index q;
     std::vector<Mass> residual;
+    bool streaming = false;
     Index roots = 0, eligible = 0;
     Weight lightest_tree = UINT64_MAX;
     // Only allocated when divider restrictions actually forbid an edge.
@@ -418,8 +420,33 @@ struct BasicSolver {
     // Explicit graphs can have high degree; sort children once for the DP.
     std::vector<Index> first_child, next_sibling;
 
-    BasicSolver(const Topology& g, const Weights& weights, Index q, bool minimize_max)
-        : g(g), weights(weights), q(q), residual(g.n) {
+    // In D8 postorder a vertex consumes its last k child totals and
+    // pushes one total. Size the stack exactly, even for deep combs.
+    bool prepare_stream() {
+        if (!g.dirs || !g.dividers.unrestricted() || q <= 1 ||
+            q == g.order.size() || !weights.total) return false;
+        Index live = 0, peak = 0;
+        for (Index v : g.order) {
+            g.poll();
+            if (!g.flow[v] && v != g.order.back()) return false;
+            live = live - std::popcount(g.incoming[v]) + 1;
+            peak = std::max(peak, live);
+        }
+        residual.resize(peak);
+        roots = 1;
+        eligible = g.order.size() - 1;
+        return true;
+    }
+
+    BasicSolver(const Topology& g, const Weights& weights, Index q, PartitionObjective objective)
+        : g(g), weights(weights), q(q) {
+        // Max-min recovers its cuts from indexed residuals. Balanced
+        // objectives need indexed subtree totals for DP unless q == 2.
+        const bool need_minmax = objective != PartitionObjective::max_min;
+        streaming = need_minmax && (objective == PartitionObjective::min_max || q == 2)
+                    && prepare_stream();
+        if (streaming) return;
+        residual.resize(g.n);
         for (auto v : g.order) {
             g.poll();
             auto u = g.downstream(v);
@@ -434,7 +461,7 @@ struct BasicSolver {
         }
         if (q < roots || q - roots > eligible)
             throw std::invalid_argument("infeasible partition count");
-        if (minimize_max && eligible != g.order.size() - roots
+        if (need_minmax && eligible != g.order.size() - roots
             && q > 2 && q > roots && q - roots < eligible && weights.total != 0) {
             owner.resize(g.n);
             member_next.assign(g.n, root);
@@ -450,9 +477,62 @@ struct BasicSolver {
         }
     }
 
-    // Only record cut vertices when asked for a witness.
-    bool minmax(Weight U, std::vector<Index>* witness = nullptr) {
-        if (weights.largest > U) return false;
+    // The stack suffix is in increasing direction order, matching the
+    // DFS in Topology. No vertex IDs are needed on the stack.
+    template<class Merge>
+    bool stream(Merge merge) {
+        size_t top = 0;
+        for (Index v : g.order) {
+            g.poll();
+            size_t n = std::popcount(g.incoming[v]);
+            top -= n;
+            std::span<Mass> children(residual.data() + top, n);
+            Weight sum = weights[v];
+            for (Mass w : children) sum += w;
+            if (!merge(v, children, sum)) return false;
+            residual[top++] = static_cast<Mass>(sum);
+        }
+        return true;
+    }
+
+    Candidate stream_two() {
+        Index best = root;
+        Weight mass = 0, value = UINT64_MAX;
+        stream([&](Index v, std::span<Mass>, Weight sum) {
+            Weight score = std::max(sum, weights.total - sum);
+            if (g.flow[v] && (best == root || score < value)) {
+                best = v;
+                value = score;
+                mass = sum;
+            }
+            return true;
+        });
+        // visit_parts labels the outlet component first.
+        return {{best}, {weights.total - mass, mass}};
+    }
+
+    bool stream_minmax(Weight U, std::vector<Index>* witness) {
+        Index cuts = 0;
+        return stream([&](Index v, std::span<Mass> children, Weight& sum) {
+            // Removing largest children until the rest fit is equivalent
+            // to keeping the lightest prefix. Most nodes need no ordering.
+            while (sum > U) {
+                if (++cuts > q - roots) return false;
+                auto largest = std::max_element(children.begin(), children.end());
+                if (witness) {
+                    unsigned bits = g.incoming[v];
+                    for (auto i = largest - children.begin(); i > 0; --i)
+                        bits &= bits - 1;
+                    witness->push_back(Index(v + g.offset[1 + std::countr_zero(bits)]));
+                }
+                sum -= *largest;
+                *largest = 0;
+            }
+            return true;
+        });
+    }
+
+    bool indexed_minmax(Weight U, std::vector<Index>* witness) {
         Index cuts = 0;
         std::vector<Index> children;
         children.reserve(8);
@@ -484,7 +564,14 @@ struct BasicSolver {
             }
             residual[v] = w;
         }
-        if (witness && cuts < q - roots) {
+        return true;
+    }
+
+    bool minmax(Weight U, std::vector<Index>* witness = nullptr) {
+        if (weights.largest > U) return false;
+        bool feasible = streaming ? stream_minmax(U, witness) : indexed_minmax(U, witness);
+        if (!feasible) return false;
+        if (witness && witness->size() < q - roots) {
             std::unordered_set<Index> already(witness->begin(), witness->end());
             for (auto v : g.order) {
                 g.poll();
@@ -586,6 +673,7 @@ struct BasicSolver {
             return measure(std::move(cuts));
         }
         if (q == 2) {
+            if (streaming) return stream_two();
             Index best = root;
             Weight value = UINT64_MAX;
             for (Index v : g.order) {
@@ -655,9 +743,9 @@ PartitionResult partition(const Topology& g, Index q, PartitionObjective objecti
         // Every residual is a subset sum. The greedy and two-part cases
         // can use half-width storage when the scaled total fits.
         if ((code < 2 || q <= 2) && weights.total <= UINT32_MAX)
-            candidate = BasicSolver<uint32_t>(g, weights, q, code != 1).partition(code);
+            candidate = BasicSolver<uint32_t>(g, weights, q, objective).partition(code);
         else
-            candidate = Solver(g, weights, q, code != 1).partition(code);
+            candidate = Solver(g, weights, q, objective).partition(code);
         result.weight_exponent = weights.exponent;
     }
     result.partition_weights = std::move(candidate.masses);

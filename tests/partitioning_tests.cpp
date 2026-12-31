@@ -235,7 +235,7 @@ TEST_CASE("Partitioning: L1 envelope drops states that can only tie") {
     std::vector<uint8_t> dirs(12, 5);
     Topology topology(dirs, 1, 12, -1, {}, {});
     Weights weights(topology, std::span<const Weight>{});
-    Solver solver(topology, weights, 3, true);
+    Solver solver(topology, weights, 3, PartitionObjective::min_total_abs_dev);
     Candidate incumbent{{}, {0, 4, 8}};
     Balance balance(solver, incumbent, incumbent);
     Additive dp(balance, incumbent, false);
@@ -263,4 +263,43 @@ TEST_CASE("Partitioning: native raster cancellation propagates") {
     };
     CHECK_THROWS_AS(solve(), Interrupted);
     CHECK(min_max_partition_from_d8(dirs, 1, dirs.size(), 2).objective_value.whole_lo == 50000);
+}
+
+TEST_CASE("Partitioning: D8 streaming uses the live subtree count") {
+    using namespace partition_detail;
+    std::vector<uint8_t> path(1000, 5);
+    Topology g(path, 1, path.size(), -1, {}, {});
+    Weights unit(g, std::span<const Weight>{});
+    CHECK(Solver(g, unit, 10, PartitionObjective::min_max).residual.size() == 1);
+    CHECK(Solver(g, unit, 2, PartitionObjective::min_range).residual.size() == 1);
+    CHECK_FALSE(Solver(g, unit, 2, PartitionObjective::max_min).streaming);
+    CHECK_FALSE(Solver(g, unit, 3, PartitionObjective::min_range).streaming);
+}
+
+TEST_CASE("Partitioning: streaming D8 cuts match indexed optima in all directions") {
+    // All eight neighbors drain to the center. An explicit all-true
+    // divider mask forces the indexed implementation on the same tree.
+    const std::array<uint8_t, 9> dirs{6, 7, 8, 5, 0, 1, 4, 3, 2};
+    const std::array<bool, 9> all{true, true, true, true, true, true, true, true, true};
+    std::mt19937 rng(512);
+    for (int trial = 0; trial < 50; ++trial) {
+        std::array<PartitionWeight, 9> weights;
+        for (auto& w : weights) w = trial % 2 ? rng() : rng() % 8;
+        for (PartitionIndex q = 2; q <= 8; ++q) {
+            auto a = min_max_partition_from_d8<PartitionWeight>(
+                dirs, 3, 3, q, weights, -1, {}, {}, true);
+            auto b = min_max_partition_from_d8<PartitionWeight>(
+                dirs, 3, 3, q, weights, -1, {}, PartitionMask(all));
+            CHECK(a.objective_value == b.objective_value);
+            REQUIRE(a.cut_edges.size() == q - 1);
+            for (auto [v, p] : a.cut_edges) {
+                CHECK(p == 4);
+                CHECK(a.labels[v] != a.labels[p]);
+            }
+            std::vector<PartitionWeight> masses(q);
+            for (size_t v = 0; v < weights.size(); ++v)
+                masses.at(a.labels[v] - 1) += weights[v] >> a.weight_exponent;
+            CHECK(masses == a.partition_weights);
+        }
+    }
 }
