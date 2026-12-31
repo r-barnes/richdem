@@ -132,6 +132,10 @@ def _solve(
         scale = 1 << -exponent
         masses = [Fraction(int(w), scale) for w in masses]
         optimum = Fraction(optimum, scale ** (2 if objective == 5 else 1))
+    elif exponent > 0:
+        scale = 1 << exponent
+        masses = [int(w) * scale for w in masses]
+        optimum *= scale ** (2 if objective == 5 else 1)
     return PartitionResult(labels, edges, masses, optimum, optimum, optimum)
 
 

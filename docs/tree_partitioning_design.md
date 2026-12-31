@@ -373,8 +373,13 @@ label raster for cut marks and recovery.
 
 The initial kernels accept unit, signed/unsigned integer, and finite
 float32/float64 cell weights, including exact dyadic fractional weights
-whose common integer scaling and sum fit uint64. Overflow raises
-OverflowError; wider exact arithmetic remains to be implemented. All six native objectives are implemented. No accumulation-specific dispatch
+whose common integer scaling and sum fit uint64. The common power of two
+may be positive: integer inputs and large floating-point values are factored
+exactly, then all reported weights and objectives are restored to original
+units. Thus an original total larger than uint64 is supported when the
+normalized total fits. Overflow of the normalized total raises OverflowError;
+wider exact arithmetic remains to be implemented. All six native objectives
+are implemented. No accumulation-specific dispatch
 is needed for the general greedy threshold tests. The balanced-objective
 solvers also contract light subtrees, regardless of the source of the weights.
 

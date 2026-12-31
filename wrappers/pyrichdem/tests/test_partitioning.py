@@ -808,7 +808,7 @@ def test_native_exact_weight_overflow(objective):
     func = raster_function(objective)
     dirs = np.array([[5, 0]], dtype=np.uint8)
     with pytest.raises(OverflowError):
-        func(dirs, 1, weights=np.array([[2**63, 2**63]], dtype=np.uint64))
+        func(dirs, 1, weights=np.array([[2**63 + 1, 2**63]], dtype=np.uint64))
     with pytest.raises(OverflowError):
         func(dirs, 1, weights=np.array([[1.0, np.nextafter(0.0, 1.0)]]))
     # Excluded cells do not enter validation or exact scaling.
@@ -881,7 +881,7 @@ def test_native_near_uint64_total(objective):
     dirs = np.array([[5, 0, 1, 255, 5, 0], [3, 3, 3, 255, 3, 3]], dtype=np.uint8)
     weights = np.array(
         [
-            [2**61, 2**62, 2**60, 0, 2**60, 2**61],
+            [2**61 + 1, 2**62, 2**60, 0, 2**60, 2**61],
             [2**59, 2**58, 2**60, 0, 2**59, 2**58],
         ],
         dtype=np.uint64,
@@ -898,3 +898,26 @@ def test_native_near_uint64_total(objective):
             q,
             objective,
         )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_native_common_positive_power_of_two(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    for weights in (
+        np.array([[2**63, 2**63, 2**62, 2**62]], dtype=np.uint64),
+        np.array([[2.0**100, 2.0**101, 2.0**102, 2.0**100]]),
+        np.array([[2.0**1023, 2.0**1022, 2.0**1023, 2.0**1022]]),
+    ):
+        for q in (1, 2, 3, 4):
+            result = func(dirs, q, weights=weights)
+            check_result(
+                result,
+                dirs,
+                nodes,
+                parent,
+                ref.node_weights(nodes, parent, weights),
+                q,
+                objective,
+            )

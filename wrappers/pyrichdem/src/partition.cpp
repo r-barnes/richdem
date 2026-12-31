@@ -131,27 +131,33 @@ struct Weights {
     // a second full weight array.
     std::vector<Weight> values;
     const void* data = nullptr;
-    Weight (*load)(const void*, Index) = nullptr;
+    Weight (*load)(const void*, Index, int) = nullptr;
     int exponent = 0;
     Weight total = 0, largest = 0;
 
     Weight operator[](Index v) const {
         if (!values.empty()) return values[v];
-        return data ? load(data, v) : 1;
+        return data ? load(data, v, exponent) : 1;
     }
 
     template<class T>
     void read(const Grid& g, const py::array& input) {
         const auto* p = static_cast<const T*>(input.data());
         data = p;
-        load = [](const void* ptr, Index v) {
-            return Weight(static_cast<const T*>(ptr)[v]);
+        load = [](const void* ptr, Index v, int exponent) {
+            T x = static_cast<const T*>(ptr)[v];
+            if constexpr (std::is_floating_point_v<T>)
+                return Weight(exponent == 0 ? double(x) : std::ldexp(double(x), -exponent));
+            else
+                return Weight(x) >> exponent;
         };
         if constexpr (std::is_floating_point_v<T>) {
+            int common = std::numeric_limits<int>::max();
             for (auto v : g.order) {
                 const auto d = dyadic(p[v]);
-                if (d.mantissa) exponent = std::min(exponent, d.exponent);
+                if (d.mantissa) common = std::min(common, d.exponent);
             }
+            exponent = common == std::numeric_limits<int>::max() ? 0 : common;
             if (exponent < 0) values.resize(g.n);
             for (auto v : g.order) {
                 const auto d = dyadic(p[v]);
@@ -161,9 +167,14 @@ struct Weights {
                     throw std::overflow_error("exact scaled weight exceeds uint64");
                 if (!values.empty()) values[v] = d.mantissa << shift;
             }
-        } else if constexpr (std::is_signed_v<T>) {
-            for (auto v : g.order)
-                if (p[v] < 0) throw std::invalid_argument("invalid weight");
+        } else {
+            Weight bits = 0;
+            for (auto v : g.order) {
+                if constexpr (std::is_signed_v<T>)
+                    if (p[v] < 0) throw std::invalid_argument("invalid weight");
+                bits |= Weight(p[v]);
+            }
+            exponent = bits == 0 ? 0 : std::countr_zero(bits);
         }
     }
 
