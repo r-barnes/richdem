@@ -8,6 +8,30 @@
 using namespace richdem;
 
 namespace {
+// Explicit signatures are an API contract, not inferred from the first function.
+template<class T>
+using GraphFunction = PartitionResult (*)(size_t, std::span<const PartitionEdge>,
+    PartitionIndex, std::span<const T>, PartitionMask, PartitionMask, bool);
+template<class T>
+using RasterFunction = PartitionResult (*)(std::span<const uint8_t>, size_t, size_t,
+    PartitionIndex, std::span<const T>, int, PartitionMask, PartitionMask, bool);
+
+template<class T>
+constexpr std::array<GraphFunction<T>, 6> tree_functions{
+    min_max_tree_partition<T>, max_min_tree_partition<T>,
+    min_max_abs_dev_tree_partition<T>, min_range_tree_partition<T>,
+    min_total_abs_dev_tree_partition<T>, min_sum_squared_dev_tree_partition<T>};
+template<class T>
+constexpr std::array<GraphFunction<T>, 6> forest_functions{
+    min_max_forest_partition<T>, max_min_forest_partition<T>,
+    min_max_abs_dev_forest_partition<T>, min_range_forest_partition<T>,
+    min_total_abs_dev_forest_partition<T>, min_sum_squared_dev_forest_partition<T>};
+template<class T>
+constexpr std::array<RasterFunction<T>, 6> raster_functions{
+    min_max_partition_from_d8<T>, max_min_partition_from_d8<T>,
+    min_max_abs_dev_partition_from_d8<T>, min_range_partition_from_d8<T>,
+    min_total_abs_dev_partition_from_d8<T>, min_sum_squared_dev_partition_from_d8<T>};
+
 // The independent oracle enumerates cut sets and reconstructs connected
 // components from the remaining undirected edges. Small test weights
 // let all six scaled objectives fit in int64.
@@ -89,11 +113,11 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
                     optimum[o] = std::min(optimum[o], score(o, masses));
             }
             for (int o = 0; o < 6; ++o) {
-                auto result = partition_forest(
-                    n, edges, static_cast<PartitionIndex>(q), static_cast<PartitionObjective>(o),
+                auto result = forest_functions<int64_t>[o](
+                    n, edges, static_cast<PartitionIndex>(q),
                     std::span<const int64_t>(weights),
                     PartitionMask(std::span<const PartitionIndex>(excluded), true),
-                    PartitionMask(std::span<const PartitionIndex>(allowed)));
+                    PartitionMask(std::span<const PartitionIndex>(allowed)), false);
                 CHECK(result.labels.empty());
                 REQUIRE(result.cut_edges.size() == q - roots);
                 unsigned bits = 0;
@@ -112,6 +136,14 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
                 std::sort(actual.begin(), actual.end());
                 CHECK(actual == expected);
                 CHECK(score(o, actual) == optimum[o]);
+                const auto& value = result.objective_value;
+                CHECK(value == result.lower_bound);
+                CHECK(value == result.upper_bound);
+                CHECK(value.whole_hi == 0);
+                const int64_t denominator = o == 5 ? q * q : (o == 2 || o == 4 ? q : 1);
+                const auto scaled = (value.whole_lo * value.denominator + value.remainder)
+                                    << value.exponent;
+                CHECK(scaled * denominator == uint64_t(std::abs(optimum[o])) * value.denominator);
             }
         }
     }
@@ -122,26 +154,25 @@ TEST_CASE("Partitioning: C++ analytical trees and validation") {
     std::vector<PartitionEdge> star;
     for (PartitionIndex v = 1; v < n; ++v) star.push_back({0, v});
     for (int o = 0; o < 6; ++o) {
-        auto cuts = partition_tree(n, star, 5, static_cast<PartitionObjective>(o));
+        auto cuts = tree_functions<PartitionWeight>[o](n, star, 5, {}, {}, {}, false);
         CHECK(cuts.labels.empty());
-        auto result = partition_tree(n, star, 5, static_cast<PartitionObjective>(o), {}, {}, {}, true);
+        auto result = tree_functions<PartitionWeight>[o](n, star, 5, {}, {}, {}, true);
         CHECK(cuts.cut_edges == result.cut_edges);
         CHECK(result.labels.size() == n);
         CHECK(result.cut_edges.size() == 4);
         std::sort(result.partition_weights.begin(), result.partition_weights.end());
         CHECK(result.partition_weights == std::vector<PartitionWeight>{1, 1, 1, 1, n - 4});
     }
-    auto objective = PartitionObjective::min_max;
     std::vector<PartitionEdge> cycle{{0, 1}, {1, 2}, {2, 0}};
-    CHECK_THROWS_AS(partition_forest(4, cycle, 2, objective), std::invalid_argument);
+    CHECK_THROWS_AS(min_max_forest_partition(4, cycle, 2), std::invalid_argument);
     std::vector<PartitionEdge> repeated{{0, 1}, {1, 0}};
-    CHECK_THROWS_AS(partition_forest(3, repeated, 2, objective), std::invalid_argument);
+    CHECK_THROWS_AS(min_max_forest_partition(3, repeated, 2), std::invalid_argument);
     std::vector<PartitionEdge> path{{0, 1}, {1, 2}, {2, 3}};
     std::vector<PartitionIndex> exclude{1};
-    CHECK_THROWS_AS(partition_tree(4, path, 2, objective, {},
+    CHECK_THROWS_AS(min_max_tree_partition(4, path, 2, {},
         PartitionMask(std::span<const PartitionIndex>(exclude), true)), std::invalid_argument);
     std::vector<double> weights{0.5, 1.25, 1.25, 0.5};
-    auto result = partition_tree(4, path, 2, objective, std::span<const double>(weights));
+    auto result = min_max_tree_partition(4, path, 2, std::span<const double>(weights));
     CHECK(result.weight_exponent == -2);
     CHECK(result.partition_weights == std::vector<PartitionWeight>{7, 7});
 }
@@ -150,15 +181,37 @@ TEST_CASE("Partitioning: C++ D8 cut-only results") {
     const std::vector<uint8_t> directions{5, 5, 5, 0, 255, 5, 0};
     const std::vector<PartitionWeight> weights{1, 1, 1, 1, 0, 1, 1};
     for (int o = 0; o < 6; ++o) {
-        auto objective = static_cast<PartitionObjective>(o);
-        auto full = partition_from_d8(directions, 1, 7, 3, objective,
+        auto full = raster_functions<PartitionWeight>[o](directions, 1, 7, 3,
                                       std::span<const PartitionWeight>(weights), 255, {}, {}, true);
-        auto cuts = partition_from_d8(directions, 1, 7, 3, objective,
-                                      std::span<const PartitionWeight>(weights), 255);
+        auto cuts = raster_functions<PartitionWeight>[o](directions, 1, 7, 3,
+                                      std::span<const PartitionWeight>(weights), 255, {}, {}, false);
         CHECK(full.labels.size() == directions.size());
         CHECK(full.labels[4] == -1);
         CHECK(cuts.labels.empty());
         CHECK(cuts.cut_edges == full.cut_edges);
         CHECK(cuts.partition_weights == std::vector<PartitionWeight>{2, 2, 2});
+        CHECK(cuts.divider_cells() == full.divider_cells());
     }
+}
+
+TEST_CASE("Partitioning: named defaults and exact large objective") {
+    const std::vector<uint8_t> dirs{5, 0};
+    const std::vector<PartitionEdge> edges{{0, 1}};
+#define CHECK_DEFAULTS(name) \
+    CHECK(name##_partition_from_d8(dirs, 1, 2, 2).labels.empty()); \
+    CHECK(name##_tree_partition(2, edges, 2).labels.empty()); \
+    CHECK(name##_forest_partition(2, edges, 2).labels.empty());
+    CHECK_DEFAULTS(min_max)
+    CHECK_DEFAULTS(max_min)
+    CHECK_DEFAULTS(min_max_abs_dev)
+    CHECK_DEFAULTS(min_range)
+    CHECK_DEFAULTS(min_total_abs_dev)
+    CHECK_DEFAULTS(min_sum_squared_dev)
+#undef CHECK_DEFAULTS
+    const std::vector<PartitionWeight> weights{UINT64_MAX, 0};
+    const auto result = min_sum_squared_dev_tree_partition(
+        2, edges, 2, std::span<const PartitionWeight>(weights));
+    CHECK(result.objective_value == PartitionValue{UINT64_MAX / 2, 0, 1, 2, 0});
+    CHECK(result.objective_value == result.lower_bound);
+    CHECK(result.objective_value == result.upper_bound);
 }

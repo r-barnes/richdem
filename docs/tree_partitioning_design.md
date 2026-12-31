@@ -464,9 +464,10 @@ and additive DP scaling needs further testing.
 
 The public header `<richdem/partitioning/partitioning.hpp>` is header-only
 C++20 and has no Python or NumPy dependency. The native raster binding calls
-this same core. It exposes `richdem::partition_tree`,
-`richdem::partition_forest`, and `richdem::partition_from_d8` with the six
-values of `richdem::PartitionObjective`. The tree and forest interfaces
+this same core. It exposes the same six objective prefixes as Python,
+with each of `_tree_partition`, `_forest_partition`, and
+`_partition_from_d8` suffixes (18 named functions). The objective enum
+and generic dispatch are internal. The tree and forest interfaces
 accept an undirected edge list with vertex indices 0..n-1, optional node
 weights, and optional reversible domain and divider masks. The strict tree
 interface rejects disconnected input and disconnected selected domains;
@@ -483,18 +484,21 @@ For example (unit weights, cuts-only):
 #include <richdem/partitioning/partitioning.hpp>
 
 std::vector<richdem::PartitionEdge> edges{{0,1}, {1,2}, {2,3}};
-auto result = richdem::partition_tree(
-    4, edges, 2, richdem::PartitionObjective::min_range,
-    {}, {}, {});
+auto result = richdem::min_range_tree_partition(4, edges, 2);
 // result.cut_edges: one oriented edge; result.labels: empty
 // result.partition_weights: {2,2}; result.weight_exponent: 0
 ```
 
 Use `std::span<const T>(weights)` for supplied weights. The C++ result
 represents original part weights exactly as integer values multiplied by
-2^weight_exponent; it does not currently materialize a separate rational
-objective-value field. The Python wrapper restores original units and
-computes exact objective values and bounds as before. Cut edges for graph
+2^weight_exponent. The result exposes `objective_value`, `lower_bound`,
+and `upper_bound` as exact `PartitionValue` scalars:
+`(whole_hi * 2^64 + whole_lo + remainder / denominator) * 2^exponent`.
+All three values agree for exact solutions. The Python wrapper restores
+original units and converts the native objective to an int or Fraction;
+no separate computation of the objective is needed. The C++
+`divider_cells()` accessor returns sorted unique downstream endpoints
+for raster results, without storing an extra array in the result. Cut edges for graph
 inputs are oriented according to an internal rooting, not caller edge
 orientation. For D8 inputs they retain their upstream-to-downstream
 orientation. The C++ raster function takes a contiguous uint8 direction
@@ -502,7 +506,7 @@ span, row and column counts, and optional typed weight span.
 
 Every Python raster objective returns cuts, unique downstream dividers,
 part weights and objective bounds without allocating labels by default.
-Set `return_labels=True` to request labels. All three C++ entry points also
+Set `return_labels=True` to request labels. All C++ entry points also
 omit labels by default; pass `return_labels=true` to request them. The solver's candidate evaluation maintains only
 cut-edge membership and active cut ancestors (O(q) metadata, no new
 cell-sized marks or labels). A final label array, if requested, is allocated
@@ -524,3 +528,8 @@ The C++ tests in `tests/partitioning_tests.cpp` exercise all six objectives
 against independently enumerated cut sets on small undirected forests,
 including masks and exact weights, and analytical high-degree trees.
 The Python tests compare every cuts-only result to its full-label result.
+API contract tests check Python names, signatures, defaults and result
+fields, and C++ function pointer signatures, named defaults, exact bounds,
+and all six objectives through every named interface. The Python binding
+calls the named C++ raster functions, so the Python and native objective
+tests also exercise the same public dispatch.

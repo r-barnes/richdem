@@ -964,3 +964,54 @@ def test_native_cuts_only(objective):
                 == cuts.upper_bound
                 == full.objective_value
             )
+
+
+def test_public_api_contract():
+    """Keep the named entry points, defaults and result fields stable."""
+    from dataclasses import fields
+    from inspect import signature
+
+    import richdem
+    from richdem import networkx as rnx
+    from richdem.partitioning import PartitionResult
+
+    raster_signature = (
+        "(flowdirs, q, nodata=None, weights=None, *, "
+        "partition_mask=None, partition_mask_mode='include', "
+        "divider_mask=None, divider_mask_mode='include', return_labels=False)"
+    )
+    masks = (
+        "*, partition_mask=None, partition_mask_mode='include', "
+        "divider_mask=None, divider_mask_mode='include')"
+    )
+    for objective in ref.OBJECTIVES:
+        raster = getattr(richdem, objective + "_partition_from_d8")
+        assert str(signature(raster)) == raster_signature
+        for domain in ("tree", "forest"):
+            graph = getattr(rnx, f"{objective}_{domain}_partition")
+            edge = "edge_weight=None, " if objective in ("min_max", "max_min") else ""
+            assert str(signature(graph)) == "(T, q, node_weight=None, " + edge + masks
+        result = raster(np.array([[5, 0]], dtype=np.uint8), 2)
+        assert isinstance(result, PartitionResult)
+        assert result.labels is None
+        assert result.cut_edges.tolist() == [[0, 1]]
+        assert result.divider_cells.tolist() == [1]
+        assert result.objective_value == result.lower_bound == result.upper_bound
+    assert {field.name for field in fields(PartitionResult)} == {
+        "labels",
+        "cut_edges",
+        "partition_weights",
+        "objective_value",
+        "lower_bound",
+        "upper_bound",
+    }
+
+
+def test_exact_large_objective_value():
+    import richdem as rd
+
+    dirs = np.array([[5, 0]], dtype=np.uint8)
+    weights = np.array([[2**64 - 1, 0]], dtype=np.uint64)
+    result = rd.min_sum_squared_dev_partition_from_d8(dirs, 2, weights=weights)
+    assert result.objective_value == Fraction((2**64 - 1) ** 2, 2)
+    assert result.lower_bound == result.upper_bound == result.objective_value

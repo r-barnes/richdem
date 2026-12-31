@@ -11,10 +11,10 @@ import numpy as np
 class PartitionResult:
     labels: np.ndarray | None
     cut_edges: np.ndarray
-    partition_weights: object
-    objective_value: object
-    lower_bound: object
-    upper_bound: object
+    partition_weights: np.ndarray | list[int] | list[Fraction]
+    objective_value: int | Fraction
+    lower_bound: int | Fraction
+    upper_bound: int | Fraction
 
     @property
     def divider_cells(self):
@@ -103,7 +103,7 @@ def _solve(
         weights = np.require(weights, dtype=dtype, requirements=["C", "A"])
     from . import _partition
 
-    labels, edges, masses, exponent = _partition.partition(
+    labels, edges, masses, exponent, value = _partition.partition(
         dirs,
         int(q),
         missing,
@@ -115,29 +115,21 @@ def _solve(
         objective,
         return_labels,
     )
-    low, high = int(masses.min()), int(masses.max())
-    if objective == 0:
-        optimum = high
-    elif objective == 1:
-        optimum = low
-    elif objective == 3:
-        optimum = high - low
-    else:
-        W = sum(map(int, masses))
-        if objective == 2:
-            optimum = Fraction(max(q * high - W, W - q * low), q)
-        elif objective == 4:
-            optimum = Fraction(sum(abs(q * int(w) - W) for w in masses), q)
-        else:
-            optimum = Fraction(q * sum(int(w) ** 2 for w in masses) - W**2, q)
+    hi, lo, remainder, denominator, value_exponent = value
+    whole = (hi << 64) | lo
+    optimum = Fraction(whole * denominator + remainder, denominator)
+    if value_exponent < 0:
+        optimum /= 1 << -value_exponent
+    elif value_exponent > 0:
+        optimum *= 1 << value_exponent
+    if objective in (0, 1, 3) and value_exponent >= 0:
+        optimum = int(optimum)
     if exponent < 0:
         scale = 1 << -exponent
         masses = [Fraction(int(w), scale) for w in masses]
-        optimum = Fraction(optimum, scale ** (2 if objective == 5 else 1))
     elif exponent > 0:
         scale = 1 << exponent
         masses = [int(w) * scale for w in masses]
-        optimum *= scale ** (2 if objective == 5 else 1)
     return PartitionResult(labels, edges, masses, optimum, optimum, optimum)
 
 

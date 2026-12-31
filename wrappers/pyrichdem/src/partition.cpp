@@ -53,9 +53,14 @@ py::tuple partition(py::array_t<uint8_t> dirs, PartitionIndex q, int nodata,
     auto solve = [&](auto values) {
         // Inputs are borrowed and must not be mutated during the call.
         py::gil_scoped_release release;
-        return partition_from_d8(directions, rows, cols, q,
-            static_cast<PartitionObjective>(objective), values, nodata, domain,
-            dividers, return_labels);
+        using T = typename decltype(values)::element_type;
+        using Weight = std::remove_const_t<T>;
+        const std::array functions{
+            min_max_partition_from_d8<Weight>, max_min_partition_from_d8<Weight>,
+            min_max_abs_dev_partition_from_d8<Weight>, min_range_partition_from_d8<Weight>,
+            min_total_abs_dev_partition_from_d8<Weight>, min_sum_squared_dev_partition_from_d8<Weight>};
+        return functions.at(objective)(directions, rows, cols, q, values, nodata,
+                                       domain, dividers, return_labels);
     };
     PartitionResult result;
     if (weights.is_none()) {
@@ -87,7 +92,10 @@ py::tuple partition(py::array_t<uint8_t> dirs, PartitionIndex q, int nodata,
     py::ssize_t cuts = result.cut_edges.size(), parts = result.partition_weights.size();
     auto edges = move_array<PartitionIndex>(std::move(result.cut_edges), {cuts, 2});
     auto masses = move_array<PartitionWeight>(std::move(result.partition_weights), {parts});
-    return py::make_tuple(labels, edges, masses, result.weight_exponent);
+    const auto& value = result.objective_value;
+    return py::make_tuple(labels, edges, masses, result.weight_exponent,
+                          py::make_tuple(value.whole_hi, value.whole_lo,
+                                         value.remainder, value.denominator, value.exponent));
 }
 }  // namespace
 

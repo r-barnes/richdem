@@ -24,11 +24,6 @@ using PartitionIndex = uint32_t;
 using PartitionWeight = uint64_t;
 using PartitionEdge = std::array<PartitionIndex, 2>;
 
-enum class PartitionObjective {
-    min_max, max_min, min_max_abs_dev, min_range,
-    min_total_abs_dev, min_sum_squared_dev
-};
-
 // A borrowed dense or sorted sparse mask. Default construction is
 // unrestricted; an explicitly empty inclusion mask selects nothing.
 class PartitionMask {
@@ -57,6 +52,15 @@ public:
     }
 };
 
+// Exact nonnegative scalar: (whole_hi * 2^64 + whole_lo +
+// remainder / denominator) * 2^exponent.
+struct PartitionValue {
+    uint64_t whole_hi = 0, whole_lo = 0;
+    uint32_t remainder = 0, denominator = 1;
+    int exponent = 0;
+    bool operator==(const PartitionValue&) const = default;
+};
+
 struct PartitionResult {
     std::vector<PartitionEdge> cut_edges;
     // In label order. Actual weights equal these integers times
@@ -64,9 +68,24 @@ struct PartitionResult {
     std::vector<PartitionWeight> partition_weights;
     int weight_exponent = 0;
     std::vector<int32_t> labels;  // empty if not requested; excluded = -1
+    PartitionValue objective_value, lower_bound, upper_bound;
+
+    // For D8 results these are the unique downstream cut endpoints.
+    std::vector<PartitionIndex> divider_cells() const {
+        std::vector<PartitionIndex> cells;
+        cells.reserve(cut_edges.size());
+        for (auto edge : cut_edges) cells.push_back(edge[1]);
+        std::sort(cells.begin(), cells.end());
+        cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+        return cells;
+    }
 };
 
 namespace partition_detail {
+enum class PartitionObjective {
+    min_max, max_min, min_max_abs_dev, min_range,
+    min_total_abs_dev, min_sum_squared_dev
+};
 using Index = PartitionIndex;
 using Weight = PartitionWeight;
 using Mask = PartitionMask;
@@ -550,6 +569,39 @@ struct Solver {
 
 #include "partition_balanced.hpp"
 
+// Compute the exact objective in scaled weight units. For squared
+// deviations use sum(w^2) - W^2/q, avoiding a 159-bit numerator.
+inline PartitionValue objective_value(const std::vector<Weight>& masses,
+                                      int code, int exponent) {
+    const Index q = static_cast<Index>(masses.size());
+    const auto [lo, hi] = std::minmax_element(masses.begin(), masses.end());
+    if (code == 0 || code == 1 || code == 3)
+        return {0, code == 0 ? *hi : code == 1 ? *lo : *hi - *lo, 0, 1, exponent};
+
+    Weight W = 0;
+    for (auto w : masses) W += w;
+    Wide value;
+    if (code == 5) {
+        for (auto w : masses) value = value + Wide::product(w, w);
+        value = value - Wide::product(W, W) / q;
+        const auto r = (W % q) * (W % q) % q;
+        if (r) value = value - 1;
+        return {value.hi, value.lo, Index(r ? q - r : 0), q, 2 * exponent};
+    }
+    for (auto w : masses) {
+        const auto scaled = Wide::product(w, q);
+        const auto d = scaled >= Wide(W) ? scaled - W : Wide(W) - scaled;
+        value = code == 2 ? std::max(value, d) : value + d;
+    }
+    const Wide whole = value / q;
+    // Reduce the numerator modulo q using its four 32-bit words.
+    Weight r = 0;
+    for (Weight word : {value.hi >> 32, value.hi & UINT32_MAX,
+                        value.lo >> 32, value.lo & UINT32_MAX})
+        r = ((r << 32) | word) % q;
+    return {whole.hi, whole.lo, Index(r), q, exponent};
+}
+
 // Destroy the residual/DP workspace before allocating output labels.
 template<class T>
 PartitionResult partition(const Topology& g, Index q, PartitionObjective objective,
@@ -565,6 +617,8 @@ PartitionResult partition(const Topology& g, Index q, PartitionObjective objecti
         result.weight_exponent = weights.exponent;
     }
     result.partition_weights = std::move(candidate.masses);
+    result.objective_value = result.lower_bound = result.upper_bound =
+        objective_value(result.partition_weights, code, result.weight_exponent);
     result.cut_edges.reserve(candidate.cuts.size());
     for (Index v : candidate.cuts) result.cut_edges.push_back({v, g.parent[v]});
     if (labels) {
@@ -575,8 +629,6 @@ PartitionResult partition(const Topology& g, Index q, PartitionObjective objecti
     }
     return result;
 }
-}  // namespace partition_detail
-
 // All input spans are borrowed only for the duration of the call.
 // Raster divider masks select downstream vertices; graph divider masks
 // select edge indices in the supplied undirected edge list.
@@ -609,5 +661,46 @@ PartitionResult partition_tree(
     partition_detail::Topology g(n, edges, partition_mask, divider_mask, true);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }
+
+}  // namespace partition_detail
+
+// Named entry points share the implementation and differ only in objective.
+#define RICHDEM_PARTITION_FUNCTIONS(name) \
+template<class T = PartitionWeight> \
+PartitionResult name##_partition_from_d8( \
+    std::span<const uint8_t> directions, size_t rows, size_t cols, \
+    PartitionIndex q, std::span<const T> weights = {}, int nodata = -1, \
+    PartitionMask partition_mask = {}, PartitionMask divider_mask = {}, \
+    bool return_labels = false) { \
+    return partition_detail::partition_from_d8(directions, rows, cols, q, \
+        partition_detail::PartitionObjective::name, weights, nodata, \
+        partition_mask, divider_mask, return_labels); \
+} \
+template<class T = PartitionWeight> \
+PartitionResult name##_forest_partition( \
+    size_t n, std::span<const PartitionEdge> edges, PartitionIndex q, \
+    std::span<const T> weights = {}, PartitionMask partition_mask = {}, \
+    PartitionMask divider_mask = {}, bool return_labels = false) { \
+    return partition_detail::partition_forest(n, edges, q, \
+        partition_detail::PartitionObjective::name, weights, partition_mask, \
+        divider_mask, return_labels); \
+} \
+template<class T = PartitionWeight> \
+PartitionResult name##_tree_partition( \
+    size_t n, std::span<const PartitionEdge> edges, PartitionIndex q, \
+    std::span<const T> weights = {}, PartitionMask partition_mask = {}, \
+    PartitionMask divider_mask = {}, bool return_labels = false) { \
+    return partition_detail::partition_tree(n, edges, q, \
+        partition_detail::PartitionObjective::name, weights, partition_mask, \
+        divider_mask, return_labels); \
+}
+
+RICHDEM_PARTITION_FUNCTIONS(min_max)
+RICHDEM_PARTITION_FUNCTIONS(max_min)
+RICHDEM_PARTITION_FUNCTIONS(min_max_abs_dev)
+RICHDEM_PARTITION_FUNCTIONS(min_range)
+RICHDEM_PARTITION_FUNCTIONS(min_total_abs_dev)
+RICHDEM_PARTITION_FUNCTIONS(min_sum_squared_dev)
+#undef RICHDEM_PARTITION_FUNCTIONS
 
 }  // namespace richdem
