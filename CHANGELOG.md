@@ -107,6 +107,9 @@ C++:
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.
+* The dimensions of `Array2D`, `RasterFileInfo`, `RasterWindow`, and `TileSize` are `int64_t`.
+  Making an `Array2D` whose dimensions are negative or too large throws
+  `std::invalid_argument`. Previously, this was only checked in debug builds.
 * NoData is optional and can be NaN.
 * Functions which depend on the size of a cell take a `CellSize`.
 * Each flow metric has one name. `FM_OCallaghan`, `FM_FairfieldLeymarie`, `FM_Tarboton`,

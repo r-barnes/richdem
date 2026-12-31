@@ -59,8 +59,8 @@ struct Raster {
 
 ///The dimensions, type, and metadata of a raster file
 struct RasterFileInfo {
-  int32_t        width  = 0;           ///< Number of cells in each row
-  int32_t        height = 0;           ///< Number of rows
+  int64_t        width  = 0;           ///< Number of cells in each row
+  int64_t        height = 0;           ///< Number of rows
   GDALDataType   dtype  = GDT_Unknown; ///< Type of the cells
   std::optional<double> no_data;       ///< Value of NoData cells, if there is one
   RasterMetadata meta;                 ///< Everything else
@@ -68,10 +68,10 @@ struct RasterFileInfo {
 
 ///Part of a raster
 struct RasterWindow {
-  int32_t x      = 0; ///< First column
-  int32_t y      = 0; ///< First row
-  int32_t width  = 0; ///< Number of columns
-  int32_t height = 0; ///< Number of rows
+  int64_t x      = 0; ///< First column
+  int64_t y      = 0; ///< First row
+  int64_t width  = 0; ///< Number of columns
+  int64_t height = 0; ///< Number of rows
 };
 
 ///Closes a GDALDataset when its owner goes out of scope
@@ -90,11 +90,12 @@ GDALDatasetPtr open_raster(const std::string &filename);
 RasterFileInfo read_raster_info(const std::string &filename);
 
 ///Create a one-band GeoTIFF. The current time, version of RichDEM, and
-///\p command are appended to the raster's processing history.
+///\p command are appended to the raster's processing history. Throws if the dimensions
+///aren't positive or are too large for GDAL.
 GDALDatasetPtr create_raster(
   const std::string &filename,
-  int32_t width,
-  int32_t height,
+  int64_t width,
+  int64_t height,
   GDALDataType dtype,
   const RasterMetadata &meta,
   const std::string &command

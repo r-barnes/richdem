@@ -111,12 +111,12 @@ template<class A, class T>
 struct HasReload<A, T, std::void_t<decltype(std::declval<A&>().reload(std::declval<Array2D<T>>()))>> : std::true_type {};
 
 struct Options {
-  bool help        = false;
-  bool flip_x      = false;
-  bool flip_y      = false;
-  int  tile_width  = -1; ///< -1 indicates the width of the raster
-  int  tile_height = -1; ///< -1 indicates the height of the raster
-  bool many        = false;
+  bool help           = false;
+  bool flip_x         = false;
+  bool flip_y         = false;
+  int64_t tile_width  = -1; ///< -1 indicates the width of the raster
+  int64_t tile_height = -1; ///< -1 indicates the height of the raster
+  bool many           = false;
   std::string retention;
   std::string input;
   std::string output;
@@ -151,9 +151,9 @@ inline Options parse_options(const int argc, char **argv, const std::vector<Flag
       throw UsageError("'"+std::string(argv[i-1])+"' must be followed by a number.");
     }
     size_t used = 0;
-    int val     = 0;
+    int64_t val = 0;
     try {
-      val = std::stoi(argv[i], &used);
+      val = std::stoll(argv[i], &used);
     } catch (const std::logic_error &){}
     if(used==0 || argv[i][used]!='\0' || (val<1 && val!=-1)){
       throw UsageError("Tile dimensions must be positive numbers or -1, not '"+std::string(argv[i])+"'.");
@@ -310,7 +310,7 @@ void save_cache(const std::string &filename, const Array2D<T> &grid){
     #else
       auto &out = file;
     #endif
-    const int32_t size[2]     = {grid.width(), grid.height()};
+    const int64_t size[2]     = {grid.width(), grid.height()};
     const uint8_t has_no_data = grid.has_no_data();
     const T no_data           = has_no_data ? grid.no_data() : T();
     out.write(reinterpret_cast<const char*>(size), sizeof(size));
@@ -336,7 +336,7 @@ void load_cache(const std::string &filename, Array2D<T> &grid){
     #else
       auto &in = file;
     #endif
-    int32_t size[2] = {0, 0};
+    int64_t size[2] = {0, 0};
     uint8_t has_no_data;
     T no_data;
     in.read(reinterpret_cast<char*>(size), sizeof(size));

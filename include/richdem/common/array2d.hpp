@@ -26,6 +26,8 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -57,9 +59,11 @@ namespace richdem {
 template<class T>
 class Array2D {
  public:
-  //Using uint32_t for i-addressing allows for rasters of ~65535^2. These
-  //dimensions fit easily within an int32_t xy-address.
-  typedef int32_t  xy_t;            ///< xy-addressing data type
+  //Dimensions and xy-addresses are signed and wide so that arithmetic on them neither
+  //wraps nor overflows, and so that bad values can be recognized. Using uint32_t for
+  //i-addressing saves memory and allows for rasters of ~65535^2. check_dimensions()
+  //ensures that every cell has an i-address.
+  typedef int64_t  xy_t;            ///< xy-addressing data type
   typedef uint32_t i_t;             ///< i-addressing data type
 
   static const i_t NO_I = std::numeric_limits<i_t>::max(); //TODO: What is this?
@@ -89,10 +93,54 @@ class Array2D {
       ar & _data;
       ar & no_data_value;
       ar & has_no_data_value;
-      ar & view_width;
-      ar & view_height;
+      //check_dimensions() ensures that 32 bits suffice. Using them keeps files made by
+      //previous versions readable.
+      auto width  = static_cast<int32_t>(view_width);
+      auto height = static_cast<int32_t>(view_height);
+      ar & width;
+      ar & height;
+      if constexpr(Archive::is_loading::value){
+        if(check_dimensions(width, height)!=_data.size()){
+          throw std::runtime_error("The dimensions of a saved raster don't match its data!");
+        }
+        set_dimensions(width, height);
+      }
     };
   #endif
+
+  ///Throws unless a raster of this size can be represented. Unlike an assertion,
+  ///this applies to release builds as well.
+  ///@return The number of cells in the raster
+  static size_t check_dimensions(const xy_t width, const xy_t height){
+    //Offsets to neighbouring cells, and the coordinates used by many algorithms, are
+    //32-bit. The 2 leaves room for the offsets.
+    constexpr xy_t max_dimension = std::numeric_limits<int32_t>::max()-2;
+    //NO_I isn't the address of a cell
+    constexpr xy_t max_cells     = std::numeric_limits<i_t>::max();
+
+    const auto dims = [&](){ return std::to_string(width)+"x"+std::to_string(height); };
+
+    if(width<0 || height<0){
+      throw std::invalid_argument("The dimensions of a raster can't be negative! Got "+dims()+".");
+    }
+    if(width>max_dimension || height>max_dimension){
+      throw std::invalid_argument("The dimensions of a raster can be at most "+std::to_string(max_dimension)+"! Got "+dims()+".");
+    }
+    //Can't overflow, given the above
+    const xy_t cells = width*height;
+    if(cells>max_cells){
+      throw std::invalid_argument("A raster can have at most "+std::to_string(max_cells)+" cells! Got "+dims()+".");
+    }
+    return static_cast<size_t>(cells);
+  }
+
+  ///Sets the dimensions, which must have been checked, and what depends on them
+  void set_dimensions(const xy_t width, const xy_t height){
+    const int w = static_cast<int>(width);
+    view_width  = width;
+    view_height = height;
+    _nshift     = {{0,-1,-w-1,-w,-w+1,1,w+1,w,w-1}};
+  }
 
  public:
   Array2D() = default;
@@ -118,18 +166,18 @@ class Array2D {
       Array2D<int> x = {{1,2,3},{4,5,6}}
   */
   Array2D(std::initializer_list<std::initializer_list<T>> values) {
-    const size_t height = values.size();
-    const size_t width = values.begin()->size();
+    const auto height = static_cast<xy_t>(values.size());
+    const auto width  = static_cast<xy_t>(values.begin()->size());
     for(const auto &x: values){
-      if(x.size()!=width){
+      if(static_cast<xy_t>(x.size())!=width){
         throw std::runtime_error("All rows of the array must be the same width!");
       }
     }
 
     resize(width, height);
 
-    size_t x=0;
-    size_t y=0;
+    xy_t x=0;
+    xy_t y=0;
     for(const auto &row: values){
       x=0;
       for(const auto &col: row){
@@ -153,13 +201,12 @@ class Array2D {
     @param[in] height  Height of the data
   */
   Array2D(T *data0, const xy_t width, const xy_t height) : Array2D() {
-    assert(width>0);
-    assert(height>0);
-    assert(width<=std::numeric_limits<xy_t>::max()-2);
-    _data       = ManagedVector<T>(data0, (uint64_t)width*(uint64_t)height);
-    view_width  = width;
-    view_height = height;
-    _nshift     = {{0,-1,-width-1,-width,-width+1,1,width+1,width,width-1}};
+    const auto cells = check_dimensions(width, height);
+    if(cells==0){
+      throw std::invalid_argument("Wrapped data must have at least one cell!");
+    }
+    _data = ManagedVector<T>(data0, cells);
+    set_dimensions(width, height);
   }
 
   /**
@@ -287,7 +334,9 @@ class Array2D {
   std::pair<xy_t, xy_t> i_to_xy(const i_t i) const {
     assert(0<=i);
     assert(i<view_width * view_height);
-    return {i%view_width, i/view_width};
+    //The width fits in 32 bits, for which division is faster
+    const auto w = static_cast<i_t>(view_width);
+    return {i%w, i/w};
   }
 
   /**
@@ -314,8 +363,9 @@ class Array2D {
     @return i-coordinate of the neighbour. Usually referred to as 'ni'
   */
   i_t n_to_i(i_t i, xy_t dx, xy_t dy) const {
-    int32_t x=i%view_width+dx;
-    int32_t y=i/view_width+dy;
+    const auto [cx, cy] = i_to_xy(i);
+    const xy_t x = cx+dx;
+    const xy_t y = cy+dy;
     if(x<0 || y<0 || x>=view_width || y>=view_height){
       return NO_I;
     }
@@ -431,8 +481,7 @@ class Array2D {
     for(xy_t y=0;y<view_height;y++)
     for(xy_t x=0;x<view_width;x++)
       _data[(i_t)x*(i_t)view_height+(i_t)y] = old_data[xy_to_i(x,y)];
-    std::swap(view_width,view_height);
-    _nshift = {{0,-1,-view_width-1,-view_width,-view_width+1,1,view_width+1,view_width,view_width-1}};
+    set_dimensions(view_height, view_width);
   }
 
   /**
@@ -544,16 +593,8 @@ class Array2D {
                           raster's template type default value
   */
   void resize(const xy_t width0, const xy_t height0, const T& val0 = T()){
-    assert(width0>=0);
-    assert(height0>=0);
-    assert(width0<=std::numeric_limits<xy_t>::max()-2);
-    _data.resize((uint64_t)width0*(uint64_t)height0);
-
-    _nshift     = {{0,-1,-width0-1,-width0,-width0+1,1,width0+1,width0,width0-1}};
-
-    view_width  = width0;
-    view_height = height0;
-
+    _data.resize(check_dimensions(width0, height0));
+    set_dimensions(width0, height0);
     set_all(val0);
   }
 
@@ -580,27 +621,25 @@ class Array2D {
     @param[in] new_height New height of the raster. Must be >= the old height.
     @param[in] val        Value to set the new cells to
   */
-  void expand(uint64_t new_width, uint64_t new_height, const T val){
+  void expand(const xy_t new_width, const xy_t new_height, const T val){
     RDLOG_DEBUG<<"Array2D::expand(width,height,val)";
 
     const auto old_width  = width();
     const auto old_height = height();
 
-    //Dimensions are never negative, so they can be safely compared as unsigned values
-    const auto min_width  = static_cast<uint64_t>(old_width);
-    const auto min_height = static_cast<uint64_t>(old_height);
-
-    if(new_width==min_width && new_height==min_height){
+    if(new_width==old_width && new_height==old_height){
       return;
     }
+    //Check now since a failure after the data is moved would lose it
+    check_dimensions(new_width, new_height);
     if(!owned()){
       throw std::runtime_error("RichDEM can only expand memory it owns!");
     }
 
-    if(new_width<min_width){
+    if(new_width<old_width){
       throw std::runtime_error("expand(): new_width<view_width");
     }
-    if(new_height<min_height){
+    if(new_height<old_height){
       throw std::runtime_error("expand(): new_height<view_height");
     }
 

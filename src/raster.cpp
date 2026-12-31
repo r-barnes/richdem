@@ -8,7 +8,11 @@
 #include <cpl_string.h>
 
 #include <cmath>
+#include <cstdint>
 #include <ctime>
+#include <limits>
+#include <stdexcept>
+#include <string>
 
 namespace richdem {
 
@@ -76,12 +80,21 @@ RasterFileInfo read_raster_info(const std::string &filename){
 
 GDALDatasetPtr create_raster(
   const std::string &filename,
-  const int32_t width,
-  const int32_t height,
+  const int64_t width,
+  const int64_t height,
   const GDALDataType dtype,
   const RasterMetadata &meta,
   const std::string &command
 ){
+  //GDAL uses ints for dimensions
+  constexpr int64_t max_dimension = std::numeric_limits<int>::max();
+  if(width<1 || height<1 || width>max_dimension || height>max_dimension){
+    throw std::invalid_argument(
+      "Could not create file '"+filename+"': its dimensions must be between 1 and "+std::to_string(max_dimension)
+      +"! Got "+std::to_string(width)+"x"+std::to_string(height)+"."
+    );
+  }
+
   static const bool registered = [](){ GDALAllRegister(); return true; }();
   (void)registered;
 

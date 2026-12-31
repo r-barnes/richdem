@@ -20,8 +20,8 @@ namespace richdem::tiled {
 
 ///The dimensions of a tile. If the width is zero, there is no tile.
 struct TileSize {
-  int32_t width  = 0;
-  int32_t height = 0;
+  int64_t width  = 0;
+  int64_t height = 0;
 
   bool empty() const { return width==0; }
 
@@ -108,8 +108,8 @@ class TileLayout {
   ///A cell of a tile
   struct Cell {
     size_t tile;
-    int32_t x;
-    int32_t y;
+    int64_t x;
+    int64_t y;
   };
 
   /**
@@ -123,7 +123,7 @@ class TileLayout {
       throw std::invalid_argument("The number of tiles must be a multiple of the number in each row!");
     }
 
-    std::vector<int32_t> widths(grid_width), heights(this->sizes.size()/grid_width);
+    std::vector<int64_t> widths(grid_width), heights(this->sizes.size()/grid_width);
     for(size_t t=0;t<this->sizes.size();t++){
       if(this->sizes[t].empty()){
         continue;
