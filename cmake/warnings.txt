@@ -1,5 +1,6 @@
-# Compiler warnings, all of which are errors. Each line has the compilers which a flag is for
-# and then the flag. CMakeLists.txt and wrappers/pyrichdem/setup.py both read this.
+# Compiler warnings. They're errors unless RichDEM is part of another CMake project. Each
+# line has the compilers which a flag is for and then the flag. CMakeLists.txt and
+# wrappers/pyrichdem/setup.py both read this.
 
 any -Werror
 any -Wall

@@ -33,6 +33,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS cmake/warnings.txt)
   file(STRINGS cmake/warnings.txt RICHDEM_WARNINGS REGEX "^(${RICHDEM_WARNINGS_FOR}) ")
   list(TRANSFORM RICHDEM_WARNINGS REPLACE "^[a-z]+ " "")
+  # Warnings mustn't break the builds of projects which include this one
+  if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    list(REMOVE_ITEM RICHDEM_WARNINGS -Werror)
+  endif()
   add_compile_options(${RICHDEM_WARNINGS})
 endif()
 
