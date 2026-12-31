@@ -55,7 +55,8 @@ template <class T>
 std::vector<float> flow_proportions(const FlowMetric& metric, const richdem::Array2D<T>& dem) {
   const auto nd       = no_data(dem);
   const auto exponent = metric.exponent.value_or(0);
-  const auto seed     = metric.seed ? *metric.seed : random_seed();
+  // Only called by the metrics which are random
+  const auto seed = [&]() { return metric.seed ? *metric.seed : random_seed(); };
 
   std::vector<float> props(9 * static_cast<size_t>(dem.size()));
 
@@ -64,9 +65,9 @@ std::vector<float> flow_proportions(const FlowMetric& metric, const richdem::Arr
   } else if (metric.method == "D4") {
     richdem::flow_proportions_d4<T>(view(dem), props.data(), nd);
   } else if (metric.method == "Rho8") {
-    richdem::flow_proportions_rho8<T>(view(dem), props.data(), nd, seed);
+    richdem::flow_proportions_rho8<T>(view(dem), props.data(), nd, seed());
   } else if (metric.method == "Rho4") {
-    richdem::flow_proportions_rho4<T>(view(dem), props.data(), nd, seed);
+    richdem::flow_proportions_rho4<T>(view(dem), props.data(), nd, seed());
   } else if (metric.method == "Dinf") {
     richdem::flow_proportions_dinf<T>(view(dem), props.data(), nd);
   } else if (metric.method == "Quinn") {
