@@ -529,3 +529,75 @@ def test_invalid_sparse_masks(objective, mask_name):
             func(dirs, 1, **{mask_name: invalid})
     with pytest.raises(ValueError):
         func(dirs, 1, **{mask_name: [0], mask_name + "_mode": "invalid"})
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_undirected_graphs_only(objective):
+    nx = pytest.importorskip("networkx")
+    for forest in (False, True):
+        func = graph_function(objective, forest)
+        with pytest.raises(nx.NetworkXNotImplemented):
+            func(nx.DiGraph([(0, 1), (1, 2)]), 2)
+        with pytest.raises(nx.NetworkXNotImplemented):
+            func(nx.MultiGraph([(0, 1), (1, 2)]), 2)
+
+
+def test_reference_fractional_weights():
+    dirs = np.array([[5, 5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    weights = ref.node_weights(
+        nodes, parent, np.array([[0.5, 1.25, 0.5, 1.25]], dtype=np.float32)
+    )
+    assert weights == {
+        0: Fraction(1, 2),
+        1: Fraction(5, 4),
+        2: Fraction(1, 2),
+        3: Fraction(5, 4),
+    }
+    for obj in ref.OBJECTIVES:
+        expected = Fraction(7, 4) if obj in ("min_max", "max_min") else 0
+        assert ref.optimum(nodes, parent, weights, 2, obj) == expected
+    decimal = np.array([[0.1, 0.2, 0.3, 0.4]], dtype=np.float64)
+    assert ref.node_weights(nodes, parent, decimal)[0] == Fraction.from_float(0.1)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_fractional_raster_weights(objective, dtype):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    for values in ([0.5, 1.25, 0.5, 1.25, 0.0], [0.1, 0.2, 0.3, 0.4, 0.5]):
+        weights = np.array([values], dtype=dtype)
+        expected = ref.node_weights(nodes, parent, weights)
+        for q in (2, 3):
+            result = func(dirs, q, weights=weights)
+            check_result(result, dirs, nodes, parent, expected, q, objective)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize("forest", [False, True])
+def test_fractional_graph_weights(objective, forest):
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, forest)
+    G = nx.path_graph(5)
+    if forest:
+        G = nx.disjoint_union(G, nx.path_graph(2))
+    parent = {
+        v: u for root in ([0, 5] if forest else [0]) for u, v in nx.bfs_edges(G, root)
+    }
+    for values in (
+        [0.5, 1.25, 0.5, 1.25, 0.0, 0.5, 1.0],
+        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7],
+    ):
+        nx.set_node_attributes(G, {v: values[v] for v in G}, "w")
+        weights = {v: Fraction.from_float(values[v]) for v in G}
+        for q in (2, 3):
+            parts = func(G, q, node_weight="w")
+            assert len(parts) == q and set().union(*parts) == set(G)
+            assert sum(map(len, parts)) == len(G)
+            assert all(nx.is_connected(G.subgraph(p)) for p in parts)
+            masses = [sum(weights[v] for v in part) for part in parts]
+            assert ref.value(objective, masses) == ref.optimum(
+                set(G), parent, weights, q, objective
+            )

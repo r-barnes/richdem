@@ -21,8 +21,12 @@ to 1), and sorting by component weight (ascending for max-min, descending
 otherwise). The first two tree functions have `edge_weight=None` in addition
 to `node_weight=None`; at most one may be set. The other four initially use
 node weights only. Keep the tree contract strict; forest-specific functions
-accept disconnected acyclic undirected graphs. Start forest APIs with node
-weights; edge weights for min-max/max-min can follow.
+accept disconnected acyclic undirected graphs. Both reject directed graphs
+and multigraphs, including directed flow trees: the flow orientation is an
+internal representation for the raster API, not an alternative graph input.
+Start forest APIs with node weights; edge weights for min-max/max-min can
+follow. The reversible graph restriction/partition interface remains to be
+clarified separately; do not introduce directed graph APIs to represent it.
 
 Dependencies are layered: native RichDEM remains NumPy-only on the Python
 side; using the graph namespace requires NetworkX. Use the fork's general
@@ -49,13 +53,17 @@ rd.min_max_partition_from_d8(
 
 Automatic algorithm selection is internal. All implementations of an objective
 must achieve its optimum, but may choose different optimal cuts and labels.
-The default is exact. No silent approximation, tiling, graph conversion, or
-precision loss.
+The default is exact. Identical optimal objective values are sufficient;
+engines need not select identical cuts or label numbers in tied cases.
+No silent approximation, tiling, graph conversion, or precision loss.
+Do not offer configurable time/memory limits or automatic best-effort
+solutions in the initial API. If an exact implementation is unsupported
+or cannot complete, report the error rather than imply optimality.
 
 - Directions use existing RichDEM codes 0--8. A no-flow cell, a direction
   leading off-grid, or a direction leading into an excluded cell is an
-  outlet of the induced forest. Excluded cells are NoData or false in
-  the optional `partition_mask`. The mask selects the domain eligible
+  outlet of the induced forest. Excluded cells are NoData or are not
+  selected by the optional `partition_mask` and its mode. The mask selects the domain eligible
   to belong to a partition. For example, this can select a single watershed;
   edges crossing the domain boundary are not in the partition graph.
   This is a domain mask, independent of `divider_mask`.
@@ -168,8 +176,21 @@ including zeros and signed/unsigned integer dtypes, plus finite integer-valued
 floating inputs interpreted as the exact represented integer (RichDEM's
 existing accumulation API returns float64 even for ordinary unit sources).
 Never silently cast large integer inputs to floats. Ignore values in excluded
-cells. Exact support and complexity for nonintegral rational/float weights
-remain a separate API decision. The check must not claim the original source
+cells. All six objectives explicitly target finite nonnegative floating-point
+weights, including fractional values, for both graph and raster APIs. Integer
+correctness comes first; floating-point support is a planned subsequent
+implementation stage, not a restriction on the final API.
+
+The exact mathematical target for floating-point inputs is their represented
+binary rational values, not decimal values or a guessed source precision.
+For example, exact dyadic scaling reduces finite binary weights to integers;
+the range and additive exact algorithms may become expensive as the scaled
+total grows. Alternative exact methods and certified comparisons can be
+chosen automatically. Preserve exactness whenever possible and never label
+a rounded/heuristic result as an established optimum. No resource-limit API
+or silent fallback to approximation is planned. The fork's present integer-only
+range and additive functions are an implementation limitation, not the design
+goal. The accumulation certification must not claim the original source
 weights before floating-point rounding are known.
 
 All deviations use the global mean W/q, where W is the sum of the selected
@@ -224,8 +245,10 @@ wider index type if necessary. Metadata is O(q), not O(n) unless q is large.
    local, precomputed accumulated and precomputed weighted-accumulated
    cases. Cover integer-valued float64 accumulations, confluences where
    monotonic weights fail the accumulation inequality, integer values above
-   2^53, zero weights, partition masks, multiple outlets, NoData and invalid
-   inputs.
+   2^53, zero weights, both masks, multiple outlets, NoData and invalid
+   inputs. Fractional float32 and float64 tests target all six objectives
+   and use independent Fraction arithmetic. Validate rejection of directed
+   graphs and multigraphs.
 5. Differential testing: generate larger flow forests and compare independent
    graph and native implementations wherever both are practical. Verify
    objective values rather than tie-dependent partition identity.
@@ -274,7 +297,7 @@ bounds give polynomial special cases but do not guarantee good constants.
 Native algorithms should choose the fastest exact method appropriate to
 weight domain, forest shape, q, and connectivity, without changing the API.
 
-D4/D6, tiled execution, approximation, target-weight partitions, and
-directed NetworkX flow-tree adapters are future extensions. The initial
-correctness contract is intentionally D8 and arbitrary undirected graph
-trees/forests.
+D4/D6, tiled execution, approximation, and target-weight partitions
+are outside the current scope. NetworkX graph inputs are deliberately
+undirected; raster flow directions retain their physical orientation
+for validation, accumulation certification and divider identification.

@@ -87,7 +87,13 @@ def d8_forest(flowdirs, nodata=None, mask=None):
 
 def node_weights(nodes, parent, weights=None, accumulate=False):
     """Path-walk each source independently; do not use flow accumulation code."""
-    local = {v: 1 if weights is None else int(weights.flat[v]) for v in nodes}
+
+    def exact(w):
+        if isinstance(w, (float, np.floating)):
+            return Fraction(*w.as_integer_ratio())
+        return int(w)
+
+    local = {v: 1 if weights is None else exact(weights.flat[v]) for v in nodes}
     if not accumulate:
         return local
     result = dict.fromkeys(nodes, 0)
