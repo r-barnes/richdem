@@ -116,15 +116,17 @@ install(
 install(DIRECTORY include/richdem DESTINATION include)
 
 
+# RichDEM's own directories are used, since CMAKE_SOURCE_DIR and CMAKE_BINARY_DIR are those
+# of the other project if RichDEM is included in one with add_subdirectory().
 file(GLOB_RECURSE FILES_TO_FORMAT
-  "${CMAKE_SOURCE_DIR}/*.cpp"
-  "${CMAKE_SOURCE_DIR}/*.cu"
-  "${CMAKE_SOURCE_DIR}/*.h"
-  "${CMAKE_SOURCE_DIR}/*.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.cu"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp"
 )
 
-list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_BINARY_DIR}/.*")
-list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/include/cereal/.*")
+list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_CURRENT_BINARY_DIR}/.*")
+list(FILTER FILES_TO_FORMAT EXCLUDE REGEX "${CMAKE_CURRENT_SOURCE_DIR}/include/cereal/.*")
 add_custom_target(
     format
     COMMAND clang-format -i ${FILES_TO_FORMAT}

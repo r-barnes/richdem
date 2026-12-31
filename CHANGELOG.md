@@ -128,6 +128,8 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* The `format` target formats only RichDEM's files. In a project which includes RichDEM with
+  `add_subdirectory()`, it ran `clang-format -i` on that project's files too.
 
 Python:
 
