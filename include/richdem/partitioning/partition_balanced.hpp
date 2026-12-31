@@ -36,6 +36,123 @@ struct Wide {
     }
 };
 
+// For fixed total W and count q, the two additive objectives reduce
+// to sum of squares and sum of positive scaled deviations. Merging
+// x and y raises the first by 2xy. The second changes only locally.
+inline Wide merge_cost(int objective, Weight x, Weight y, Weight W, Index q) {
+    if (objective == 5) return Wide::product(x, y);
+    auto excess = [&](Weight m) {
+        Wide scaled = Wide::product(m, q);
+        return scaled > Wide(W) ? scaled - W : Wide(0);
+    };
+    return excess(x + y) - excess(x) - excess(y);
+}
+
+inline Wide extreme_cost(int objective, Weight lo, Weight hi, Weight W, Index q) {
+    if (objective == 0) return hi;
+    if (objective == 3) return hi - lo;
+    return std::max(Wide::product(hi, q) - W, Wide(W) - Wide::product(lo, q));
+}
+
+// Splitting a tree of mass z into x and y leaves every other tree
+// unchanged. Reverse postorder visits each outlet before its own tree.
+template<class Mass>
+Candidate BasicSolver<Mass>::single_cut(int objective) const {
+    Weight largest = 0, second = 0;
+    for (Index v : g.order) {
+        g.poll();
+        if (g.downstream(v) != root) continue;
+        Weight x = residual[v];
+        if (x >= largest) {
+            second = largest;
+            largest = x;
+        } else second = std::max(second, x);
+    }
+    Index best = root;
+    Wide score;
+    Weight z = 0;
+    for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
+        g.poll();
+        Index v = *it;
+        if (g.downstream(v) == root) {
+            z = residual[v];
+            continue;
+        }
+        if (!g.can_cut(v)) continue;
+        Weight x = residual[v], y = z - x;
+        Weight lo = std::min({lightest_tree, x, y});
+        Weight hi = std::max({z == largest ? second : largest, x, y});
+        Wide value = objective >= 4 ? merge_cost(objective, x, y, weights.total, q)
+                                    : extreme_cost(objective, lo, hi, weights.total, q);
+        if (best == root || (objective >= 4 ? value > score : value < score)) {
+            score = value;
+            best = v;
+        }
+    }
+    return measure({best});
+}
+
+// With all but one eligible edge cut, exactly two mandatory groups join.
+template<class Mass>
+Candidate BasicSolver<Mass>::single_merge(int objective) {
+    auto group = [&](Index v) { return owner.empty() ? v : owner[v]; };
+    // Subtract each child group's original subtree before processing
+    // its descendants. Only group representatives hold the final masses.
+    for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
+        g.poll();
+        Index v = *it, p = g.downstream(v);
+        if (group(v) == v && p != root) residual[group(p)] -= residual[v];
+    }
+    // At most two of the three lightest groups can be endpoints.
+    std::array<Index, 3> light{root, root, root};
+    Weight largest = 0;
+    if (objective < 4) for (Index v : g.order) {
+        g.poll();
+        if (group(v) != v) continue;
+        largest = std::max(largest, Weight(residual[v]));
+        for (auto& u : light) {
+            if (u == root || residual[v] < residual[u]) std::swap(u, v);
+            if (v == root) break;
+        }
+    }
+    Index best = root;
+    Wide score;
+    for (Index v : g.order) {
+        g.poll();
+        Index p = g.downstream(v);
+        if (group(v) != v || p == root) continue;
+        Index u = group(p);
+        Weight x = residual[v], y = residual[u];
+        Wide value;
+        if (objective >= 4) value = merge_cost(objective, x, y, weights.total, q);
+        else {
+            Weight lo = x + y;
+            for (Index a : light) if (a != v && a != u) {
+                lo = std::min(lo, Weight(residual[a]));
+                break;
+            }
+            value = extreme_cost(objective, lo, std::max(largest, x + y), weights.total, q);
+        }
+        if (best == root || value < score) {
+            score = value;
+            best = v;
+        }
+    }
+    // Reverse postorder emits component masses in label order.
+    residual[group(g.downstream(best))] += residual[best];
+    Candidate result;
+    result.cuts.reserve(q - roots);
+    result.masses.reserve(q);
+    for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
+        g.poll();
+        Index v = *it;
+        if (group(v) != v || v == best) continue;
+        result.masses.push_back(residual[v]);
+        if (g.downstream(v) != root) result.cuts.push_back(v);
+    }
+    return result;
+}
+
 // Shared postorder fold for both DPs. Light subtrees cannot contain a
 // closed component, so their whole mass is incorporated into their parent.
 // The virtual forest root is never a component: every real root is closed.
@@ -326,13 +443,40 @@ struct Balance {
     Candidate additive(const Candidate& incumbent, bool squared);
 };
 
+// A min-max witness with all remaining masses as equal as possible
+// is least spread in the majorization order. The same holds for a
+// max-min witness, or when both extreme bounds are attained together.
+inline bool even_remainder(const Candidate& c, bool drop_min, bool drop_max) {
+    auto [lo, hi] = std::minmax_element(c.masses.begin(), c.masses.end());
+    Weight small = UINT64_MAX, large = 0;
+    for (auto it = c.masses.begin(); it != c.masses.end(); ++it) {
+        if ((drop_min && it == lo) || (drop_max && it == hi)) continue;
+        small = std::min(small, *it);
+        large = std::max(large, *it);
+    }
+    return large - small <= 1;
+}
+
 template<>
 inline Candidate Solver::balanced(int objective) {
     Candidate a = solve(true);
-    // Integer masses differing by at most one minimize all objectives.
-    if (a.spread() <= 1) return a;
+    if (even_remainder(a, false, true)) return a;
     Candidate b = solve(false);
-    if (b.spread() <= 1) return b;
+    if (even_remainder(b, true, false)) return b;
+    Balance balance(*this, a, b);
+    const Weight M = a.max(), m = b.min();
+    const auto bound = std::max(balance.dev(M), balance.dev(m));
+    for (Candidate* c : {&a, &b}) {
+        if (objective == 2 && balance.dev(*c) == bound) return std::move(*c);
+        if (objective == 4) {
+            Wide positive;
+            for (Weight x : c->masses)
+                if (x > weights.total / q) positive = positive + balance.dev(x);
+            if (positive == bound) return std::move(*c);
+        }
+        if (c->min() == m && c->max() == M &&
+            (objective == 3 || even_remainder(*c, true, true))) return std::move(*c);
+    }
     // No contracted adjacency is needed during the general DP.
     std::vector<Index>().swap(owner);
     std::vector<Index>().swap(member_next);
@@ -359,7 +503,6 @@ inline Candidate Solver::balanced(int objective) {
                 next_sibling[children[i - 1]] = children[i];
         }
     }
-    Balance balance(*this, a, b);
     Candidate best = balance.maxdev(a, b);
     if (objective == 3) best = balance.range(a, b, best);
     else if (objective >= 4) best = balance.additive(best, objective == 5);

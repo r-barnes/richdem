@@ -450,6 +450,61 @@ np.uint8)` and its last direction set to zero. This is an easy instance
 with an exactly attainable mean, not a performance guarantee for branched
 DEMs, accumulated weights, or 1 billion cells.
 
+### When the native solvers can certify an optimum without DP
+
+The following shortcuts apply to the four balanced objectives. They
+preserve the exact objective and may select a different optimal cut set
+when there are ties. Max-min retains its existing algorithm.
+
+**Uniform chains.** If the selected postorder is a single chain and
+all weights are equal, distribute the cells in blocks of floor(n/q)
+and ceil(n/q), largest blocks first from the outlet. Moving one cell
+from a longer block to a shorter one when their lengths differ by at
+least two cannot increase any balanced objective. If a required cut
+is forbidden the solver falls back to the general algorithm.
+
+**One split or one merge.** Write r for the number of selected trees
+and e for the number of eligible edges. At q = r + 1, each feasible
+partition splits just one tree. Its subtree total gives one resulting
+mass x and subtraction gives the other y. The two largest original
+tree masses suffice to find the largest unaffected tree, even with
+ties. The old minimum and the two new masses give the new minimum.
+This scan also handles min-max on forests.
+
+At q = r + e − 1, start with every eligible edge cut. Merge exactly
+one adjacent pair of mandatory groups. At least one of the three
+lightest groups survives, so the three lightest suffice to find the
+minimum outside the pair. The maximum is the larger of the old maximum
+and the merged weight. For either scan the change in sum of squares
+on merging is 2xy. The sum of positive deviations changes by the
+penalty at x+y minus the penalties at x and y, evaluated at the fixed
+target mean W/q. Thus both scans take linear time after validation.
+The two-part and fixed-count cases can take precedence.
+
+**Greedy certificates.** Let M be the minimum possible largest mass
+and m the maximum possible smallest mass. In descending order, every
+feasible vector has first prefix sum at least M and prefix sum through
+q−1 at least W−m. A greedy witness attaining either bound is optimal
+for every balanced objective if its other masses differ by at most one.
+The same conclusion holds if it attains both bounds and the middle
+q−2 masses differ by at most one.
+
+To see this, draw the prefix sums between consecutive tight endpoints,
+including the fixed endpoints (0, 0) and (q, W). Any competitor has
+prefix sums at least as high at those endpoints. On the intervening
+block of the witness, sorted integer masses are copies of some h+1
+followed by copies of h. If a competitor first falls below the witness
+within the block, its last increment is at most h. Its increments are
+nonincreasing, so it cannot catch up at the right endpoint. Thus the
+witness is majorized by every competitor. This minimizes the range
+and maximum absolute deviation by the extreme sums, and both additive
+objectives by convexity.
+
+Finally, max(qM−W, W−qm) bounds the scaled maximum deviation and the
+sum of positive scaled deviations from below. A greedy witness matching
+this bound certifies the corresponding objective directly. A witness
+attaining both extreme bounds always minimizes range.
+
 ### Remaining four native objectives
 
 The maximum-deviation and range solvers reuse the exact interval feasibility
@@ -601,6 +656,28 @@ call and RSS includes input. All objective values matched.
 | 2M weighted branching | min-max | 31 | 1.983 / 1.249 | 30988 / 23180 |
 | 5M branching | max absolute deviation minimized | 2 | 0.366 / 0.246 | 55436 / 35852 |
 | 10M path | min-max | 100 | 0.583 / 0.357 | 108940 / 69900 |
+
+### DP shortcut benchmarks against cd89e74
+
+Local C++20 measurements with GCC 14.2 and -O3 -march=native. Both
+versions counted entries into the shared DP fold. Five alternating
+runs per version, median CPU milliseconds per solve and peak process
+RSS in KiB, cuts only. All objectives in this table minimize squared
+deviations. No general speedup is implied outside the certified cases.
+
+| Input | q | Solves entering DP before / after | ms before / after | KiB before / after |
+|---|---:|---:|---:|---:|
+| Six weighted D8 paths of 2,000 cells | 7 | 1 / 0 | 1003.88 / 2.507 | 2488 / 1804 |
+| Weighted 300-node trees | 299 | 10 / 0 | 11.208 / 0.031 | 2060 / 1548 |
+| Unit D8 path of 10,003 cells | 10 | 10 / 0 | 11.038 / 0.314 | 3692 / 1676 |
+| Weighted 32-node trees | 3 | 500 / 54 | 0.032 / 0.026 | 1548 / 1548 |
+| Weighted 32-node trees | 6 | 500 / 499 | 0.044 / 0.045 | 1548 / 1548 |
+
+For each batch reset std::mt19937 to seed 642. Generate weights with
+rng() modulo 20 for each vertex, then for each tree vertex j starting
+at 1 choose parent rng() modulo j. Paths flow east to explicit outlets.
+The counts show how often a solve entered any DP, regardless of how
+many probes it made.
 
 ### Weighted raster benchmarks against a4cf278
 

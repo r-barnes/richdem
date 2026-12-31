@@ -334,3 +334,51 @@ TEST_CASE("Partitioning: three-part absolute deviation reaches its lower bound")
     CHECK(result.objective_value.remainder == 2);
     CHECK(result.objective_value.denominator == 3);
 }
+
+TEST_CASE("Partitioning: uniform chains balance counts and respect dividers") {
+    const std::array<uint8_t, 10> dirs{5,5,5,5,5,5,5,5,5,0};
+    const std::array<double, 10> weights{1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5};
+    const std::array<PartitionIndex, 2> allowed{1, 7};
+    for (int code = 2; code < 6; ++code) {
+        auto solve = raster_functions<double>[code];
+        auto a = solve(dirs, 1, dirs.size(), 3, weights, -1, {}, {}, true);
+        CHECK(a.weight_exponent == -1);
+        CHECK(a.partition_weights == std::vector<PartitionWeight>{12, 9, 9});
+        CHECK(a.labels == std::vector<int32_t>{3,3,3,2,2,2,1,1,1,1});
+        auto b = solve(dirs, 1, dirs.size(), 3, weights, -1, {}, PartitionMask(allowed), true);
+        CHECK(b.divider_cells() == std::vector<PartitionIndex>{1, 7});
+        CHECK(b.partition_weights == std::vector<PartitionWeight>{9, 18, 3});
+    }
+}
+
+TEST_CASE("Partitioning: one split or one merge with forced groups") {
+    // The two trees have equal total mass. Eligible dividers leave
+    // six groups of masses 1, 7, 4 and 3, 3, 6.
+    const std::array<uint8_t, 8> dirs{5,5,5,0,5,5,5,0};
+    const std::array<PartitionWeight, 8> weights{1,2,5,4,3,3,1,5};
+    const std::array<PartitionIndex, 4> allowed{1, 3, 5, 6};
+    for (int code = 2; code < 6; ++code) {
+        for (PartitionIndex q : {3u, 5u}) {
+            auto result = raster_functions<PartitionWeight>[code](
+                dirs, 1, dirs.size(), q, weights, -1, {}, PartitionMask(allowed), true);
+            std::vector<PartitionWeight> actual(q);
+            for (size_t i = 0; i < dirs.size(); ++i)
+                actual.at(result.labels[i] - 1) += weights[i];
+            CHECK(actual == result.partition_weights);
+            REQUIRE(result.cut_edges.size() == q - 2);
+            for (auto [v, p] : result.cut_edges) {
+                CHECK(std::binary_search(allowed.begin(), allowed.end(), p));
+                CHECK(result.labels[v] != result.labels[p]);
+            }
+            std::vector<int64_t> masses(actual.begin(), actual.end());
+            // A split can halve the second tree. The four possible
+            // merges replace pairs (1,7), (7,4), (3,3) or (3,6).
+            if (q == 3) CHECK(score(code, masses) == score(code, {12, 6, 6}));
+            else {
+                CHECK(score(code, masses) == std::min({
+                    score(code, {8, 4, 3, 3, 6}), score(code, {1, 11, 3, 3, 6}),
+                    score(code, {1, 7, 4, 6, 6}), score(code, {1, 7, 4, 3, 9})}));
+            }
+        }
+    }
+}

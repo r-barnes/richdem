@@ -473,15 +473,16 @@ struct BasicSolver {
         }
         if (q < roots || q - roots > eligible)
             throw std::invalid_argument("infeasible partition count");
-        if (need_minmax && eligible != g.order.size() - roots
-            && q > 2 && q > roots && q - roots < eligible && weights.total != 0) {
+        if (need_minmax && q - roots > 1 && eligible != g.order.size() - roots
+            && q - roots < eligible && weights.total != 0) {
             owner.resize(g.n);
-            member_next.assign(g.n, root);
+            if (objective == PartitionObjective::min_max || eligible - (q - roots) > 1)
+                member_next.assign(g.n, root);
             for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
                 g.poll();
                 auto v = *it, u = g.downstream(v);
                 owner[v] = u == root || g.can_cut(v) ? v : owner[u];
-                if (owner[v] != v) {
+                if (!member_next.empty() && owner[v] != v) {
                     member_next[v] = member_next[owner[v]];
                     member_next[owner[v]] = v;
                 }
@@ -673,6 +674,8 @@ struct BasicSolver {
         return {std::move(cuts), std::move(masses)};
     }
 
+    Candidate single_cut(int objective) const;
+    Candidate single_merge(int objective);
     Candidate balanced(int objective);
 
     Candidate partition(int objective) {
@@ -703,7 +706,9 @@ struct BasicSolver {
             }
             return measure({best});
         }
+        if (objective != 1 && q - roots == 1) return single_cut(objective);
         if (objective < 2) return solve(objective == 0);
+        if (eligible - (q - roots) == 1) return single_merge(objective);
         if constexpr (std::is_same_v<Mass, Weight>) return balanced(objective);
         throw std::logic_error("balanced DP requires wide residuals");
     }
@@ -745,6 +750,34 @@ inline PartitionValue objective_value(const std::vector<Weight>& masses,
     return {whole.hi, whole.lo, Index(r), q, exponent};
 }
 
+// On a uniformly weighted chain, cutting floor(n/q) and ceil(n/q)
+// vertices per part attains the best possible integer count distribution.
+// A failed eligibility check simply leaves the general solver in charge.
+inline Candidate uniform_chain(const Topology& g, const Weights& weights, Index q) {
+    const auto n = g.order.size();
+    if (weights.total % n || weights.total / n != weights.largest) return {};
+    for (size_t i = 1; i < n; ++i) {
+        g.poll();
+        if (g.downstream(g.order[i - 1]) != g.order[i]) return {};
+    }
+    Candidate result;
+    result.masses.reserve(q);
+    result.cuts.reserve(q - 1);
+    size_t end = n;
+    for (Index i = 0; i < q; ++i) {
+        g.poll();
+        size_t count = n / q + (i < n % q);
+        result.masses.push_back(count * weights.largest);
+        end -= count;
+        if (end) {
+            Index v = g.order[end - 1];
+            if (!g.can_cut(v)) return {};
+            result.cuts.push_back(v);
+        }
+    }
+    return result;
+}
+
 // Destroy the residual/DP workspace before allocating output labels.
 template<class T>
 PartitionResult partition(const Topology& g, Index q, PartitionObjective objective,
@@ -756,12 +789,14 @@ PartitionResult partition(const Topology& g, Index q, PartitionObjective objecti
     Candidate candidate;
     {
         Weights weights(g, input);
-        // Every residual is a subset sum. The greedy and two-part cases
-        // can use half-width storage when the scaled total fits.
-        if ((code < 2 || q <= 2) && weights.total <= UINT32_MAX)
-            candidate = BasicSolver<uint32_t>(g, weights, q, objective).partition(code);
-        else
-            candidate = Solver(g, weights, q, objective).partition(code);
+        if (code >= 2 && q > 2) candidate = uniform_chain(g, weights, q);
+        if (candidate.masses.empty()) {
+            // Greedy and two-part residuals are bounded by the total.
+            if ((code < 2 || q <= 2) && weights.total <= UINT32_MAX)
+                candidate = BasicSolver<uint32_t>(g, weights, q, objective).partition(code);
+            else
+                candidate = Solver(g, weights, q, objective).partition(code);
+        }
         result.weight_exponent = weights.exponent;
     }
     result.partition_weights = std::move(candidate.masses);
