@@ -319,6 +319,23 @@ TEST_CASE( "Array2D works" ) {
     REQUIRE( arr(0,0)==4 );
             }
 
+  SUBCASE("Neighbours by displacement"){
+    const Array2D<int> arr(3, 2);
+    constexpr auto lowest  = std::numeric_limits<int64_t>::lowest();
+    constexpr auto highest = std::numeric_limits<int64_t>::max();
+    for(int y=0;y<2;y++)
+    for(int x=0;x<3;x++){
+      const auto i = arr.xy_to_i(x,y);
+      for(int dy=-3;dy<=3;dy++)
+      for(int dx=-4;dx<=4;dx++)
+        CHECK(arr.n_to_i(i,dx,dy)==(arr.in_grid(x+dx,y+dy) ? arr.xy_to_i(x+dx,y+dy) : arr.NO_I));
+      for(const auto far: {lowest, highest}){
+        CHECK(arr.n_to_i(i,far,0)==arr.NO_I);
+        CHECK(arr.n_to_i(i,0,far)==arr.NO_I);
+      }
+    }
+  }
+
   SUBCASE("Invalid dimensions"){
     const int64_t too_wide = int64_t{1}<<31;
     //Would be 1 if truncated to 32 bits

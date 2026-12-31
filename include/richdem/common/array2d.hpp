@@ -59,14 +59,10 @@ namespace richdem {
 template<class T>
 class Array2D {
  public:
-  //Dimensions and xy-addresses are signed and wide so that arithmetic on them neither
-  //wraps nor overflows, and so that bad values can be recognized. Using uint32_t for
-  //i-addressing saves memory and allows for rasters of ~65535^2. check_dimensions()
-  //ensures that every cell has an i-address.
-  typedef int64_t  xy_t;            ///< xy-addressing data type
-  typedef uint32_t i_t;             ///< i-addressing data type
-
-  static const i_t NO_I = std::numeric_limits<i_t>::max(); //TODO: What is this?
+  //Dimensions and xy-addresses are int64_t so that arithmetic on them doesn't wrap and so
+  //that bad values can be recognized. i-addresses are uint32_t, which saves memory and
+  //allows for rasters of ~65535^2. check_dimensions() ensures that every cell has one.
+  static constexpr uint32_t NO_I = std::numeric_limits<uint32_t>::max(); //TODO: What is this?
 
  protected:
   template<typename> friend class Array2D;
@@ -79,8 +75,8 @@ class Array2D {
   T no_data_value = -1;                    ///< NoData value of the raster
   bool has_no_data_value = true;           ///< If false, every cell contains data
 
-  xy_t view_width  = 0;              ///< Width of raster in cells
-  xy_t view_height = 0;              ///< Height of raster in cells
+  int64_t view_width  = 0;              ///< Width of raster in cells
+  int64_t view_height = 0;              ///< Height of raster in cells
 
   #ifdef RICHDEM_USE_BOOST_SERIALIZATION
     friend class boost::serialization::access;
@@ -111,12 +107,12 @@ class Array2D {
   ///Throws unless a raster of this size can be represented. Unlike an assertion,
   ///this applies to release builds as well.
   ///@return The number of cells in the raster
-  static size_t check_dimensions(const xy_t width, const xy_t height){
+  static size_t check_dimensions(const int64_t width, const int64_t height){
     //Offsets to neighbouring cells, and the coordinates used by many algorithms, are
     //32-bit. The 2 leaves room for the offsets.
-    constexpr xy_t max_dimension = std::numeric_limits<int32_t>::max()-2;
+    constexpr int64_t max_dimension = std::numeric_limits<int32_t>::max()-2;
     //NO_I isn't the address of a cell
-    constexpr xy_t max_cells     = std::numeric_limits<i_t>::max();
+    constexpr int64_t max_cells     = std::numeric_limits<uint32_t>::max();
 
     const auto dims = [&](){ return std::to_string(width)+"x"+std::to_string(height); };
 
@@ -127,7 +123,7 @@ class Array2D {
       throw std::invalid_argument("The dimensions of a raster can be at most "+std::to_string(max_dimension)+"! Got "+dims()+".");
     }
     //Can't overflow, given the above
-    const xy_t cells = width*height;
+    const int64_t cells = width*height;
     if(cells>max_cells){
       throw std::invalid_argument("A raster can have at most "+std::to_string(max_cells)+" cells! Got "+dims()+".");
     }
@@ -135,7 +131,7 @@ class Array2D {
   }
 
   ///Sets the dimensions, which must have been checked, and what depends on them
-  void set_dimensions(const xy_t width, const xy_t height){
+  void set_dimensions(const int64_t width, const int64_t height){
     const int w = static_cast<int>(width);
     view_width  = width;
     view_height = height;
@@ -153,7 +149,7 @@ class Array2D {
     @param[in] val     Initial value of all the raster's cells. Defaults to the
                        Array2D template type's default value
   */
-  Array2D(xy_t width, xy_t height, const T& val = T()) : Array2D() {
+  Array2D(int64_t width, int64_t height, const T& val = T()) : Array2D() {
     resize(width,height,val);
   }
 
@@ -166,18 +162,18 @@ class Array2D {
       Array2D<int> x = {{1,2,3},{4,5,6}}
   */
   Array2D(std::initializer_list<std::initializer_list<T>> values) {
-    const auto height = static_cast<xy_t>(values.size());
-    const auto width  = static_cast<xy_t>(values.begin()->size());
+    const auto height = static_cast<int64_t>(values.size());
+    const auto width  = static_cast<int64_t>(values.begin()->size());
     for(const auto &x: values){
-      if(static_cast<xy_t>(x.size())!=width){
+      if(static_cast<int64_t>(x.size())!=width){
         throw std::runtime_error("All rows of the array must be the same width!");
       }
     }
 
     resize(width, height);
 
-    xy_t x=0;
-    xy_t y=0;
+    int64_t x=0;
+    int64_t y=0;
     for(const auto &row: values){
       x=0;
       for(const auto &col: row){
@@ -200,7 +196,7 @@ class Array2D {
     @param[in] width   Width of the data
     @param[in] height  Height of the data
   */
-  Array2D(T *data0, const xy_t width, const xy_t height) : Array2D() {
+  Array2D(T *data0, const int64_t width, const int64_t height) : Array2D() {
     const auto cells = check_dimensions(width, height);
     if(cells==0){
       throw std::invalid_argument("Wrapped data must have at least one cell!");
@@ -227,13 +223,13 @@ class Array2D {
   const T* data() const { return _data.data(); }
 
   ///@brief Number of cells in the DEM
-  i_t size() const { return (i_t)view_width*(i_t)view_height; }
+  uint32_t size() const { return (uint32_t)view_width*(uint32_t)view_height; }
 
   ///Width of the raster
-  xy_t width() const { return view_width; }
+  int64_t width() const { return view_width; }
 
   ///Height of the raster
-  xy_t height() const { return view_height; }
+  int64_t height() const { return view_height; }
 
   ///Returns TRUE if no data is present in RAM
   bool empty() const { return _data.empty(); }
@@ -310,8 +306,8 @@ class Array2D {
     @return The number of times 'val' appears in the raster. Will be 0 if raster
             is not loaded in RAM.
   */
-  i_t countval(const T val) const {
-    i_t count=0;
+  uint32_t countval(const T val) const {
+    uint32_t count=0;
     for(unsigned int i=0;i<size();i++)
       if(same_value(_data[i],val)){
         count++;
@@ -320,8 +316,8 @@ class Array2D {
   }
 
   //TODO
-  inline i_t i0() const {
-    return (i_t)0;
+  inline uint32_t i0() const {
+    return (uint32_t)0;
   }
 
   /**
@@ -331,11 +327,11 @@ class Array2D {
     @param[out] x   X-coordinate of i
     @param[out] y   Y-coordinate of i
   */
-  std::pair<xy_t, xy_t> i_to_xy(const i_t i) const {
+  std::pair<int64_t, int64_t> i_to_xy(const uint32_t i) const {
     assert(0<=i);
     assert(i<view_width * view_height);
     //The width fits in 32 bits, for which division is faster
-    const auto w = static_cast<i_t>(view_width);
+    const auto w = static_cast<uint32_t>(view_width);
     return {i%w, i/w};
   }
 
@@ -347,9 +343,9 @@ class Array2D {
 
     @return Returns the index coordinate i of (x,y)
   */
-  inline i_t xy_to_i(xy_t x, xy_t y) const {
+  inline uint32_t xy_to_i(int64_t x, int64_t y) const {
     assert(0<=x && x<view_width && 0<=y && y<view_height);
-    return (i_t)y*(i_t)view_width+(i_t)x;
+    return (uint32_t)y*(uint32_t)view_width+(uint32_t)x;
   }
 
   /**
@@ -362,14 +358,13 @@ class Array2D {
 
     @return i-coordinate of the neighbour. Usually referred to as 'ni'
   */
-  i_t n_to_i(i_t i, xy_t dx, xy_t dy) const {
-    const auto [cx, cy] = i_to_xy(i);
-    const xy_t x = cx+dx;
-    const xy_t y = cy+dy;
-    if(x<0 || y<0 || x>=view_width || y>=view_height){
+  uint32_t n_to_i(uint32_t i, int64_t dx, int64_t dy) const {
+    const auto [x, y] = i_to_xy(i);
+    //Adding first could overflow
+    if(dx<-x || dy<-y || dx>=view_width-x || dy>=view_height-y){
       return NO_I;
     }
-    return xy_to_i(x,y);
+    return xy_to_i(x+dx,y+dy);
   }
 
   /**
@@ -410,7 +405,7 @@ class Array2D {
 
     @return Returns TRUE if the cell is NoData
   */
-  inline bool is_no_data(xy_t x, xy_t y) const {
+  inline bool is_no_data(int64_t x, int64_t y) const {
     assert(0<=x && x<view_width);
     assert(0<=y && y<view_height);
     return is_no_data_value(_data[xy_to_i(x,y)]);
@@ -423,7 +418,7 @@ class Array2D {
 
     @return Returns TRUE if the cell is NoData
   */
-  inline bool is_no_data(i_t i) const {
+  inline bool is_no_data(uint32_t i) const {
     assert(0<=i && i<size());
     return is_no_data_value(_data[i]);
   }
@@ -436,7 +431,7 @@ class Array2D {
 
     @return Returns TRUE if the cell contains data
   */
-  inline bool is_data(xy_t x, xy_t y) const {
+  inline bool is_data(int64_t x, int64_t y) const {
     assert(0<=x && x<view_width);
     assert(0<=y && y<view_height);
     return !is_no_data_value(_data[xy_to_i(x,y)]);
@@ -449,7 +444,7 @@ class Array2D {
 
     @return Returns TRUE if the cell contains data
   */
-  inline bool is_data(i_t i) const {
+  inline bool is_data(uint32_t i) const {
     assert(0<=i && i<size());
     return !is_no_data_value(_data[i]);
   }
@@ -458,8 +453,8 @@ class Array2D {
     @brief Flips the raster from top to bottom
   */
   void flip_vert(){
-    for(xy_t y=0;y<view_height/2;y++)
-    for(xy_t x=0;x<view_width;x++)
+    for(int64_t y=0;y<view_height/2;y++)
+    for(int64_t x=0;x<view_width;x++)
       std::swap(_data[xy_to_i(x,y)], _data[xy_to_i(x,view_height-1-y)]);
   }
 
@@ -467,7 +462,7 @@ class Array2D {
     @brief Flips the raster from side-to-side
   */
   void flip_horz(){
-    for(xy_t y=0;y<view_height;y++){
+    for(int64_t y=0;y<view_height;y++){
       T *const row = _data.data()+xy_to_i(0,y);
       std::reverse(row, row+view_width);
     }
@@ -478,9 +473,9 @@ class Array2D {
   */
   void transpose(){
     const std::vector<T> old_data(_data.data(), _data.data()+size());
-    for(xy_t y=0;y<view_height;y++)
-    for(xy_t x=0;x<view_width;x++)
-      _data[(i_t)x*(i_t)view_height+(i_t)y] = old_data[xy_to_i(x,y)];
+    for(int64_t y=0;y<view_height;y++)
+    for(int64_t x=0;x<view_width;x++)
+      _data[(uint32_t)x*(uint32_t)view_height+(uint32_t)y] = old_data[xy_to_i(x,y)];
     set_dimensions(view_height, view_width);
   }
 
@@ -492,7 +487,7 @@ class Array2D {
 
     @return TRUE if cell lies within the raster
   */
-  inline bool in_grid(xy_t x, xy_t y) const {
+  inline bool in_grid(int64_t x, int64_t y) const {
     return 0<=x && x<view_width && 0<=y && y<view_height;
   }
 
@@ -505,7 +500,7 @@ class Array2D {
 
     @return TRUE if cell lies within the raster
   */
-  // bool in_grid(i_t i) const {
+  // bool in_grid(uint32_t i) const {
   //   return 0<=i && i<size();
   // }
 
@@ -517,35 +512,35 @@ class Array2D {
 
     @return TRUE if cell lies on the raster's boundary
   */
-  inline bool is_edge_cell(xy_t x, xy_t y) const {
+  inline bool is_edge_cell(int64_t x, int64_t y) const {
     return x==0 || y==0 || x==view_width-1 || y==view_height-1;
   }
 
   ///@brief Determines whether an (x,y) pair is the top left of the DEM
   ///@return True, if the (x,y) pair is the top left of the DEM; otherwise, false
-  bool is_top_left    (xy_t x, xy_t y) const { return x==0         && y==0;          }
+  bool is_top_left    (int64_t x, int64_t y) const { return x==0         && y==0;          }
   ///@brief Determines whether an (x,y) pair is the top right of the DEM
   ///@return True, if the (x,y) pair is the top right of the DEM; otherwise, false
-  bool is_top_right   (xy_t x, xy_t y) const { return x==width()-1 && y==0;          }
+  bool is_top_right   (int64_t x, int64_t y) const { return x==width()-1 && y==0;          }
   ///@brief Determines whether an (x,y) pair is the bottom left of the DEM
   ///@return True, if the (x,y) pair is the bottom left of the DEM; otherwise, false
-  bool is_bottom_left (xy_t x, xy_t y) const { return x==0         && y==height()-1; }
+  bool is_bottom_left (int64_t x, int64_t y) const { return x==0         && y==height()-1; }
   ///@brief Determines whether an (x,y) pair is the bottom right of the DEM
   ///@return True, if the (x,y) pair is the bottom right of the DEM; otherwise, false
-  bool is_bottom_right(xy_t x, xy_t y) const { return x==width()-1 && y==height()-1; }
+  bool is_bottom_right(int64_t x, int64_t y) const { return x==width()-1 && y==height()-1; }
 
   ///@brief Determines whether an (x,y) pair is in the top row of the DEM
   ///@return True, if the (x,y) pair is in the top row of the DEM; otherwise, false
-  bool is_top_row    (xy_t /*x*/, xy_t y) const { return y==0;          }
+  bool is_top_row    (int64_t /*x*/, int64_t y) const { return y==0;          }
   ///@brief Determines whether an (x,y) pair is in the bottom row of the DEM
   ///@return True, if the (x,y) pair is in the bottom row of the DEM; otherwise, false
-  bool is_bottom_row (xy_t /*x*/, xy_t y) const { return y==height()-1; }
+  bool is_bottom_row (int64_t /*x*/, int64_t y) const { return y==height()-1; }
   ///@brief Determines whether an (x,y) pair is in the left column of the DEM
   ///@return True, if the (x,y) pair is in the left column of the DEM; otherwise, false
-  bool is_left_col   (xy_t x, xy_t /*y*/) const { return x==0;          }
+  bool is_left_col   (int64_t x, int64_t /*y*/) const { return x==0;          }
   ///@brief Determines whether an (x,y) pair is in the right column of the DEM
   ///@return True, if the (x,y) pair is in the right column of the DEM; otherwise, false
-  bool is_right_col  (xy_t x, xy_t /*y*/) const { return x==width()-1;  }
+  bool is_right_col  (int64_t x, int64_t /*y*/) const { return x==width()-1;  }
 
   /**
     @brief Test whether a cell lies on the boundary of the raster
@@ -554,7 +549,7 @@ class Array2D {
 
     @return TRUE if cell lies on the raster's boundary
   */
-  bool is_edge_cell(i_t i) const {
+  bool is_edge_cell(uint32_t i) const {
     const auto [x, y] = i_to_xy(i);
     return is_edge_cell(x,y);
   }
@@ -580,7 +575,7 @@ class Array2D {
     @param[in]   val      Value to change the cells to
   */
   void set_all(const T val){
-    for(i_t i=0;i<size();i++)
+    for(uint32_t i=0;i<size();i++)
       _data[i] = val;
   }
 
@@ -592,7 +587,7 @@ class Array2D {
     @param[in]   val0      Value to set all the cells to. Defaults to the
                           raster's template type default value
   */
-  void resize(const xy_t width0, const xy_t height0, const T& val0 = T()){
+  void resize(const int64_t width0, const int64_t height0, const T& val0 = T()){
     _data.resize(check_dimensions(width0, height0));
     set_dimensions(width0, height0);
     set_all(val0);
@@ -621,7 +616,7 @@ class Array2D {
     @param[in] new_height New height of the raster. Must be >= the old height.
     @param[in] val        Value to set the new cells to
   */
-  void expand(const xy_t new_width, const xy_t new_height, const T val){
+  void expand(const int64_t new_width, const int64_t new_height, const T val){
     RDLOG_DEBUG<<"Array2D::expand(width,height,val)";
 
     const auto old_width  = width();
@@ -647,8 +642,8 @@ class Array2D {
 
     resize(new_width,new_height,val);
 
-    for(xy_t y=0;y<old_height;y++)
-    for(xy_t x=0;x<old_width;x++)
+    for(int64_t y=0;y<old_height;y++)
+    for(int64_t x=0;x<old_width;x++)
       _data[y*new_width+x] = old_data[y*old_width+x];
   }
 
@@ -657,9 +652,9 @@ class Array2D {
 
     @return Returns the number of cells which are not NoData.
   */
-  i_t num_data_cells() const {
-    i_t count = 0;
-    for(i_t i=0;i<size();i++)
+  uint32_t num_data_cells() const {
+    uint32_t count = 0;
+    for(uint32_t i=0;i<size();i++)
       if(!is_no_data(i)){
         count++;
       }
@@ -674,8 +669,8 @@ class Array2D {
 
     @return The value of the cell identified by 'i'
   */
-  T& operator()(i_t i){
-    assert(i<(i_t)view_width*view_height);
+  T& operator()(uint32_t i){
+    assert(i<(uint32_t)view_width*view_height);
     return _data[i];
   }
 
@@ -686,8 +681,8 @@ class Array2D {
 
     @return The value of the cell identified by 'i'
   */
-  T operator()(i_t i) const {
-    assert(i<(i_t)view_width*view_height);
+  T operator()(uint32_t i) const {
+    assert(i<(uint32_t)view_width*view_height);
     return _data[i];
   }
 
@@ -699,7 +694,7 @@ class Array2D {
 
     @return The value of the cell identified by x,y
   */
-  T& operator()(xy_t x, xy_t y){
+  T& operator()(int64_t x, int64_t y){
     assert(x>=0);
     assert(y>=0);
     assert(x<width());
@@ -715,7 +710,7 @@ class Array2D {
 
     @return The value of the cell identified by x,y
   */
-  T operator()(xy_t x, xy_t y) const {
+  T operator()(int64_t x, int64_t y) const {
     assert(x>=0);
     assert(y>=0);
     assert(x<width());
@@ -729,8 +724,8 @@ class Array2D {
     @param[in]   y    The row to be set
     @param[in] val    The value to set the row to
   */
-  void set_row(xy_t y, const T &val){
-    for(xy_t x=0;x<view_width;x++)
+  void set_row(int64_t y, const T &val){
+    for(int64_t x=0;x<view_width;x++)
       _data[xy_to_i(x,y)] = val;
   }
 
@@ -740,8 +735,8 @@ class Array2D {
     @param[in]   x    The column to be set
     @param[in] val    The value to set the column to
   */
-  void set_col(xy_t x, const T &val){
-    for(xy_t y=0;y<view_height;y++)
+  void set_col(int64_t x, const T &val){
+    for(int64_t y=0;y<view_height;y++)
       _data[xy_to_i(x,y)] = val;
   }
 
@@ -768,7 +763,7 @@ class Array2D {
     @param[in]     x     Value to multiply array by
   */
   void scale(const double x) {
-    for(i_t i=0;i<size();i++)
+    for(uint32_t i=0;i<size();i++)
       if(!is_no_data(i)){
         _data[i] *= x;
       }

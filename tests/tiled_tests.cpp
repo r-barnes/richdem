@@ -3,6 +3,7 @@
 #include <richdem/common/array2d.hpp>
 #include <richdem/depressions/depressions.hpp>
 #include <richdem/interface.hpp>
+#include <cereal/archives/binary.hpp>
 #include <richdem/tiled/fill_depressions.hpp>
 #include <richdem/tiled/flow_accumulation.hpp>
 #include <richdem/tiled/layout.hpp>
@@ -11,6 +12,8 @@
 #include <cstdint>
 #include <limits>
 #include <random>
+#include <stdexcept>
+#include <sstream>
 #include <type_traits>
 #include <set>
 #include <vector>
@@ -148,6 +151,34 @@ TEST_CASE("Tiles which don't fit together are rejected"){
 }
 
 
+
+TEST_CASE("Tiles which are too large are rejected"){
+  constexpr int64_t max = std::numeric_limits<int32_t>::max();
+  //Would be 1 if truncated to 32 bits
+  CHECK_THROWS_AS(tiled::TileSize(4294967297, 1), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::TileSize(1, 4294967297), std::invalid_argument);
+  CHECK_THROWS_AS(tiled::TileSize(max+1, 1),      std::invalid_argument);
+  CHECK_THROWS_AS(tiled::TileSize(-1, 1),         std::invalid_argument);
+  CHECK_THROWS_AS(tiled::TileSize(1, -1),         std::invalid_argument);
+  CHECK_THROWS_AS(tiled::TileSize(1, 0),          std::invalid_argument);
+  //The dimensions are fine, but the perimeter is too long
+  CHECK_THROWS_AS(tiled::TileSize(max, max),      std::invalid_argument);
+
+  CHECK(tiled::TileSize(max, 1).perimeter()==max);
+  CHECK(tiled::TileSize(max, 2).perimeter()==2*max);
+  CHECK(tiled::TileSize(0, 0).empty());
+  CHECK(tiled::TileSize().empty());
+
+  //Sizes are also checked when they're received from another process
+  std::stringstream ss;
+  {
+    cereal::BinaryOutputArchive out(ss);
+    out(int64_t{4294967297}, int64_t{1});
+  }
+  cereal::BinaryInputArchive in(ss);
+  tiled::TileSize size;
+  CHECK_THROWS_AS(in(size), std::invalid_argument);
+}
 
 TEST_CASE("Perimeters are numbered consistently"){
   for(int width=1;width<6;width++)
