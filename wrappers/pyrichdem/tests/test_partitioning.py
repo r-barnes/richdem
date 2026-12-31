@@ -747,3 +747,57 @@ def test_reference_undirected_divider_edges():
             )
             == expected
         )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_random_forest_against_exhaustive_oracle(objective):
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, True)
+    rng = np.random.default_rng(708)
+    for _ in range(30):
+        G = nx.random_labeled_tree(9, seed=int(rng.integers(2**31)))
+        G.remove_edges_from([list(G.edges)[int(rng.integers(8))]])
+        weights = {v: int(rng.integers(9)) for v in G}
+        nx.set_node_attributes(G, weights, "w")
+        parent = {
+            v: u
+            for component in nx.connected_components(G)
+            for u, v in nx.bfs_edges(G, next(iter(component)))
+        }
+        allowed = {frozenset(e) for e in G.edges if rng.integers(4)}
+        for q in range(2, 3 + len(allowed)):
+            parts = func(G, q, node_weight="w", divider_mask=allowed)
+            masses = [sum(weights[v] for v in p) for p in parts]
+            assert len(parts) == q and set().union(*parts) == set(G)
+            assert sum(map(len, parts)) == len(G)
+            assert all(nx.is_connected(G.subgraph(p)) for p in parts)
+            assert ref.value(objective, masses) == ref.optimum(
+                set(G), parent, weights, q, objective, allowed_edges=allowed
+            )
+
+
+@pytest.mark.parametrize("objective", ["min_max", "max_min"])
+def test_random_edge_weighted_forest(objective):
+    from itertools import combinations
+
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, True)
+    rng = np.random.default_rng(709)
+    for _ in range(30):
+        G = nx.random_labeled_tree(9, seed=int(rng.integers(2**31)))
+        G.remove_edge(*next(iter(G.edges)))
+        nx.set_edge_attributes(G, {e: int(rng.integers(9)) for e in G.edges}, "w")
+        allowed = [e for e in G.edges if rng.integers(4)]
+        for q in range(2, len(allowed) + 3):
+
+            def value(parts):
+                return ref.value(
+                    objective, [G.subgraph(p).size(weight="w") for p in parts]
+                )
+
+            optimum = (min if objective == "min_max" else max)(
+                value(nx.connected_components(nx.restricted_view(G, [], cuts)))
+                for cuts in combinations(allowed, q - 2)
+            )
+            parts = func(G, q, edge_weight="w", divider_mask=allowed)
+            assert len(parts) == q and value(parts) == optimum

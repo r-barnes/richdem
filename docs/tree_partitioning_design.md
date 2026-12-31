@@ -24,8 +24,8 @@ node weights only. Keep the tree contract strict; forest-specific functions
 accept disconnected acyclic undirected graphs. Both reject directed graphs
 and multigraphs, including directed flow trees: the flow orientation is an
 internal representation for the raster API, not an alternative graph input.
-Start forest APIs with node weights; edge weights for min-max/max-min can
-follow. RichDEM graph functions add keyword-only reversible restrictions
+Forest APIs also support edge weights for min-max/max-min. RichDEM graph
+functions add keyword-only reversible restrictions
 without changing the existing unrestricted NetworkX-compatible interface.
 
 ### NetworkX masks
@@ -345,3 +345,17 @@ D4/D6, tiled execution, approximation, and target-weight partitions
 are outside the current scope. NetworkX graph inputs are deliberately
 undirected; raster flow directions retain their physical orientation
 for validation, accumulation certification and divider identification.
+
+## Graph implementation status
+
+The graph namespace delegates single-component node-weighted instances to
+the public functions on the NetworkX fork (all six objectives). The general
+forest solver reuses its greedy probes, interval feasibility oracle, subtree
+fold and additive dominance envelope. Counts are allocated globally across
+roots by dynamic programming; min-max and max-min use summed greedy
+capacities instead. The common integer scaling of finite rational weights
+preserves exact objective comparisons, including for floating inputs.
+This can increase the pseudo-polynomial weight parameter substantially;
+there is no claim of polynomial runtime in the bit length of arbitrary
+floating-point inputs. The fork is currently a required dependency for
+this optional namespace; the native raster path remains to be implemented.

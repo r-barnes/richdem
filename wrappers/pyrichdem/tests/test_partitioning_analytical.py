@@ -239,3 +239,16 @@ def test_known_masked_optima(objective):
         known_optimum=ref.value(objective, [6, 4]),
         divider_mask=dividers,
     )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_known_global_forest_optimum(objective):
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, True)
+    # Exact balance requires allocating three parts to one tree and two
+    # to the other, rather than splitting the requested count equally.
+    G = nx.disjoint_union(nx.path_graph(60), nx.path_graph(40))
+    parts = func(G, 5)
+    assert len(parts) == 5
+    assert all(len(p) == 20 and nx.is_connected(G.subgraph(p)) for p in parts)
+    assert set().union(*parts) == set(G)
