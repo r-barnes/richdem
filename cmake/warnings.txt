@@ -1,0 +1,71 @@
+# Compiler warnings, all of which are errors. Each line has the compilers which a flag is for
+# and then the flag. CMakeLists.txt and wrappers/pyrichdem/setup.py both read this.
+
+any -Werror
+any -Wall
+any -Waddress
+any -Wdeprecated
+any -Wdeprecated-copy
+any -Wdeprecated-copy-dtor
+any -Wdeprecated-declarations
+any -Wimplicit-fallthrough
+any -Wmisleading-indentation
+any -Wmismatched-tags
+any -Wmissing-braces
+any -Wtautological-compare
+any -Wunused
+any -Wunused-but-set-parameter
+any -Wunused-but-set-variable
+any -Wunused-function
+any -Wunused-label
+any -Wunused-local-typedefs
+any -Wunused-parameter
+any -Wunused-result
+any -Wunused-value
+any -Wunused-variable
+
+# Level 1 ignores headers, as Clang does. Otherwise, each file would warn about every
+# constant it includes but doesn't use.
+gcc -Wunused-const-variable=1
+
+# GCC either doesn't have these or includes them in -Wall. Some don't exist in older
+# versions of Clang.
+clang -Wno-unknown-warning-option
+clang -Wambiguous-reversed-operator
+clang -Wbitwise-instead-of-logical
+clang -Wdangling
+clang -Wdeprecated-copy-with-user-provided-copy
+clang -Wdeprecated-dynamic-exception-spec
+clang -Wdeprecated-implementations
+clang -Wdeprecated-redundant-constexpr-static-def
+clang -Wdeprecated-this-capture
+clang -Wenum-compare
+clang -Wgcc-compat
+clang -Wheader-hygiene
+clang -Wimplicitly-unsigned-literal
+clang -Wimport-preprocessor-directive-pedantic
+clang -Wincompatible-function-pointer-types
+clang -Winfinite-recursion
+clang -Wmove
+clang -Wnull-conversion
+clang -Wpacked-non-pod
+clang -Wparentheses
+clang -Wpessimizing-move
+clang -Wself-assign
+clang -Wsemicolon-before-method-body
+clang -Wshift-sign-overflow
+clang -Wstring-concatenation
+clang -Wstring-conversion
+clang -Wtautological-constant-in-range-compare
+clang -Wthread-safety
+clang -Wundefined-var-template
+clang -Wuninitialized
+clang -Wuninitialized-const-reference
+clang -Wunreachable-code-break
+clang -Wunreachable-code-fallthrough
+clang -Wunused-const-variable
+clang -Wunused-exception-parameter
+clang -Wvexing-parse
+
+# These are for information. GCC doesn't consider them to be warnings.
+clang -Wno-error=#pragma-messages

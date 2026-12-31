@@ -25,75 +25,15 @@ set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # Applies to everything built here, but not to projects which link to RichDEM. This has to
 # come before the calls to `add_subdirectory`.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-  add_compile_options(
-    -Wall
-    -Waddress
-    -Wdeprecated
-    -Wdeprecated-copy
-    -Wdeprecated-copy-dtor
-    -Wdeprecated-declarations
-    -Wimplicit-fallthrough
-    -Wmisleading-indentation
-    -Wmismatched-tags
-    -Wmissing-braces
-    -Wtautological-compare
-    -Wunused
-    -Wunused-but-set-parameter
-    -Wunused-but-set-variable
-    -Wunused-function
-    -Wunused-label
-    -Wunused-local-typedefs
-    -Wunused-parameter
-    -Wunused-result
-    -Wunused-value
-    -Wunused-variable
-  )
-  # GCC either doesn't have these or includes them in -Wall
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    add_compile_options(
-      # Some of these don't exist in older versions
-      -Wno-unknown-warning-option
-      -Wambiguous-reversed-operator
-      -Wbitwise-instead-of-logical
-      -Wdangling
-      -Wdeprecated-copy-with-user-provided-copy
-      -Wdeprecated-dynamic-exception-spec
-      -Wdeprecated-implementations
-      -Wdeprecated-redundant-constexpr-static-def
-      -Wdeprecated-this-capture
-      -Wenum-compare
-      -Wgcc-compat
-      -Wheader-hygiene
-      -Wimplicitly-unsigned-literal
-      -Wimport-preprocessor-directive-pedantic
-      -Wincompatible-function-pointer-types
-      -Winfinite-recursion
-      -Wmove
-      -Wnull-conversion
-      -Wpacked-non-pod
-      -Wparentheses
-      -Wpessimizing-move
-      -Wself-assign
-      -Wsemicolon-before-method-body
-      -Wshift-sign-overflow
-      -Wstring-concatenation
-      -Wstring-conversion
-      -Wtautological-constant-in-range-compare
-      -Wthread-safety
-      -Wundefined-var-template
-      -Wuninitialized
-      -Wuninitialized-const-reference
-      -Wunreachable-code-break
-      -Wunreachable-code-fallthrough
-      -Wunused-const-variable
-      -Wunused-exception-parameter
-      -Wvexing-parse
-    )
+    set(RICHDEM_WARNINGS_FOR "any|clang")
   else()
-    # Level 1 ignores headers, as Clang does. Otherwise, each file would warn about every
-    # constant it includes but doesn't use, even those from GDAL.
-    add_compile_options(-Wunused-const-variable=1)
+    set(RICHDEM_WARNINGS_FOR "any|gcc")
   endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS cmake/warnings.txt)
+  file(STRINGS cmake/warnings.txt RICHDEM_WARNINGS REGEX "^(${RICHDEM_WARNINGS_FOR}) ")
+  list(TRANSFORM RICHDEM_WARNINGS REPLACE "^[a-z]+ " "")
+  add_compile_options(${RICHDEM_WARNINGS})
 endif()
 
 add_subdirectory(apps)
@@ -171,7 +111,8 @@ endif()
 if(USE_GDAL AND GDAL_FOUND)
   message(STATUS "Compiling RichDEM with GDAL.")
   target_link_libraries(richdem PUBLIC ${GDAL_LIBRARY})
-  target_include_directories(richdem PUBLIC ${GDAL_INCLUDE_DIR})
+  # SYSTEM since warnings in GDAL's headers mustn't cause errors
+  target_include_directories(richdem SYSTEM PUBLIC ${GDAL_INCLUDE_DIR})
   target_compile_options(richdem PUBLIC -DUSEGDAL)
 else()
   message(WARNING "Compiling RichDEM without GDAL!")

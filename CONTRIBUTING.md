@@ -96,6 +96,10 @@ Building
 RichDEM requires a C++ compiler to build. It is regularly tested with GCC and
 clang. It is not regularly tested with MS Visual Studio.
 
+Compiler warnings are errors, both when using *cmake* and when building the Python package.
+The warnings are listed in `cmake/warnings.txt`. If a new compiler finds something which
+can't be fixed right away, add a line there such as `gcc -Wno-error=some-warning`.
+
 
 
 Contributing
