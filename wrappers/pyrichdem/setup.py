@@ -51,7 +51,8 @@ class build_ext(_build_ext):
         compiler = "msvc" if self.compiler.compiler_type == "msvc" else "unix"
         compile_args = list(COMPILE_ARGS[compiler])
         if compiler == "unix":
-            compile_args += warning_flags(self.compiler.compiler_so)
+            # The C compiler, compiler_so, might be from someone else
+            compile_args += warning_flags(self.compiler.compiler_so_cxx)
         for ext in self.extensions:
             ext.extra_compile_args = compile_args
             ext.extra_link_args = LINK_ARGS[compiler]
