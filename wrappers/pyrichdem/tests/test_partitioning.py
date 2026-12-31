@@ -921,3 +921,33 @@ def test_native_common_positive_power_of_two(objective):
                 q,
                 objective,
             )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_native_cuts_only(objective):
+    func = raster_function(objective)
+    rng = np.random.default_rng(3416)
+    for dirs, nodata, domain in cases():
+        nodes, parent = ref.d8_forest(dirs, nodata, domain)
+        weights = rng.integers(0, 9, dirs.shape, dtype=np.int64) / 4
+        divider = rng.random(dirs.shape) > 0.25
+        roots = len(nodes) - len(parent)
+        for q in range(roots, roots + len(ref.eligible_edges(parent, divider)) + 1):
+            kwargs = dict(
+                nodata=nodata,
+                weights=weights,
+                partition_mask=domain,
+                divider_mask=divider,
+            )
+            full = func(dirs, q, **kwargs)
+            cuts = func(dirs, q, return_labels=False, **kwargs)
+            assert cuts.labels is None
+            assert np.array_equal(cuts.cut_edges, full.cut_edges)
+            assert np.array_equal(cuts.divider_cells, full.divider_cells)
+            assert list(cuts.partition_weights) == list(full.partition_weights)
+            assert (
+                cuts.objective_value
+                == cuts.lower_bound
+                == cuts.upper_bound
+                == full.objective_value
+            )

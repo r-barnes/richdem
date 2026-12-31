@@ -1,6 +1,7 @@
 add_executable(richdem_unittests
   fsm_tests.cpp
   interface_tests.cpp
+  partitioning_tests.cpp
   test_main.cpp
   tests.cpp
   tiled_breach_tests.cpp

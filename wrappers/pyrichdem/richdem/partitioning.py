@@ -9,7 +9,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class PartitionResult:
-    labels: np.ndarray
+    labels: np.ndarray | None
     cut_edges: np.ndarray
     partition_weights: object
     objective_value: object
@@ -81,6 +81,7 @@ def _solve(
     divider_mask,
     divider_mask_mode,
     objective,
+    return_labels,
 ):
     if (
         isinstance(q, (bool, np.bool_))
@@ -102,7 +103,7 @@ def _solve(
         weights = np.require(weights, dtype=dtype, requirements=["C", "A"])
     from . import _partition
 
-    labels, edges, masses, optimum, exponent = _partition.partition(
+    labels, edges, masses, exponent = _partition.partition(
         dirs,
         int(q),
         missing,
@@ -112,6 +113,7 @@ def _solve(
         dividers,
         divider_mask_mode == "exclude",
         objective,
+        return_labels,
     )
     low, high = int(masses.min()), int(masses.max())
     if objective == 0:
@@ -149,7 +151,8 @@ def _entry_point(name, objective, doc):
         partition_mask=None,
         partition_mask_mode="include",
         divider_mask=None,
-        divider_mask_mode="include"
+        divider_mask_mode="include",
+        return_labels=True,
     ):
         return _solve(
             flowdirs,
@@ -161,10 +164,14 @@ def _entry_point(name, objective, doc):
             divider_mask,
             divider_mask_mode,
             objective,
+            return_labels,
         )
 
     partition.__name__ = partition.__qualname__ = name + "_partition_from_d8"
-    partition.__doc__ = doc
+    partition.__doc__ = doc + (
+        "\n\nSet return_labels=False to return cuts and exact partition metadata "
+        "without allocating a label raster."
+    )
     return partition
 
 

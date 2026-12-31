@@ -56,7 +56,8 @@ setuptools.setup(
     ext_modules=[
         Pybind11Extension(
             "richdem._partition", ["src/partition.cpp"],
-            depends=["src/partition_balanced.hpp"],
+            include_dirs=[f"{RICHDEM}/include"],
+            depends=sorted(glob.glob(f"{RICHDEM}/include/richdem/partitioning/*.hpp")),
         ),
         Pybind11Extension(
             "richdem._richdem",

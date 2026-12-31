@@ -91,6 +91,7 @@ rd.min_max_partition_from_d8(
     flowdirs, q, nodata=None, weights=None, *,
     partition_mask=None, partition_mask_mode="include",
     divider_mask=None, divider_mask_mode="include",
+    return_labels=True,
 ) -> PartitionResult
 ```
 
@@ -248,7 +249,8 @@ accumulated cell weights, not the sum of local source weights.
 A named `PartitionResult` exposes:
 
 - `labels`: int32, same shape as flowdirs, positive contiguous labels 1..q,
-  NoData/excluded cells -1, consistent with RichDEM watershed labels. Label
+  NoData/excluded cells -1, consistent with RichDEM watershed labels. When
+  `return_labels=False`, this field is None and no label array is allocated. Label
   numbering is not tied to optimality and is not compared between engines.
 - `cut_edges`: integer array of shape (q-r, 2), each edge
   (upstream flat cell index, downstream flat cell index).
@@ -368,8 +370,8 @@ array, not NetworkX. Both use exact integer threshold search. Min-max
 merges the lightest incoming residuals first; where edges are mandatory,
 their connected groups are treated as single nodes before sorting eligible
 incoming residuals. Max-min closes eligible heavy upstream components,
-then absorbs a closed part into any light root remainder. Both reuse the
-label raster for cut marks and recovery.
+then absorbs a closed part into any light root remainder. Both record only the requested cut edges; max-min reuses residual masses
+for greedy cut recovery. No full-size cut-mark raster is allocated.
 
 The initial kernels accept unit, signed/unsigned integer, and finite
 float32/float64 cell weights, including exact dyadic fractional weights
@@ -383,13 +385,14 @@ are implemented. No accumulation-specific dispatch
 is needed for the general greedy threshold tests. The balanced-objective
 solvers also contract light subtrees, regardless of the source of the weights.
 
-For N raster cells and n selected cells, arrays use about 4N bytes for
-parents, 4n for the traversal, 8N for residuals, 4N for output labels,
-and another 8N only when fractional weights require scaling. Contiguous
+For N raster cells and n selected cells, the solver uses about 4N bytes for
+parents, 4n for the traversal, 8N for residuals, and another 8N only when
+fractional weights require scaling. Optional 4N output labels are allocated
+after the solver's residual and weight workspace is destroyed. Contiguous
 integer and integer-valued floating-point inputs are read directly. Min-max with
 mandatory edges needs another 8N for group membership, plus temporary
 storage for the largest contracted degree. Add the input arrays and O(q)
-result metadata. The unrestricted unit case is approximately 21 bytes per
+result metadata. The unrestricted unit case is approximately 17 bytes per
 cell including uint8 input; these are allocation estimates, not measured
 billion-cell resource guarantees. Both unrestricted greedy probes take
 O(N) time per threshold (constant D8 degree). Min-max with contraction
@@ -455,3 +458,68 @@ accumulated comb with q=7 (non-perfect balance) completed all six objectives
 in under 0.4 s each in a preliminary run. These synthetic cases are not a
 real DEM performance guarantee. In particular, general nontrivial range
 and additive DP scaling needs further testing.
+
+## C++ and cuts-only results
+
+The public header `<richdem/partitioning/partitioning.hpp>` is header-only
+C++20 and has no Python or NumPy dependency. The native raster binding calls
+this same core. It exposes `richdem::partition_tree`,
+`richdem::partition_forest`, and `richdem::partition_from_d8` with the six
+values of `richdem::PartitionObjective`. The tree and forest interfaces
+accept an undirected edge list with vertex indices 0..n-1, optional node
+weights, and optional reversible domain and divider masks. The strict tree
+interface rejects disconnected input and disconnected selected domains;
+the forest interface optimizes globally across its components. Both reject
+cycles, duplicate edges and self-loops. For graph inputs, divider mask
+indices refer to the original undirected edge list, not an arbitrarily
+chosen root or endpoint. In rasters, divider eligibility still refers to
+the downstream vertex. Sparse C++ masks are sorted spans; dense C++ masks
+are contiguous bool spans. Callers retain ownership of input memory.
+
+For example (unit weights, cuts-only):
+
+```cpp
+#include <richdem/partitioning/partitioning.hpp>
+
+std::vector<richdem::PartitionEdge> edges{{0,1}, {1,2}, {2,3}};
+auto result = richdem::partition_tree(
+    4, edges, 2, richdem::PartitionObjective::min_range,
+    {}, {}, {}, false);
+// result.cut_edges: one oriented edge; result.labels: empty
+// result.partition_weights: {2,2}; result.weight_exponent: 0
+```
+
+Use `std::span<const T>(weights)` for supplied weights. The C++ result
+represents original part weights exactly as integer values multiplied by
+2^weight_exponent; it does not currently materialize a separate rational
+objective-value field. The Python wrapper restores original units and
+computes exact objective values and bounds as before. Cut edges for graph
+inputs are oriented according to an internal rooting, not caller edge
+orientation. For D8 inputs they retain their upstream-to-downstream
+orientation. The C++ raster function takes a contiguous uint8 direction
+span, row and column counts, and optional typed weight span.
+
+Every Python raster objective accepts `return_labels=False`. The resulting
+`PartitionResult` still contains cut edges, unique downstream dividers,
+part weights and exact objective bounds, but labels is None. Full labels
+remain the default. The solver's candidate evaluation maintains only
+cut-edge membership and active cut ancestors (O(q) metadata, no new
+cell-sized marks or labels). A final label array, if requested, is allocated
+after the solver workspace is released and transferred to NumPy without a
+copy. General DP states and traceback still require instance-dependent
+storage. Inputs must not be mutated concurrently during the native call.
+
+On a 100-million-cell unit path with q=100, min-max took 10.92 s with
+labels omitted and 12.24 s with labels returned. Peak process RSS was about
+1,680,500 KiB in both cases, versus approximately 2,071,200 KiB in the
+previous implementation. The cuts-only result avoids retaining the
+400,000,000-byte label array. The unrestricted unit baseline at one billion
+cells is approximately 17 GB, rather than 21 GB; weighted input with
+64-bit integral values is approximately 25 GB including inputs, or 33 GB
+with min-max mandatory-group arrays. These remain estimates for large
+arrays, not DP memory guarantees.
+
+The C++ tests in `tests/partitioning_tests.cpp` exercise all six objectives
+against independently enumerated cut sets on small undirected forests,
+including masks and exact weights, and analytical high-degree trees.
+The Python tests compare every cuts-only result to its full-label result.

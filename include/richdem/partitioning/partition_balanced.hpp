@@ -1,4 +1,4 @@
-// Included by partition.cpp, inside its anonymous namespace.
+// Internal implementation included by partitioning.hpp.
 // Exact objective comparisons for uint64 masses without platform-specific
 // 128-bit types. Products of two uint64 values and their bounded sums fit.
 struct Wide {
@@ -36,21 +36,6 @@ struct Wide {
     }
 };
 
-struct Candidate {
-    std::vector<Index> cuts;
-    std::vector<Weight> masses;
-    Candidate(const py::tuple& result) {
-        auto edges = result[1].cast<py::array_t<Index>>();
-        const auto* p = edges.data();
-        for (py::ssize_t i = 0; i < edges.shape(0); ++i) cuts.push_back(p[2 * i]);
-        auto a = result[2].cast<py::array_t<Weight>>();
-        masses.assign(a.data(), a.data() + a.size());
-    }
-    Weight min() const { return *std::min_element(masses.begin(), masses.end()); }
-    Weight max() const { return *std::max_element(masses.begin(), masses.end()); }
-    Weight spread() const { return max() - min(); }
-};
-
 // Shared postorder fold for both DPs. Light subtrees cannot contain a
 // closed component, so their whole mass is incorporated into their parent.
 // The virtual forest root is never a component: every real root is closed.
@@ -61,14 +46,16 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
     // already processed child needs a live partial table. Parent links
     // permit a stackless traversal, even on billion-cell paths.
     auto children = [&](Index v, auto visit) {
-        for (int d = 1; d <= 8; ++d) {
-            Index c = g.neighbor(v, d);
-            if (c != root && g.parent[c] == v && s.residual[c] >= lower)
-                visit(c);
-        }
+        g.children(v, [&](Index c) {
+            if (s.residual[c] >= lower) visit(c);
+        });
     };
     auto key = [&](Index v) { return std::pair{s.residual[v], v}; };
     auto next_child = [&](Index v, Index previous) {
+        if (!g.dirs) {
+            Index c = previous == root ? s.first_child[v] : s.next_sibling[previous];
+            return c != root && s.residual[c] >= lower ? c : root;
+        }
         Index next = root;
         children(v, [&](Index c) {
             if ((previous == root || key(c) < key(previous))
@@ -103,7 +90,7 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
                 Table parent = it == partial.end() ? initial(mass) : std::move(it->second.second);
                 if (it != partial.end()) partial.erase(it);
                 mass += s.residual[v];
-                table = merge(parent, table, mass, v, true, s.dividers.selected(p));
+                table = merge(parent, table, mass, v, true, g.can_cut(v));
                 if (table.empty()) return {};
                 Index next = next_child(p, v);
                 if (next != root) {
@@ -283,7 +270,7 @@ struct Balance {
     Candidate witness(Weight L, Weight U) {
         std::vector<Index> cuts;
         if (!window(L, U, &cuts)) throw std::logic_error("window witness missing");
-        return Candidate(s.finish_cuts(cuts));
+        return s.measure(std::move(cuts));
     }
     Candidate maxdev(const Candidate& a, const Candidate& b) {
         Candidate incumbent = dev(a) <= dev(b) ? a : b;
@@ -330,16 +317,12 @@ struct Balance {
     Candidate additive(const Candidate& incumbent, bool squared);
 };
 
-py::tuple Solver::balanced(int objective) {
-    auto result = solve(true);
-    Candidate a(result);
+inline Candidate Solver::balanced(int objective) {
+    Candidate a = solve(true);
     // Integer masses differing by at most one minimize all objectives.
-    if (a.spread() <= 1) return result;
-    result = py::tuple();
-    result = solve(false);
-    Candidate b(result);
-    if (b.spread() <= 1) return result;
-    result = py::tuple();
+    if (a.spread() <= 1) return a;
+    Candidate b = solve(false);
+    if (b.spread() <= 1) return b;
     // No contracted adjacency is needed during the general DP.
     std::vector<Index>().swap(owner);
     std::vector<Index>().swap(member_next);
@@ -350,11 +333,26 @@ py::tuple Solver::balanced(int objective) {
         if (g.parent[v] != root) residual[g.parent[v]] += residual[v];
         else outlets.push_back(v);
     }
+    if (!g.dirs) {
+        first_child.assign(g.n, root);
+        next_sibling.assign(g.n, root);
+        std::vector<Index> children;
+        for (Index v : g.order) {
+            children.clear();
+            g.children(v, [&](Index c) { children.push_back(c); });
+            std::sort(children.begin(), children.end(), [&](Index x, Index y) {
+                return std::pair{residual[x], x} > std::pair{residual[y], y};
+            });
+            if (!children.empty()) first_child[v] = children.front();
+            for (size_t i = 1; i < children.size(); ++i)
+                next_sibling[children[i - 1]] = children[i];
+        }
+    }
     Balance balance(*this, a, b);
     Candidate best = balance.maxdev(a, b);
     if (objective == 3) best = balance.range(a, b, best);
     else if (objective >= 4) best = balance.additive(best, objective == 5);
-    return finish_cuts(best.cuts);
+    return best;
 }
 
 // Sparse exact additive DP. For fixed q and W, minimizing sum of
@@ -537,10 +535,10 @@ struct Additive {
             stack.push_back(link.a);
             stack.push_back(link.b);
         }
-        return Candidate(s.finish_cuts(cuts));
+        return s.measure(std::move(cuts));
     }
 };
 
-Candidate Balance::additive(const Candidate& incumbent, bool squared) {
+inline Candidate Balance::additive(const Candidate& incumbent, bool squared) {
     return Additive(*this, incumbent, squared).solve(incumbent);
 }

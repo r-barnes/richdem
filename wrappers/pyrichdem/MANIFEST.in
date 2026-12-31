@@ -4,5 +4,3 @@ recursive-include lib/richdem/include/cereal *
 recursive-include lib/richdem/src *.cpp *.h
 
 recursive-include tests *.py
-
-include src/partition_balanced.hpp
