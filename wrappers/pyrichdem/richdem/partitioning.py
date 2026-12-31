@@ -1,0 +1,169 @@
+"""Direct D8 partitioning. The native kernels do not materialize graphs."""
+
+from dataclasses import dataclass
+from fractions import Fraction
+from numbers import Integral
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class PartitionResult:
+    labels: np.ndarray
+    cut_edges: np.ndarray
+    partition_weights: object
+    objective_value: object
+    lower_bound: object
+    upper_bound: object
+
+    @property
+    def divider_cells(self):
+        return np.unique(self.cut_edges[:, 1])
+
+
+def _mask(mask, mode, shape):
+    if mode not in ("include", "exclude"):
+        raise ValueError("mask mode must be 'include' or 'exclude'")
+    if mask is None:
+        return None
+    a = np.asarray(mask)
+    if a.dtype.kind == "b":
+        if a.shape != shape:
+            raise ValueError("boolean mask must match flowdirs")
+        return np.require(a, requirements=["C", "A"])
+    if a.ndim != 1 or (a.size and a.dtype.kind not in "iu"):
+        raise ValueError("sparse mask must contain flat integer indices")
+    if a.size and (a.min() < 0 or a.max() >= shape[0] * shape[1]):
+        raise ValueError("sparse mask index out of bounds")
+    return np.unique(a.astype(np.uint32))
+
+
+def _directions(flowdirs, nodata):
+    a = np.asarray(flowdirs)
+    if a.ndim != 2 or not a.size or a.size > np.iinfo(np.int32).max:
+        raise ValueError(
+            "flowdirs must be a nonempty 2D array with at most INT32_MAX cells"
+        )
+    if a.dtype.kind not in "iuf":
+        raise ValueError("flowdirs must be numeric")
+    # The usual uint8 case needs no conversion. General inputs are
+    # normalized in small blocks; invalid excluded cells are ignored.
+    if a.dtype == np.uint8 and (
+        nodata is None or (isinstance(nodata, Integral) and 0 <= nodata <= 255)
+    ):
+        return np.require(a, requirements=["C", "A"]), (
+            -1 if nodata is None else int(nodata)
+        )
+    out = np.empty(a.shape, dtype=np.uint8)
+    for source, target in np.nditer(
+        [a, out],
+        flags=["external_loop", "buffered"],
+        order="C",
+        op_flags=[["readonly"], ["writeonly"]],
+        buffersize=65536,
+    ):
+        valid = (source >= 0) & (source <= 8) & (source == np.floor(source))
+        target[:] = 254
+        target[valid] = source[valid]
+        if nodata is not None:
+            missing = np.isnan(source) if np.isnan(nodata) else source == nodata
+            target[missing] = 255
+    return out, 255
+
+
+def _solve(
+    flowdirs,
+    q,
+    nodata,
+    weights,
+    partition_mask,
+    partition_mask_mode,
+    divider_mask,
+    divider_mask_mode,
+    minimize_max,
+):
+    if (
+        isinstance(q, (bool, np.bool_))
+        or not isinstance(q, Integral)
+        or not 1 <= q <= np.iinfo(np.int32).max
+    ):
+        raise ValueError("q must be a positive integer")
+    dirs, missing = _directions(flowdirs, nodata)
+    domain = _mask(partition_mask, partition_mask_mode, dirs.shape)
+    dividers = _mask(divider_mask, divider_mask_mode, dirs.shape)
+    if weights is not None:
+        weights = np.asarray(weights)
+        if weights.shape != dirs.shape or weights.dtype.kind not in "iuf":
+            raise ValueError("weights must be a numeric array matching flowdirs")
+        dtype = weights.dtype.newbyteorder("=")
+        if dtype == np.float16:
+            dtype = np.dtype(np.float32)
+        weights = np.require(weights, dtype=dtype, requirements=["C", "A"])
+    from . import _partition
+
+    labels, edges, masses, optimum, exponent = _partition.partition(
+        dirs,
+        int(q),
+        missing,
+        weights,
+        domain,
+        partition_mask_mode == "exclude",
+        dividers,
+        divider_mask_mode == "exclude",
+        minimize_max,
+    )
+    if exponent < 0:
+        scale = 1 << -exponent
+        masses = [Fraction(int(w), scale) for w in masses]
+        optimum = Fraction(optimum, scale)
+    return PartitionResult(labels, edges, masses, optimum, optimum, optimum)
+
+
+def min_max_partition_from_d8(
+    flowdirs,
+    q,
+    nodata=None,
+    weights=None,
+    *,
+    partition_mask=None,
+    partition_mask_mode="include",
+    divider_mask=None,
+    divider_mask_mode="include"
+):
+    """Minimize the largest connected part weight over an induced D8 forest."""
+    return _solve(
+        flowdirs,
+        q,
+        nodata,
+        weights,
+        partition_mask,
+        partition_mask_mode,
+        divider_mask,
+        divider_mask_mode,
+        True,
+    )
+
+
+def max_min_partition_from_d8(
+    flowdirs,
+    q,
+    nodata=None,
+    weights=None,
+    *,
+    partition_mask=None,
+    partition_mask_mode="include",
+    divider_mask=None,
+    divider_mask_mode="include"
+):
+    """Maximize the smallest connected part weight over an induced D8 forest."""
+    return _solve(
+        flowdirs,
+        q,
+        nodata,
+        weights,
+        partition_mask,
+        partition_mask_mode,
+        divider_mask,
+        divider_mask_mode,
+        False,
+    )

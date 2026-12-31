@@ -801,3 +801,17 @@ def test_random_edge_weighted_forest(objective):
             )
             parts = func(G, q, edge_weight="w", divider_mask=allowed)
             assert len(parts) == q and value(parts) == optimum
+
+
+@pytest.mark.parametrize("objective", ["min_max", "max_min"])
+def test_native_exact_weight_overflow(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 0]], dtype=np.uint8)
+    with pytest.raises(OverflowError):
+        func(dirs, 1, weights=np.array([[2**63, 2**63]], dtype=np.uint64))
+    with pytest.raises(OverflowError):
+        func(dirs, 1, weights=np.array([[1.0, np.nextafter(0.0, 1.0)]]))
+    # Excluded cells do not enter validation or exact scaling.
+    result = func(dirs, 1, partition_mask=[1], weights=np.array([[np.nan, 3.0]]))
+    assert result.objective_value == 3
+    assert result.labels.tolist() == [[-1, 1]]

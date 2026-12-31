@@ -358,4 +358,42 @@ preserves exact objective comparisons, including for floating inputs.
 This can increase the pseudo-polynomial weight parameter substantially;
 there is no claim of polynomial runtime in the bit length of arbitrary
 floating-point inputs. The fork is currently a required dependency for
-this optional namespace; the native raster path remains to be implemented.
+this optional namespace; the native path is independent of it.
+
+## Native implementation status
+
+The initial direct C++ min-max and max-min kernels use a compact parent
+array, a leaf-to-root topological order, and a reusable residual-weight
+array, not NetworkX. Both use exact integer threshold search. Min-max
+merges the lightest incoming residuals first; where edges are mandatory,
+their connected groups are treated as single nodes before sorting eligible
+incoming residuals. Max-min closes eligible heavy upstream components,
+then absorbs a closed part into any light root remainder. Both reuse the
+label raster for cut marks and recovery.
+
+The initial kernels accept unit, signed/unsigned integer, and finite
+float32/float64 cell weights, including exact dyadic fractional weights
+whose common integer scaling and sum fit uint64. Overflow raises
+OverflowError; wider exact arithmetic remains to be implemented. The
+other four native objectives remain pending. Neither initial kernel has
+an accumulation-specific dispatch because its greedy threshold test works
+for general nonnegative weights.
+
+For N raster cells and n selected cells, arrays use about 4N bytes for
+parents, 4n for the traversal, 8N for residuals, 4N for output labels,
+and another 8N for converted weights when supplied. Min-max with
+mandatory edges needs another 8N for group membership, plus temporary
+storage for the largest contracted degree. Add the input arrays and O(q)
+result metadata. The unrestricted unit case is approximately 21 bytes per
+cell including uint8 input; these are allocation estimates, not measured
+billion-cell resource guarantees. Both unrestricted greedy probes take
+O(N) time per threshold (constant D8 degree). Min-max with contraction
+additionally sorts the eligible incoming weights of each group.
+
+A local single-threaded synthetic-path benchmark (uint8 directions, unit
+weights, q=100, 100 million valid cells) completed in 10.75 seconds for
+min-max and 3.16 seconds for max-min, with 2,071,212 KiB peak process RSS
+for the run. The input is constructed with `np.full((1, 100_000_000), 5,
+np.uint8)` and its last direction set to zero. This is an easy instance
+with an exactly attainable mean, not a performance guarantee for branched
+DEMs, accumulated weights, or 1 billion cells.

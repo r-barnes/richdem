@@ -28,10 +28,18 @@ import numpy as np
 from . import _richdem
 from ._richdem import Depression, Depressions
 from .plot import show
+from .partitioning import (
+    PartitionResult,
+    min_max_partition_from_d8,
+    max_min_partition_from_d8,
+)
 
 __version__: str = _richdem.version
 
 __all__ = [
+    "PartitionResult",
+    "min_max_partition_from_d8",
+    "max_min_partition_from_d8",
     "NO_VALUE",
     "OCEAN",
     "Depression",
