@@ -402,3 +402,23 @@ TEST_CASE("Partitioning: interacting merges on a weighted star") {
         CHECK(score(code, actual) == score(code, expected));
     }
 }
+
+TEST_CASE("Partitioning: a component price can certify intermediate tied counts") {
+    using namespace partition_detail;
+    // At q=8 and W=12 each disjoint pair costs 4 in positive scaled
+    // deviation, or 2 in extra sum of squares. At that component price
+    // any mixture of pairs and singletons is optimal.
+    std::vector<uint8_t> dirs(12, 5);
+    dirs.back() = 0;
+    Topology g(dirs, 1, dirs.size(), -1, {}, {});
+    Weights w(g, std::span<const Weight>{});
+    for (bool square : {false, true}) {
+        Solver s(g, w, 8, square ? PartitionObjective::min_sum_squared_dev
+                                : PartitionObjective::min_total_abs_dev);
+        s.outlets.push_back(11);
+        auto result = ComponentPrice(s, square).solve();
+        REQUIRE(result.cuts.size() == 7);
+        std::sort(result.masses.begin(), result.masses.end());
+        CHECK(result.masses == std::vector<Weight>{1,1,1,1,2,2,2,2});
+    }
+}

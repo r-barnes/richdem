@@ -595,6 +595,39 @@ sum and hence total absolute deviation. This skips the additive DP,
 including for every three-part partition where one sign occurs at
 most once.
 
+**A price certificate for the additive objectives.** Fix the requested q
+even when evaluating partitions with a different count k. Use the cost C
+given by the sum of x² or the sum of max(qx−W, 0) over all parts. These
+costs have the desired minimizers at q. For any nonnegative price p,
+the minimum of C + pk over all feasible counts, minus pq, is a lower
+bound on the optimum at q. A minimizing partition with q parts proves
+equality.
+
+The price probe is a smaller tree DP. It never indexes a table by
+count. Each state includes the cost of the open part and pays the price
+only on closure. Keeping an edge adds the marginal cost of joining the
+two open masses. Closing a child uses its cheapest state. A lighter open
+mass with no higher cost dominates a heavier one, since every subsequent
+merge penalty is nondecreasing in either argument. Counts and traceback
+links record one witness. At a price tie, removing a cut whose merge
+penalty equals p preserves optimality. Postorder lets each component
+receive all such child merges before considering its own cut.
+
+As p increases, an optimal count cannot increase. This follows by adding
+the optimality inequalities at two different prices. Bracket q, then
+probe the intersection of the two affine costs, using an exact integer
+numerator and denominator. A count can be skipped. If the probes or
+tie recovery do not produce q parts, the original exact solver runs.
+
+This shortcut is attempted for at least eight parts and ten active
+vertices. The solver skips sparse domains with more than twice as many
+indexed positions as active vertices and checks integer bounds before
+the first probe. With n active vertices, B = W max(n,W) bounds both C
+and every price numerator. The denominator is at most n, so 2nB bounds
+every scaled cost. A probe abandons wide frontiers or excessive traceback
+storage, and the search makes at most twelve probes. These limits affect
+only performance. No truncated table supplies a certificate.
+
 For q ≥ 8 the additive objectives skip the preliminary interval DP.
 They can start with any feasible cost ceiling, using the refined
 partition when available and otherwise a greedy witness. The cutoff
@@ -813,6 +846,35 @@ Times are local measurements on a shared machine and vary across runs.
 | Range | 300 | 210 | 120 | 118 / 103 | 862.6 / 344.4 | 520.9 / 428.6 |
 | Total abs. deviation | 300 | 210 | 30 | 30 / 30 | 352.3 / 224.5 | 516.3 / 247.7 |
 | Squared deviation | 300 | 210 | 30 | 30 / 30 | 260.7 / 185.8 | 504.0 / 237.0 |
+
+### Component price benchmarks against 67d4a4d
+
+Same weighted tree generator, paired CPU measurements and allocation
+method as above. The DP column counts only entries into the full
+count-indexed additive solver. The price probes use their own smaller
+tree DP. Every paired objective agreed.
+
+| Objective | n | q | Trees | Full cost DP before / after | CPU ms before / after | Speedup | Peak heap KiB before / after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Total abs. | 100 | 25 | 100 | 100 / 1 | 102.202 / 31.8393 | 3.21× | 24.1 / 15.1 |
+| Squared | 100 | 25 | 100 | 100 / 0 | 41.6337 / 16.8953 | 2.46× | 26.0 / 15.1 |
+| Total abs. | 100 | 50 | 100 | 100 / 5 | 56.7993 / 19.689 | 2.88× | 37.3 / 14.8 |
+| Squared | 100 | 50 | 100 | 100 / 0 | 46.8417 / 17.007 | 2.75× | 41.2 / 15.6 |
+| Total abs. | 100 | 70 | 100 | 100 / 0 | 59.7283 / 12.5023 | 4.78× | 46.3 / 13.8 |
+| Squared | 100 | 70 | 100 | 100 / 1 | 83.346 / 18.9287 | 4.40× | 51.0 / 14.2 |
+| Total abs. | 300 | 75 | 30 | 30 / 0 | 158.134 / 21.3857 | 7.39× | 143.7 / 37.8 |
+| Squared | 300 | 75 | 30 | 30 / 0 | 179.686 / 25.7073 | 6.99× | 179.4 / 52.3 |
+| Total abs. | 300 | 150 | 30 | 30 / 1 | 185.143 / 29.4283 | 6.29× | 203.0 / 44.3 |
+| Squared | 300 | 150 | 30 | 30 / 0 | 208.246 / 26.9697 | 7.72× | 209.9 / 39.4 |
+| Total abs. | 300 | 210 | 30 | 30 / 1 | 168.52 / 20.615 | 8.17× | 247.7 / 50.2 |
+| Squared | 300 | 210 | 30 | 30 / 0 | 228.976 / 22.0603 | 10.38× | 237.0 / 42.3 |
+| Total abs. | 1000 | 500 | 6 | 6 / 0 | 635.047 / 34.064 | 18.64× | 1219.2 / 137.0 |
+| Squared | 1000 | 500 | 6 | 6 / 0 | 668.004 / 37.4513 | 17.84× | 1320.7 / 137.1 |
+
+Across the 780 additive solves at n = 100 and 300, the paired CPU totals
+were 1519.26 / 263.03 ms (5.78×) this round. Directly comparing 6b4a4ef
+to the same new implementation on those inputs gave 4054.29 / 404.15 ms (10.03×).
+The 1,000-vertex extension is excluded from both totals.
 
 ### Weighted raster benchmarks against a4cf278
 

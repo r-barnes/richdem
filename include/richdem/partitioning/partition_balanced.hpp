@@ -763,6 +763,145 @@ inline Candidate Solver::balanced(int objective) {
     return best;
 }
 
+// Price each finished component at a common rate. If a variable-count
+// optimum has q parts, subtracting that constant charge proves optimality
+// at q. Only open mass and cost are needed as optimization coordinates.
+struct ComponentPrice {
+    Solver& s;
+    bool square;
+    struct State {
+        Weight mass, cost;
+        Index count, trace;
+    };
+    using Table = std::vector<State>;
+    struct Link { Index a, b, edge; };
+    std::vector<Link> links;
+    Weight fee, scale;
+    ComponentPrice(Solver& solver, bool squared) : s(solver), square(squared) {}
+
+    Weight penalty(Weight x) const {
+        if (square) return x * x;
+        Weight u = x * s.q;
+        return u > s.weights.total ? u - s.weights.total : 0;
+    }
+
+    Table merge(const Table& a, const Table& b, Index edge, bool keep, bool cut) {
+        Table out;
+        auto add = [&](const State& x, const State& y, bool split) {
+            s.g.poll();
+            Weight m = x.mass + (split ? 0 : y.mass);
+            Weight c = x.cost + y.cost + (split ? fee :
+                scale * (penalty(m) - penalty(x.mass) - penalty(y.mass)));
+            Index k = x.count + y.count + split;
+            // A lighter open mass with no greater cost wins for every
+            // continuation, since future merge penalties only increase.
+            for (const auto& z : out)
+                if (z.mass <= m && z.cost <= c) return;
+            std::erase_if(out, [&](auto& z) { return z.mass >= m && z.cost >= c; });
+            Index id = static_cast<Index>(links.size());
+            links.push_back({x.trace, y.trace, split ? edge : root});
+            out.push_back({m, c, k, id});
+        };
+        // Closing the child makes its open mass irrelevant.
+        auto cheapest = std::min_element(b.begin(), b.end(),
+            [](const State& x, const State& y) { return x.cost < y.cost; });
+        for (const auto& x : a) {
+            if (cut) add(x, *cheapest, true);
+            if (keep) for (const auto& y : b) {
+                add(x, y, false);
+                if (out.size() > 64 || links.size() > 12 * s.g.order.size()) return {};
+            }
+        }
+        return out;
+    }
+
+    // At a breakpoint a finer optimum may also certify q. Undo cuts
+    // whose penalty is exactly the saved component price, updating the
+    // receiving mass after every join.
+    Candidate witness(State z) {
+        std::vector<Index> cuts, stack{z.trace};
+        while (!stack.empty()) {
+            s.g.poll();
+            Index i = stack.back();
+            stack.pop_back();
+            if (!i) continue;
+            auto l = links[i];
+            if (l.edge != root) cuts.push_back(l.edge);
+            stack.push_back(l.a);
+            stack.push_back(l.b);
+        }
+        if (z.count > s.q) {
+            std::vector<Index> part(s.g.n, root);
+            std::vector<Weight> mass(s.g.n);
+            for (Index v : cuts) part[v] = v;
+            for (auto it = s.g.order.rbegin(); it != s.g.order.rend(); ++it) {
+                s.g.poll();
+                Index v = *it, p = s.g.downstream(v);
+                if (p == root) part[v] = v;
+                else if (part[v] == root) part[v] = part[p];
+                mass[part[v]] += s.weights[v];
+            }
+            cuts.clear();
+            for (Index v : s.g.order) {
+                s.g.poll();
+                Index p = s.g.downstream(v);
+                if (p == root || part[v] != v) continue;
+                Weight x = mass[v], &y = mass[part[p]];
+                if (z.count > s.q && scale * (penalty(x + y) - penalty(x) - penalty(y)) == fee) {
+                    y += x;
+                    --z.count;
+                } else cuts.push_back(v);
+            }
+        }
+        if (z.count != s.q) return {};
+        return s.measure(std::move(cuts));
+    }
+
+    Candidate solve() {
+        // With B = W max(W,n), every unpriced cost and price numerator
+        // is at most B. The denominator and count are at most n, so
+        // 2nB bounds scaled costs, including all component charges.
+        const Weight W = s.weights.total, n = s.g.order.size();
+        if (n < 10 || n > UINT32_MAX / 16 || s.q < 8 || s.g.n > 2 * n || W > UINT32_MAX ||
+            std::max(W, n) * W > UINT64_MAX / n / 2) return {};
+        const Weight limit = square ? W * W : W;
+        fee = square ? (W / s.q) * (W / s.q) : W / 2;
+        scale = 1;
+        State more{}, less{};
+        for (int step = 0; step < 12; ++step) {
+            links.clear();
+            links.push_back({0, 0, root});
+            auto table = fold<Table>(s, 0, [&](Weight w) {
+                return Table{{w, scale * penalty(w), 0, 0}};
+            }, [&](const Table& a, const Table& b, Weight, Index edge, bool keep, bool cut) {
+                return merge(a, b, edge, keep, cut);
+            });
+            if (table.empty()) return {};
+            auto z = table.back();
+            if (z.count == s.q) return witness(z);
+            z.cost = (z.cost - fee * z.count) / scale;
+            if (z.count > s.q) more = z;
+            else less = z;
+            if (less.count && more.count) {
+                // Probe the intersection of the two affine costs.
+                // At a repeated price the chosen count can jump over q.
+                Weight next = less.cost - more.cost;
+                Weight den = more.count - less.count;
+                if (fee * den == next * scale) return witness(z);
+                fee = next;
+                scale = den;
+            } else if (less.count) {
+                if (!fee) break;
+                fee /= 2;
+            } else {
+                if (fee >= limit) break;
+                fee = std::min(limit, fee * 2 + 1);
+            }
+        }
+        return {};
+    }
+};
+
 // Sparse exact additive DP. For fixed q and W, minimizing sum of
 // squared deviations from floor(W/q) is equivalent to using the true
 // mean. For L1 it suffices to minimize positive scaled deviations.
@@ -971,6 +1110,8 @@ struct Additive {
         // Signed deviations sum to zero. Their positive sum bounds the
         // largest absolute deviation. Only a proven lower bound suffices.
         if (!squared && E == balance.deviation_bound) return incumbent;
+        auto trial = ComponentPrice{s, squared}.solve();
+        if (!trial.masses.empty()) return trial;
         auto result = fold<Table>(s, L,
             [&](Weight x) { return initial(x); },
             [&](const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {
