@@ -25,8 +25,51 @@ accept disconnected acyclic undirected graphs. Both reject directed graphs
 and multigraphs, including directed flow trees: the flow orientation is an
 internal representation for the raster API, not an alternative graph input.
 Start forest APIs with node weights; edge weights for min-max/max-min can
-follow. The reversible graph restriction/partition interface remains to be
-clarified separately; do not introduce directed graph APIs to represent it.
+follow. RichDEM graph functions add keyword-only reversible restrictions
+without changing the existing unrestricted NetworkX-compatible interface.
+
+### NetworkX masks
+
+All graph objectives accept the same independent mask modes as the raster
+entry points. For example:
+
+```python
+richdem.networkx.min_max_tree_partition(
+    T, q, node_weight="weight",
+    partition_mask=excluded_nodes, partition_mask_mode="exclude",
+    divider_mask=permitted_edges, divider_mask_mode="include",
+)
+```
+
+- `partition_mask` is a collection of arbitrary graph node labels.
+  The selected nodes induce the domain; excluded nodes and their incident
+  edges are absent from the partition problem.
+- `divider_mask` is a collection of two-endpoint graph edges (not
+  downstream vertices, because graph input is undirected). The edges
+  (u, v) and (v, u) designate the same edge. Treat labels as hashable,
+  without assuming numeric IDs or a sortable label type. An unselected
+  divider edge must be kept, not deleted.
+- Both modes are "include" by default or "exclude"; None means
+  unrestricted regardless of mode. Empty inclusion selects nothing;
+  empty exclusion selects everything. Duplicate nodes and edges are
+  idempotent. A listed edge outside the selected domain has no effect
+  provided it is an edge of the original graph. Raise NetworkXError for
+  unknown node labels, nonexistent/malformed edges, invalid modes and
+  infeasible q. Do not modify the caller's graph or masks.
+- The input to the tree API must be a tree and its induced domain must
+  remain a nonempty tree; if excluding vertices creates multiple trees,
+  call the corresponding forest API. The forest API accepts a nonempty
+  undirected forest, including a single tree. If the induced domain has
+  r trees and e eligible edges, exactly q parts are feasible for
+  r <= q <= r+e. Optimize globally, returning the original node labels.
+- The unrestricted API retains existing NetworkX weight and return
+  conventions. Node-weighted restrictions admit exact mandatory-edge
+  contraction, as described below. For edge-weighted min-max/max-min,
+  contracted internal edges contribute fixed part weight, while
+  eligible edges contribute weight only if kept. The quotient may need
+  both node and edge masses internally; do not discard either or call
+  the unmodified public node-only/edge-only solver on a lossy quotient.
+  The edge-weighted restriction is a separate correctness requirement.
 
 Dependencies are layered: native RichDEM remains NumPy-only on the Python
 side; using the graph namespace requires NetworkX. Use the fork's general
@@ -125,8 +168,9 @@ six objectives and their optimality bounds are preserved.
 Contraction can therefore reuse the unmodified general NetworkX-compatible
 tree/forest solvers, with the original eligible edges retained for reporting.
 A native solver may instead enforce the mandatory merges during traversal
-if that reduces memory. No additional graph API parameters are needed for
-the general algorithms. Contraction can be done in linear time; the quotient
+if that reduces memory. The RichDEM graph masks use the same contraction
+for node-weighted cases; the underlying general NetworkX algorithms need no
+mask-specific changes. Contraction can be done in linear time; the quotient
 can be much smaller, but the output labels still cover all included cells.
 
 A divider mask alone does not change the original node weights or W. If a

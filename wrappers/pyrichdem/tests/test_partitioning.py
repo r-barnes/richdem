@@ -601,3 +601,149 @@ def test_fractional_graph_weights(objective, forest):
             assert ref.value(objective, masses) == ref.optimum(
                 set(G), parent, weights, q, objective
             )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize("forest", [False, True])
+def test_graph_mask_modes(objective, forest):
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, forest)
+    # Heterogeneous node labels make canonicalizing edges by sorting invalid.
+    labels = [("head", 0), "b", 2, ("middle", 3), "e", 5, "g", 7]
+    G = nx.relabel_nodes(nx.path_graph(8), dict(enumerate(labels)))
+    nx.set_node_attributes(G, {v: i + 1 for i, v in enumerate(labels)}, "w")
+    selected = set(labels[:6]) if not forest else set(labels) - {labels[3]}
+    H = G.subgraph(selected)
+    parent = {
+        v: u
+        for component in nx.connected_components(H)
+        for u, v in nx.bfs_edges(H, next(iter(component)))
+    }
+    allowed = {frozenset((labels[1], labels[2])), frozenset((labels[4], labels[5]))}
+    all_edges = {frozenset(e) for e in G.edges}
+    weights = {v: G.nodes[v]["w"] for v in selected}
+    roots = nx.number_connected_components(H)
+    capacity = roots + len(allowed)
+    for partition_mode in ("include", "exclude"):
+        for divider_mode in ("include", "exclude"):
+            node_mask = list(
+                selected if partition_mode == "include" else set(G) - selected
+            )
+            edge_mask = [
+                tuple(e)
+                for e in (allowed if divider_mode == "include" else all_edges - allowed)
+            ]
+            # Add reversed duplicates: order within an undirected edge is irrelevant.
+            edge_mask += [edge[::-1] for edge in edge_mask]
+            initial_nodes = node_mask.copy()
+            initial_edges = edge_mask.copy()
+            for q in range(roots, capacity + 1):
+                parts = func(
+                    G,
+                    q,
+                    node_weight="w",
+                    partition_mask=node_mask,
+                    partition_mask_mode=partition_mode,
+                    divider_mask=edge_mask,
+                    divider_mask_mode=divider_mode,
+                )
+                assert len(parts) == q and set().union(*parts) == selected
+                assert sum(map(len, parts)) == len(selected)
+                assert all(
+                    isinstance(p, frozenset) and nx.is_connected(H.subgraph(p))
+                    for p in parts
+                )
+                part_id = {v: i for i, part in enumerate(parts) for v in part}
+                cuts = {
+                    frozenset((u, v)) for u, v in H.edges if part_id[u] != part_id[v]
+                }
+                assert cuts <= allowed
+                masses = [sum(weights[v] for v in p) for p in parts]
+                assert masses == sorted(masses, reverse=objective != "max_min")
+                assert ref.value(objective, masses) == ref.optimum(
+                    selected, parent, weights, q, objective, allowed_edges=allowed
+                )
+            with pytest.raises(nx.NetworkXError):
+                func(
+                    G,
+                    capacity + 1,
+                    node_weight="w",
+                    partition_mask=node_mask,
+                    partition_mask_mode=partition_mode,
+                    divider_mask=edge_mask,
+                    divider_mask_mode=divider_mode,
+                )
+            assert node_mask == initial_nodes and edge_mask == initial_edges
+            assert set(G) == set(labels) and G.number_of_edges() == 7
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_graph_mask_validation_and_single_tree_contract(objective):
+    nx = pytest.importorskip("networkx")
+    tree = graph_function(objective, False)
+    forest = graph_function(objective, True)
+    G = nx.path_graph(5)
+    for func in (tree, forest):
+        for kwargs in (
+            {"partition_mask": [99]},
+            {"divider_mask": [(0, 4)]},
+            {"divider_mask": [(0,)]},
+            {"partition_mask_mode": "invalid"},
+            {"divider_mask_mode": "invalid"},
+            {"partition_mask": []},
+        ):
+            with pytest.raises(nx.NetworkXError):
+                func(G, 1, **kwargs)
+        # Empty inclusion prohibits every cut; empty exclusion permits all.
+        assert func(G, 1, divider_mask=[]) == [frozenset(G)]
+        with pytest.raises(nx.NetworkXError):
+            func(G, 2, divider_mask=[])
+        parts = func(
+            G,
+            5,
+            partition_mask=[],
+            partition_mask_mode="exclude",
+            divider_mask=[],
+            divider_mask_mode="exclude",
+        )
+        assert set(parts) == {frozenset([v]) for v in G}
+    # Removing an internal vertex splits the domain into two trees.
+    with pytest.raises((nx.NetworkXError, nx.NotATree)):
+        tree(G, 2, partition_mask=[2], partition_mask_mode="exclude")
+    assert set(forest(G, 2, partition_mask=[2], partition_mask_mode="exclude")) == {
+        frozenset([0, 1]),
+        frozenset([3, 4]),
+    }
+
+
+@pytest.mark.parametrize("objective", ["min_max", "max_min"])
+def test_graph_mask_edge_weights(objective):
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, False)
+    G = nx.path_graph(4)
+    nx.set_edge_attributes(G, {(0, 1): 5, (1, 2): 11, (2, 3): 7}, "w")
+    # The middle edge is the sole eligible cut. Edge weights in the two
+    # mandatory groups must be retained, but the cut edge contributes zero.
+    result = func(G, 2, edge_weight="w", divider_mask=[(2, 1)])
+    assert set(result) == {frozenset([0, 1]), frozenset([2, 3])}
+    masses = [G.subgraph(p).size(weight="w") for p in result]
+    assert masses == ([7, 5] if objective == "min_max" else [5, 7])
+
+
+def test_reference_undirected_divider_edges():
+    nodes = {"a", ("b", 1), 2, "d"}
+    parent = {"a": ("b", 1), ("b", 1): 2, 2: "d"}
+    allowed = {frozenset((2, ("b", 1)))}
+    for objective in ref.OBJECTIVES:
+        expected = 2 if objective in ("min_max", "max_min") else 0
+        assert (
+            ref.optimum(
+                nodes,
+                parent,
+                dict.fromkeys(nodes, 1),
+                2,
+                objective,
+                allowed_edges=allowed,
+            )
+            == expected
+        )

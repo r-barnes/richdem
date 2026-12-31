@@ -151,9 +151,15 @@ def eligible_edges(parent, divider_mask=None):
     ]
 
 
-def optimum(nodes, parent, weights, q, objective, divider_mask=None):
+def optimum(
+    nodes, parent, weights, q, objective, divider_mask=None, *, allowed_edges=None
+):
     roots = len(nodes) - len(parent)
-    eligible = eligible_edges(parent, divider_mask)
+    eligible = (
+        eligible_edges(parent, divider_mask)
+        if allowed_edges is None
+        else [(v, u) for v, u in parent.items() if frozenset((v, u)) in allowed_edges]
+    )
     if not roots <= q <= roots + len(eligible) or not nodes:
         raise ValueError("infeasible part count")
     outcomes = (
