@@ -3,7 +3,6 @@
 #include <richdem/common/constants.hpp>
 #include <richdem/common/logger.hpp>
 #include <richdem/common/array2d.hpp>
-#include <richdem/common/random.hpp>
 #include <richdem/flowmet/apportion.hpp>
 
 namespace richdem {
@@ -70,7 +69,7 @@ void fm_fairfield_leymarie(const Array2D<E> &elevations, float *const props, con
 
 
 template<class E>
-void fm_rho8(const Array2D<E> &elevations, float *const props, const uint64_t seed = uniform_bits<uint64_t>()){
+void fm_rho8(const Array2D<E> &elevations, float *const props, const uint64_t seed){
   //Algorithm headers are taken care of in fm_fairfield_leymarie()
   detail::fm_fairfield_leymarie<Topology::D8>(elevations, props, seed);
 }
@@ -78,7 +77,7 @@ void fm_rho8(const Array2D<E> &elevations, float *const props, const uint64_t se
 
 
 template<class E>
-void fm_rho4(const Array2D<E> &elevations, float *const props, const uint64_t seed = uniform_bits<uint64_t>()){
+void fm_rho4(const Array2D<E> &elevations, float *const props, const uint64_t seed){
   //Algorithm headers are taken care of in fm_fairfield_leymarie()
   detail::fm_fairfield_leymarie<Topology::D4>(elevations, props, seed);
 }

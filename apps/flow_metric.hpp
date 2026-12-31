@@ -1,11 +1,11 @@
 #pragma once
 
-#include <richdem/common/random.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/ui/cli_options.hpp>
 
 #include <cstdint>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -45,11 +45,17 @@ inline CLI::Option* add_flow_metric(CLI::App& app, FlowMetric& metric, const std
   return option;
 }
 
+// Differs each time the program is run
+inline uint64_t random_seed() {
+  std::random_device device;
+  return static_cast<uint64_t>(device()) << 32 | device();
+}
+
 template <class T>
 std::vector<float> flow_proportions(const FlowMetric& metric, const richdem::Array2D<T>& dem) {
   const auto nd       = no_data(dem);
   const auto exponent = metric.exponent.value_or(0);
-  const auto seed     = metric.seed ? *metric.seed : richdem::uniform_bits<uint64_t>();
+  const auto seed     = metric.seed ? *metric.seed : random_seed();
 
   std::vector<float> props(9 * static_cast<size_t>(dem.size()));
 

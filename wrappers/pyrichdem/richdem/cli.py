@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
+import secrets
 import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
@@ -271,6 +272,8 @@ def _metric(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Option
             parser.error(f"{args.method or 'The default method'} doesn't use --{name}")
     if option == "exponent" and not options:
         parser.error(f"{args.method} requires --exponent")
+    if option == "seed" and not options:
+        options["seed"] = secrets.randbits(64)
     return metric and functools.partial(metric, **options)
 
 

@@ -110,6 +110,11 @@ C++:
 * The dimensions of `Array2D`, `RasterFileInfo`, `RasterWindow`, and `TileSize` are `int64_t`.
   Making an `Array2D` whose dimensions are negative or too large throws
   `std::invalid_argument`. Previously, this was only checked in debug builds.
+* `richdem/common/random.hpp` is gone, along with `seed_rand()`, `uniform_rand_int()`, and the
+  like. The first thread ignored its seed. Use `<random>` instead. `fm_rho8()` and
+  `fm_rho4()` now require a seed.
+* Rho8 and Rho4 in the command-line apps and tools are random unless there's a `--seed`, as their
+  documentation says. Previously, the seed was the same each time.
 * `Array2D::xy_t` and `Array2D::i_t` are gone. Use `int64_t` for coordinates and `uint32_t`
   for the addresses of cells.
 * NoData is optional and can be NaN.

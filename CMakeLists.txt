@@ -63,7 +63,6 @@ STRING(TIMESTAMP RICHDEM_TIMESTAMP UTC)
 
 add_library(richdem
   src/richdem.cpp
-  src/random.cpp
   src/gdal.cpp
   src/raster.cpp
   src/interface.cpp
