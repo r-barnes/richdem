@@ -59,7 +59,8 @@ C++:
 * `Array3D` is gone. Flow proportions are flat arrays of `float`.
 * `A2Array2D`, `TileRaster`, and `rd_merge_rasters_by_layout.exe` are gone. To merge tiles,
   use GDAL's `gdal_merge.py` or `gdalbuildvrt`.
-* `programs/tiled_flat_resolution`, which didn't compile, is gone until it's rewritten.
+* `programs/tiled_flat_resolution`, which didn't compile, has been replaced by
+  `parallel_flat_resolution`.
 * Code which nothing used is gone: `strahler.hpp`, `orlandini2003.hpp`, `seibert2007.hpp`,
   `garbrecht.hpp`, `d8_methods.hpp`, `dinf_methods.hpp`, `dinf_flowdirs.hpp`,
   `flat_resolution_dinf.hpp`, `communication_threads.hpp`, `iterators.hpp`, and
@@ -164,6 +165,9 @@ Tiled programs:
 
 * Add `parallel_breach`, which breaches depressions using channels of limited length and
   depth. Channels can be made to slope so that they don't need flat resolution. See `richdem/tiled/breach_depressions.hpp`.
+* Add `parallel_flat_resolution`, which finds D8 flow directions, including those of flats.
+  Each tile is processed twice no matter how many tiles a flat covers. See
+  `richdem/tiled/flat_resolution.hpp`.
 * `parallel_priority_flood` drains water into NoData cells in the interior of a DEM.
   Previously, it filled them and the surrounding area.
 * `parallel_priority_flood` accepts tiles of any size.
