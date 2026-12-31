@@ -505,6 +505,48 @@ sum of positive scaled deviations from below. A greedy witness matching
 this bound certifies the corresponding objective directly. A witness
 attaining both extreme bounds always minimizes range.
 
+**Incident branches.** Remove a vertex v and sort the masses of its
+incident branches, including the side toward the outlet. If the smallest
+part has mass l, every branch lighter than l belongs entirely to v's
+part. A cut anywhere inside it or at its attachment would otherwise
+separate at least one part of mass below l.
+
+For each possible prefix of branches lighter than l, let H be the
+larger of M and the mass of v plus that prefix. Let L be the smaller of
+m and the next branch mass (use m at the end). The maximum part weighs
+at least H and the minimum at most L. This gives bounds H−L on range
+and max(qH−W, W−qL) on scaled maximum deviation. Minimize each bound
+over prefixes, then maximize over vertices. The scan can ignore branches
+of mass at least m. Once H reaches M, dropping more branches can only
+lower L. A matching witness finishes the solve. Otherwise these bounds
+tighten the interval search. Temporary storage is proportional to the
+largest degree, and sorting costs at most O(n log n) overall.
+
+**Few remaining merges.** With all active edges eligible, a forest on
+n active vertices needs k = n−q merges starting from singletons. For
+squared deviation the marginal penalty is xy in half-sum-of-squares
+units. For total absolute deviation it is f(x+y)−f(x)−f(y), where
+f(x) = max(qx−W, 0). Both are nonnegative and nondecreasing in either
+argument. For the latter, convexity makes f(x+y)−f(x) nondecreasing
+in x for fixed y, and symmetry gives the other direction.
+
+For k ≤ n/4 a postorder pass tries zero-penalty merges. At any size,
+joining zero mass costs nothing. For absolute deviation a combined mass
+at most W/q also costs nothing. Completing k such merges attains the
+singleton lower bound.
+
+For k ≤ 8, or k ≤ 16 and k ≤ n/10, a bounded search also tries
+positive-cost merges. Each remaining edge joins two components whose
+masses can only increase before that edge is used. Thus the sum of the
+k cheapest current penalties bounds every completion from below. If
+those edges attain the bound together, the completion is optimal for
+that search node. Otherwise split on an edge whose penalty increased,
+considering both keeping and cutting it. The two cases exhaust the
+possibilities. The search keeps one state byte per indexed vertex and
+at most 2k edge records. After 64 search nodes an unresolved search
+discards its candidate and falls back to the exact DP. These thresholds
+limit overhead and have no effect on correctness.
+
 ### Remaining four native objectives
 
 The maximum-deviation and range solvers reuse the exact interval feasibility
@@ -678,6 +720,36 @@ rng() modulo 20 for each vertex, then for each tree vertex j starting
 at 1 choose parent rng() modulo j. Paths flow east to explicit outlets.
 The counts show how often a solve entered any DP, regardless of how
 many probes it made.
+
+### Weighted tree shortcuts against 668b0e9
+
+The same random tree generator and seed as above, with cuts only.
+Each row uses the same inputs for both implementations. The DP counts
+give the number of distinct solves entering any DP. CPU milliseconds
+are batch totals averaged over three alternating calls per input per
+version (GCC C++20, -O3 -march=native). The last column is the mean
+per-solve peak of live bytes requested from operator new in a separate
+instrumented run, in KiB. It excludes existing inputs, stack space and
+allocator overhead. This measures workspace and output allocations,
+not process RSS. The paired objective checks agreed on every input.
+
+| Objective | n | q | Trees | DP before / after | CPU ms before / after | Peak KiB before / after |
+|---|---:|---:|---:|---:|---:|---:|
+| Max abs. deviation | 100 | 25 | 500 | 418 / 242 | 53.5 / 48.7 | 16.5 / 15.9 |
+| Range | 100 | 25 | 500 | 486 / 266 | 80.1 / 59.2 | 20.0 / 17.6 |
+| Max abs. deviation | 100 | 50 | 200 | 169 / 121 | 37.5 / 37.4 | 33.6 / 33.2 |
+| Range | 100 | 50 | 200 | 194 / 138 | 60.3 / 61.8 | 39.5 / 37.9 |
+| Total abs. deviation | 100 | 90 | 100 | 100 / 4 | 145.5 / 13.6 | 121.8 / 13.7 |
+| Squared deviation | 100 | 90 | 100 | 100 / 43 | 126.0 / 73.1 | 114.1 / 59.2 |
+| Total abs. deviation | 100 | 95 | 100 | 100 / 0 | 115.4 / 4.4 | 115.0 / 10.0 |
+| Squared deviation | 100 | 95 | 100 | 100 / 4 | 85.1 / 10.0 | 94.9 / 14.9 |
+| Total abs. deviation | 300 | 270 | 20 | 20 / 0 | 213.5 / 2.8 | 943.6 / 32.3 |
+| Squared deviation | 300 | 285 | 20 | 20 / 9 | 171.9 / 116.2 | 639.7 / 412.4 |
+
+The largest gains occur when many low-cost edges can be kept together.
+For range and maximum deviation the remaining hard instances can dominate
+batch time even when many more trees bypass the DP. The additional scan
+or an unsuccessful merge search can cost time on individual inputs.
 
 ### Weighted raster benchmarks against a4cf278
 

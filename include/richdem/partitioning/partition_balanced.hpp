@@ -367,8 +367,12 @@ struct Balance {
     const Weight W;
     const Index q;
     const Candidate& minmax, &maxmin;
+    Wide deviation_bound;
+    Weight range_bound;
     Balance(Solver& solver, const Candidate& a, const Candidate& b)
-        : s(solver), W(s.weights.total), q(s.q), minmax(a), maxmin(b) {}
+        : s(solver), W(s.weights.total), q(s.q), minmax(a), maxmin(b),
+          deviation_bound(std::max(dev(a.max()), dev(b.min()))),
+          range_bound(a.max() - b.min()) {}
 
     Wide dev(Weight x) const {
         Wide a = Wide::product(x, q);
@@ -380,6 +384,40 @@ struct Balance {
     }
     Weight upper(Wide d) const {
         return std::min(Wide(W), (Wide(W) + d) / q).lo;
+    }
+    // At a vertex, every incident side lighter than the minimum part
+    // must stay attached. For each possible prefix of such sides, the
+    // next side caps the minimum and the attached mass bounds the maximum.
+    void branch_bounds(Weight M, Weight m) {
+        if (!m) return;
+        std::vector<Weight> sides;
+        Weight tree = 0;
+        for (auto it = s.g.order.rbegin(); it != s.g.order.rend(); ++it) {
+            s.g.poll();
+            Index v = *it;
+            sides.clear();
+            if (s.g.downstream(v) == root) tree = s.residual[v];
+            else if (tree - s.residual[v] < m) sides.push_back(tree - s.residual[v]);
+            s.g.children(v, [&](Index c) {
+                if (s.residual[c] < m) sides.push_back(s.residual[c]);
+            });
+            if (sides.empty()) continue;
+            Weight mass = s.weights[v];
+            for (Weight x : sides) mass += x;
+            if (mass <= M) continue;
+            std::sort(sides.begin(), sides.end());
+            Wide d = dev(mass);
+            Weight r = mass - m;
+            for (auto side = sides.rbegin(); side != sides.rend(); ++side) {
+                mass -= *side;
+                Weight high = std::max(M, mass);
+                d = std::min(d, std::max(dev(high), dev(*side)));
+                r = std::min(r, high - *side);
+                if (mass <= M) break;
+            }
+            deviation_bound = std::max(deviation_bound, d);
+            range_bound = std::max(range_bound, r);
+        }
     }
     bool window(Weight L, Weight U, std::vector<Index>* cuts = nullptr) {
         if (L > U || Wide::product(q, L) > Wide(W) || Wide::product(q, U) < Wide(W))
@@ -399,7 +437,7 @@ struct Balance {
     }
     Candidate maxdev(const Candidate& a, const Candidate& b) {
         Candidate incumbent = dev(a) <= dev(b) ? a : b;
-        Wide lo = std::max(dev(a.max()), dev(b.min())), hi = dev(incumbent);
+        Wide lo = deviation_bound, hi = dev(incumbent);
         if (lo == hi) return incumbent;
         while (lo < hi) {
             Wide d = lo + (hi - lo) / 2;
@@ -413,7 +451,7 @@ struct Balance {
         Candidate incumbent = a.spread() <= b.spread() ? a : b;
         if (d.spread() < incumbent.spread()) incumbent = d;
         Weight best = incumbent.spread(), M = a.max(), m = b.min();
-        Weight bound = std::max(M - m, ((dev(d) + (q - 1)) / q).lo);
+        Weight bound = std::max(range_bound, ((dev(d) + (q - 1)) / q).lo);
         Weight L = M >= best ? M - best + 1 : 0, U = M;
         while (L <= m && best > bound) {
             Weight limit = m + std::min(best - 1, W - m);
@@ -457,6 +495,130 @@ inline bool even_remainder(const Candidate& c, bool drop_min, bool drop_max) {
     return large - small <= 1;
 }
 
+// Singleton costs are a lower bound. Joining a zero mass is free for
+// either penalty. For L1, joining two masses up to the mean is free too.
+inline Candidate free_merges(Solver& s, int objective, Index remaining) {
+    const Weight limit = objective == 4 ? s.weights.total / s.q : 0;
+    for (Index v : s.g.order) {
+        s.g.poll();
+        s.residual[v] = s.weights[v];
+    }
+    std::vector<Index> cuts;
+    cuts.reserve(s.q - s.roots);
+    for (Index v : s.g.order) {
+        s.g.poll();
+        Index p = s.g.downstream(v);
+        if (p == root) continue;
+        Weight x = s.residual[v], y = s.residual[p];
+        if (remaining && (!x || !y || x + y <= limit)) {
+            s.residual[p] += x;
+            --remaining;
+        } else {
+            if (cuts.size() == s.q - s.roots) return {};
+            cuts.push_back(v);
+        }
+    }
+    return s.measure(std::move(cuts));
+}
+
+// Starting from singleton parts, each kept edge merges two masses.
+// Both merge penalties are nondecreasing in either mass (convexity),
+// so the k cheapest current penalties bound every k-merge completion.
+struct MergeSearch {
+    Solver& s;
+    int objective;
+    enum State : uint8_t { available, kept, excluded };
+    std::vector<State> state;
+    std::vector<std::pair<Wide, Index>> edges;
+    std::vector<Index> chosen, best;
+    Wide incumbent{UINT64_MAX, UINT64_MAX};
+    int budget = 64;
+
+    MergeSearch(Solver& solver, int o) : s(solver), objective(o), state(s.g.n) {}
+
+    Index parent(Index v) const {
+        Index p = s.g.downstream(v);
+        while (state[p] == kept) p = s.g.downstream(p);
+        return p;
+    }
+    Wide cost(Index v) const {
+        return merge_cost(objective, s.residual[v], s.residual[parent(v)], s.weights.total, s.q);
+    }
+    void keep(Index v) {
+        s.residual[parent(v)] += s.residual[v];
+        state[v] = kept;
+        chosen.push_back(v);
+    }
+    void undo() {
+        Index v = chosen.back();
+        chosen.pop_back();
+        state[v] = available;
+        s.residual[parent(v)] -= s.residual[v];
+    }
+    bool search(Index k, Wide paid) {
+        // A single edge always attains its bound, so k stays positive.
+        if (--budget < 0) return false;
+        edges.clear();
+        for (Index v : s.g.order) {
+            s.g.poll();
+            if (state[v] != available || s.g.downstream(v) == root) continue;
+            edges.emplace_back(cost(v), v);
+            if (edges.size() == 2 * k) {
+                std::nth_element(edges.begin(), edges.begin() + k, edges.end());
+                edges.resize(k);
+            }
+        }
+        if (edges.size() < k) return true;
+        std::nth_element(edges.begin(), edges.begin() + k, edges.end());
+        edges.resize(k);
+        Wide bound = paid;
+        for (auto [c, v] : edges) bound = bound + c;
+        if (bound >= incumbent) return true;
+
+        // Try attaining the bound. If two merges interact, split on
+        // the affected edge. Descendants reuse the same edge buffer.
+        Wide actual = paid;
+        Index conflict = root;
+        for (auto [c, v] : edges) {
+            Wide delta = cost(v);
+            if (delta > c) conflict = v;
+            actual = actual + delta;
+            keep(v);
+        }
+        if (actual < incumbent) {
+            incumbent = actual;
+            best = chosen;
+        }
+        for (Index i = 0; i < k; ++i) undo();
+        if (bound == incumbent) return true;
+        Wide delta = cost(conflict);
+        keep(conflict);
+        bool complete = search(k - 1, paid + delta);
+        undo();
+        if (!complete || bound >= incumbent) return complete;
+        state[conflict] = excluded;
+        complete = search(k, paid);
+        state[conflict] = available;
+        return complete;
+    }
+    Candidate solve(Index k) {
+        edges.reserve(2 * k);
+        for (Index v : s.g.order) {
+            s.g.poll();
+            s.residual[v] = s.weights[v];
+        }
+        if (!search(k, 0)) return {};
+        for (Index v : best) state[v] = kept;
+        std::vector<Index> cuts;
+        cuts.reserve(s.q - s.roots);
+        for (Index v : s.g.order) {
+            s.g.poll();
+            if (state[v] != kept && s.g.downstream(v) != root) cuts.push_back(v);
+        }
+        return s.measure(std::move(cuts));
+    }
+};
+
 template<>
 inline Candidate Solver::balanced(int objective) {
     Candidate a = solve(true);
@@ -465,7 +627,7 @@ inline Candidate Solver::balanced(int objective) {
     if (even_remainder(b, true, false)) return b;
     Balance balance(*this, a, b);
     const Weight M = a.max(), m = b.min();
-    const auto bound = std::max(balance.dev(M), balance.dev(m));
+    const auto bound = balance.deviation_bound;
     for (Candidate* c : {&a, &b}) {
         if (objective == 2 && balance.dev(*c) == bound) return std::move(*c);
         if (objective == 4) {
@@ -477,6 +639,18 @@ inline Candidate Solver::balanced(int objective) {
         if (c->min() == m && c->max() == M &&
             (objective == 3 || even_remainder(*c, true, true))) return std::move(*c);
     }
+    Index merges = static_cast<Index>(g.order.size()) - q;
+    if (objective >= 4 && owner.empty() && merges <= g.order.size() / 4) {
+        auto result = free_merges(*this, objective, merges);
+        if (!result.masses.empty()) return result;
+    }
+    // Limit both the depth of parent walks and work on unsuccessful
+    // searches. A budget miss discards the entire tentative solution.
+    if (objective >= 4 && owner.empty() && merges <= 16 &&
+        (merges <= 8 || merges <= g.order.size() / 10)) {
+        auto result = MergeSearch(*this, objective).solve(merges);
+        if (!result.masses.empty()) return result;
+    }
     // No contracted adjacency is needed during the general DP.
     std::vector<Index>().swap(owner);
     std::vector<Index>().swap(member_next);
@@ -487,6 +661,15 @@ inline Candidate Solver::balanced(int objective) {
         residual[v] += weights[v];
         if (g.downstream(v) != root) residual[g.downstream(v)] += residual[v];
         else outlets.push_back(v);
+    }
+    if (objective == 2 || objective == 3) {
+        balance.branch_bounds(M, m);
+        for (Candidate* c : {&a, &b}) {
+            if (objective == 2 && balance.dev(*c) == balance.deviation_bound)
+                return std::move(*c);
+            if (objective == 3 && c->spread() == balance.range_bound)
+                return std::move(*c);
+        }
     }
     if (!g.dirs) {
         first_child.assign(g.n, root);

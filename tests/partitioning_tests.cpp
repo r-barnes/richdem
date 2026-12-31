@@ -77,10 +77,11 @@ std::vector<int64_t> components(
 TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
     std::mt19937 rng(317);
     constexpr size_t n = 8;
-    for (int trial = 0; trial < 60; ++trial) {
+    for (int trial = 0; trial < 120; ++trial) {
+        const bool tree = trial >= 60;
         std::vector<PartitionEdge> edges;
         for (PartitionIndex v = 1; v < n; ++v) {
-            if (rng() % 5 == 0) continue;
+            if (!tree && rng() % 5 == 0) continue;
             PartitionEdge edge{v, static_cast<PartitionIndex>(rng() % v)};
             if (rng() % 2) std::swap(edge[0], edge[1]);
             edges.push_back(edge);
@@ -91,13 +92,13 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
         std::vector<PartitionIndex> excluded, allowed;
         for (PartitionIndex v = 0; v < n; ++v) {
             weights[v] = rng() % 12;
-            domain[v] = rng() % 5 != 0;
+            domain[v] = tree || rng() % 5 != 0;
             if (!domain[v]) excluded.push_back(v);
         }
         if (excluded.size() == n) continue;
         unsigned allowed_bits = 0;
         for (PartitionIndex i = 0; i < edges.size(); ++i)
-            if (rng() % 4 != 0) {
+            if (tree || rng() % 4 != 0) {
                 allowed.push_back(i);
                 auto [u, v] = edges[i];
                 if (domain[u] && domain[v]) allowed_bits |= 1u << i;
@@ -380,5 +381,23 @@ TEST_CASE("Partitioning: one split or one merge with forced groups") {
                     score(code, {1, 7, 4, 6, 6}), score(code, {1, 7, 4, 3, 9})}));
             }
         }
+    }
+}
+
+TEST_CASE("Partitioning: interacting merges on a weighted star") {
+    std::vector<PartitionEdge> edges;
+    std::vector<int64_t> weights{1};
+    for (PartitionIndex v = 1; v < 32; ++v) {
+        edges.push_back({v, 0});
+        weights.push_back(v + 1);
+    }
+    // All eight merges share the center. Swapping an attached leaf
+    // for a lighter one can only decrease either convex penalty.
+    std::vector<int64_t> expected{45};
+    for (int i = 10; i <= 32; ++i) expected.push_back(i);
+    for (int code : {4, 5}) {
+        auto result = tree_functions<int64_t>[code](32, edges, 24, weights, {}, {}, false);
+        std::vector<int64_t> actual(result.partition_weights.begin(), result.partition_weights.end());
+        CHECK(score(code, actual) == score(code, expected));
     }
 }
