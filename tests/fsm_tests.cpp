@@ -169,13 +169,14 @@ TEST_CASE("move_water_into_pits 1"){
 
   wtd.set_all(1);
 
-  move_water_into_pits<double, double>(topo, label, flowdirs, DH, wtd);
+  std::vector<double> water_vols(DH.size(), 0);
+  move_water_into_pits<double, double>(topo, label, flowdirs, water_vols, wtd);
 
   CHECK(array_values_all_equal(wtd,0.0));
 
-  CHECK_EQ(DH.at(0).water_vol, 64);
-  CHECK_EQ(DH.at(1).water_vol, 30);
-  CHECK_EQ(DH.at(2).water_vol,  6);
+  CHECK_EQ(water_vols.at(0), 64);
+  CHECK_EQ(water_vols.at(1), 30);
+  CHECK_EQ(water_vols.at(2),  6);
 
   CHECK_EQ(DH.at(0).parent, NO_VALUE);
   CHECK_EQ(DH.at(1).parent, 3);
@@ -216,24 +217,27 @@ void move_water_into_pits_repeatedly(const int count, const int min_size, const 
 
     Array2D<double> wtd(dem.width(), dem.height(), 1);
 
-    move_water_into_pits<double,double>(dem, labels, flowdirs, deps1, wtd);
+    std::vector<double> water_vols1(deps1.size(), 0);
+    move_water_into_pits<double,double>(dem, labels, flowdirs, water_vols1, wtd);
 
     labels = labels_orig;
     auto deps2 = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
 
     wtd.set_all(0);
 
-    for(const auto &dep: deps1){
-      if(dep.water_vol>0 && dep.pit_cell!=NO_VALUE){
-        wtd(dep.pit_cell) = dep.water_vol;
+    for(size_t i=0;i<deps1.size();i++){
+      const auto &dep = deps1.at(i);
+      if(water_vols1.at(i)>0 && dep.pit_cell!=NO_VALUE){
+        wtd(dep.pit_cell) = water_vols1.at(i);
       }
     }
 
-    move_water_into_pits<double,double>(dem, labels, flowdirs, deps2, wtd);
+    std::vector<double> water_vols2(deps2.size(), 0);
+    move_water_into_pits<double,double>(dem, labels, flowdirs, water_vols2, wtd);
 
     CHECK_EQ(deps1.size(), deps2.size());
     for(size_t i=1;i<deps1.size();i++){
-      CHECK_EQ(deps1.at(i).water_vol, deps2.at(i).water_vol);
+      CHECK_EQ(water_vols1.at(i), water_vols2.at(i));
     }
   }
 }
@@ -672,14 +676,14 @@ void randomized_mass_conservation(const int count, const int min_size, const int
 
     auto DH = get_depression_hierarchy<double,Topology::D8>(dem, label, flowdirs);
 
-    fill_spill_merge(dem, label, flowdirs, DH, wtd);
+    const auto water_vols = fill_spill_merge(dem, label, flowdirs, DH, wtd);
 
     double sum = 0;
     for(auto i=wtd.i0();i<wtd.size();i++){
       sum += wtd(i);
     }
 
-    sum += DH.at(OCEAN).water_vol;
+    sum += water_vols.at(OCEAN);
 
     REQUIRE_MESSAGE(
       sum==doctest::Approx(surface_water_amount*wtd.size()),
@@ -744,7 +748,6 @@ TEST_CASE("DH serialization"){
     CHECK(deps.at(i).dep_label == recovered_deps.at(i).dep_label);
     CHECK(deps.at(i).cell_count == recovered_deps.at(i).cell_count);
     CHECK(equal_or_both_nan(deps.at(i).dep_vol, recovered_deps.at(i).dep_vol));
-    CHECK(deps.at(i).water_vol == recovered_deps.at(i).water_vol);
     CHECK(deps.at(i).total_elevation == recovered_deps.at(i).total_elevation);
   }
   CHECK(dem == recovered_dem);
@@ -796,4 +799,153 @@ TEST_CASE("Depression hierarchy takes negative zero as zero"){
     REQUIRE(labels1==labels2);
     REQUIRE(flowdirs1==flowdirs2);
   }
+}
+
+
+
+//Whether two hierarchies have the same depressions
+template<class elev_t>
+bool same_hierarchy(const DepressionHierarchy<elev_t> &a, const DepressionHierarchy<elev_t> &b){
+  if(a.size()!=b.size()){
+    return false;
+  }
+  for(size_t i=0;i<a.size();i++){
+    const auto &x = a[i];
+    const auto &y = b[i];
+    if(   x.pit_cell!=y.pit_cell || x.out_cell!=y.out_cell || x.parent!=y.parent
+       || x.odep!=y.odep || x.geolink!=y.geolink || x.lchild!=y.lchild || x.rchild!=y.rchild
+       || x.ocean_parent!=y.ocean_parent || x.ocean_linked!=y.ocean_linked
+       || x.dep_label!=y.dep_label || x.cell_count!=y.cell_count
+       || !equal_or_both_nan(x.pit_elev, y.pit_elev) || !equal_or_both_nan(x.out_elev, y.out_elev)
+       || !equal_or_both_nan(x.dep_vol, y.dep_vol)
+       || !equal_or_both_nan(x.total_elevation, y.total_elevation)
+    ){
+      return false;
+    }
+  }
+  return true;
+}
+
+//A random depth of standing water on each cell of the land
+Array2D<double> random_water(std::mt19937_64 &gen, const Array2D<dh_label_t> &labels, const double scale){
+  std::uniform_real_distribution<double> dist(0, 1);
+  Array2D<double> wtd(labels.width(), labels.height(), 0);
+  for(auto i=wtd.i0();i<wtd.size();i++){
+    if(labels(i)!=OCEAN){
+      wtd(i) = scale*dist(gen);
+    }
+  }
+  return wtd;
+}
+
+TEST_CASE("Fill-Spill-Merge doesn't modify the depression hierarchy"){
+  std::mt19937_64 gen(77);
+  for(int t=0;t<200;t++){
+    auto dem = random_integer_terrain(gen, 10, 40);
+    Array2D<dh_label_t> labels  (dem.width(), dem.height(), NO_DEP );
+    Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
+    dem.set_edges(-1);
+    labels.set_edges(OCEAN);
+
+    const auto deps   = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
+    const auto before = deps;
+
+    auto wtd = random_water(gen, labels, 0.01*(t+1));
+    const auto water_vols = fill_spill_merge(dem, labels, flowdirs, deps, wtd);
+
+    REQUIRE(same_hierarchy(before, deps));
+    REQUIRE(water_vols.size()==deps.size());
+  }
+}
+
+TEST_CASE("A depression hierarchy can be shared between runs of Fill-Spill-Merge"){
+  std::mt19937_64 gen(78);
+  int runs_with_water_in_depressions = 0;
+  int runs_which_differ              = 0;
+  for(int t=0;t<200;t++){
+    auto dem = random_integer_terrain(gen, 10, 40);
+    Array2D<dh_label_t> labels  (dem.width(), dem.height(), NO_DEP );
+    Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
+    dem.set_edges(-1);
+    labels.set_edges(OCEAN);
+    const auto labels_orig = labels;
+
+    const auto shared = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
+
+    const auto water_a = random_water(gen, labels, 0.05);
+    const auto water_b = random_water(gen, labels, 3);
+
+    //One hierarchy, used for a, then b, then a again
+    auto wtd_a1 = water_a;
+    auto wtd_b  = water_b;
+    auto wtd_a2 = water_a;
+    const auto vols_a1 = fill_spill_merge(dem, labels, flowdirs, shared, wtd_a1);
+    const auto vols_b  = fill_spill_merge(dem, labels, flowdirs, shared, wtd_b );
+    const auto vols_a2 = fill_spill_merge(dem, labels, flowdirs, shared, wtd_a2);
+
+    //The run in between leaves nothing behind
+    REQUIRE(wtd_a1==wtd_a2);
+    REQUIRE(vols_a1==vols_a2);
+
+    //The test must be able to see a difference
+    for(size_t i=1;i<vols_a1.size();i++){
+      if(vols_a1[i]>0){
+        runs_with_water_in_depressions++;
+        break;
+      }
+    }
+    runs_which_differ += (vols_a1!=vols_b);
+
+    //A hierarchy of its own for each run gives the same water
+    for(const auto *water: {&water_a, &water_b}){
+      Array2D<dh_label_t> fresh_labels = labels_orig;
+      Array2D<flowdir_t>  fresh_flowdirs(dem.width(), dem.height(), NO_FLOW);
+      const auto fresh = get_depression_hierarchy<double,Topology::D8>(dem, fresh_labels, fresh_flowdirs);
+      auto wtd = *water;
+      const auto vols = fill_spill_merge(dem, fresh_labels, fresh_flowdirs, fresh, wtd);
+      const auto &shared_wtd  = (water==&water_a) ? wtd_a1  : wtd_b;
+      const auto &shared_vols = (water==&water_a) ? vols_a1 : vols_b;
+      REQUIRE(max_array_diff(shared_wtd, wtd)<1e-6);
+      REQUIRE(vols.at(OCEAN)==doctest::Approx(shared_vols.at(OCEAN)));
+    }
+  }
+  CHECK(runs_with_water_in_depressions>100);
+  CHECK(runs_which_differ>100);
+}
+
+TEST_CASE("A depression hierarchy can be shared between threads running Fill-Spill-Merge"){
+  auto dem = generate_perlin_terrain(200, 4321);
+  Array2D<dh_label_t> labels  (dem.width(), dem.height(), NO_DEP );
+  Array2D<flowdir_t>  flowdirs(dem.width(), dem.height(), NO_FLOW);
+  dem.set_edges(-1);
+  labels.set_edges(OCEAN);
+  const auto deps = get_depression_hierarchy<double,Topology::D8>(dem, labels, flowdirs);
+
+  const int runs = 8;
+  std::mt19937_64 gen(79);
+  std::vector<Array2D<double>> water;
+  for(int r=0;r<runs;r++){
+    water.push_back(random_water(gen, labels, 0.002*(r+1)));
+  }
+
+  //One at a time
+  auto serial_wtd = water;
+  std::vector<std::vector<double>> serial_vols(runs);
+  for(int r=0;r<runs;r++){
+    serial_vols[r] = fill_spill_merge(dem, labels, flowdirs, deps, serial_wtd[r]);
+  }
+
+  //All at once
+  auto threaded_wtd = water;
+  std::vector<std::vector<double>> threaded_vols(runs);
+  #pragma omp parallel for num_threads(runs)
+  for(int r=0;r<runs;r++){
+    threaded_vols[r] = fill_spill_merge(dem, labels, flowdirs, deps, threaded_wtd[r]);
+  }
+
+  for(int r=0;r<runs;r++){
+    CHECK(serial_wtd[r]==threaded_wtd[r]);
+    CHECK(serial_vols[r]==threaded_vols[r]);
+  }
+  CHECK(serial_vols[0]!=serial_vols[runs-1]);
 }

@@ -129,6 +129,12 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* `fill_spill_merge()` returns the volume of water in each depression, indexed by label,
+  and no longer modifies the depression hierarchy, which it takes as `const`. A
+  `Depression` has no `water_vol`: read the returned `std::vector<double>` instead. Its
+  value for `OCEAN` is the water which reached the ocean. One hierarchy can be shared
+  between runs and between threads. `reset_dh()` is gone, as there's nothing to reset.
+  Hierarchies saved by `rd_fill_spill_merge.exe --save_dh` must be saved again.
 
 Python:
 
@@ -160,6 +166,8 @@ Python:
   difference.
 * The command-line tools require rasterio: `pip install 'richdem[cli]'`.
 * `rd_breach_depressions` saves its result. Previously, it saved its input.
+* `Depression` has no `water_vol`. Use `fill_spill_merge(..., return_volumes=True)`,
+  which also returns an array of the volume of water in each depression.
 
 Tiled programs:
 

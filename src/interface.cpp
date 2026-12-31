@@ -788,11 +788,11 @@ dephier::DepressionHierarchy<double> depression_hierarchy(
 
 
 
-void fill_spill_merge(
+std::vector<double> fill_spill_merge(
   GridView<const double> dem,
   GridView<const dephier::dh_label_t> labels,
   GridView<const flowdir_t> flowdirs,
-  dephier::DepressionHierarchy<double> &hierarchy,
+  const dephier::DepressionHierarchy<double> &hierarchy,
   GridView<double> wtd
 ){
   check_grid(dem, "The DEM");
@@ -817,7 +817,7 @@ void fill_spill_merge(
   const Array2D<dephier::dh_label_t> labels_in  (const_cast<dephier::dh_label_t*>(labels.data),   dem.width, dem.height);
   const Array2D<flowdir_t>           flowdirs_in(const_cast<flowdir_t*>(flowdirs.data),           dem.width, dem.height);
   auto wtd_out = wrap(wtd);
-  dephier::fill_spill_merge(dem_in, labels_in, flowdirs_in, hierarchy, wtd_out);
+  return dephier::fill_spill_merge(dem_in, labels_in, flowdirs_in, hierarchy, wtd_out);
 }
 
 

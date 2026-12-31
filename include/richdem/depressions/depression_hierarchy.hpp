@@ -88,9 +88,9 @@ struct Depression {
   // elevations before I know the outlet of the depression. double dep_sum_elevations = 0; Volume of the depression and
   // its children. Used in the Water Level Equation (see below).
   double dep_vol = 0;
-  // Water currently contained within the depression. Used in the Water Level
-  // Equation (see below).
-  double water_vol = 0;
+  // The water in a depression isn't stored here: the hierarchy describes the
+  // terrain alone, so it's the same for every state of the water.
+  // fill_spill_merge() returns the volume of water in each depression.
   // Total elevation of cells contained with the depression and its children
   double total_elevation = 0;
 
@@ -115,7 +115,6 @@ struct Depression {
         ar & dep_label;
         ar & cell_count;
         ar & dep_vol;
-        ar & water_vol;
         ar & total_elevation;
     };
  #endif
@@ -232,7 +231,7 @@ std::ostream& operator<<(std::ostream& out, const DepressionHierarchy<elev_t>& d
       }
     }
 
-    out << "Id=" << root << ", dep_vol=" << dep.dep_vol << ", water_vol=" << dep.water_vol
+    out << "Id=" << root << ", dep_vol=" << dep.dep_vol
         << ", pit_cell=" << dep.pit_cell << ", out_cell=" << dep.out_cell << ", out_elev=" << dep.out_elev
         << ", parent=" << dep.parent << ", odep=" << dep.odep << "\n";
 

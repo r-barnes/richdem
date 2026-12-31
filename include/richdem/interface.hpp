@@ -41,6 +41,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 namespace richdem {
 
@@ -594,16 +595,20 @@ dephier::DepressionHierarchy<double> depression_hierarchy(
   @param[in]     dem       Elevations
   @param[in]     labels    From depression_hierarchy()
   @param[in]     flowdirs  From depression_hierarchy()
-  @param[in,out] hierarchy From depression_hierarchy(). Its water volumes are
-                           updated; it can be reused.
+  @param[in]     hierarchy From depression_hierarchy(). It isn't modified, so
+                           it can be reused and shared between threads.
   @param[in,out] wtd       Water table depth: positive for standing water and
                            negative for unsaturated soil. Set to 0 in the ocean.
+
+  @return The volume of water in each depression and its children, indexed by
+          the depression's label. The value for `dephier::OCEAN` is the volume
+          of water which reached the ocean.
 */
-void fill_spill_merge(
+std::vector<double> fill_spill_merge(
   GridView<const double> dem,
   GridView<const dephier::dh_label_t> labels,
   GridView<const flowdir_t> flowdirs,
-  dephier::DepressionHierarchy<double> &hierarchy,
+  const dephier::DepressionHierarchy<double> &hierarchy,
   GridView<double> wtd
 );
 

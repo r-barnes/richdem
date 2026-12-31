@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace richdem::dephier {
 
@@ -30,16 +31,13 @@ constexpr double FP_ERROR = 1e-4;
 //Function prototypes
 ///////////////////////////////////
 
-template<class elev_t>
-void reset_dh(DepressionHierarchy<elev_t> &deps);
-
 template<class elev_t, class wtd_t>
-void fill_spill_merge(
-  const Array2D<elev_t>       &topo,
-  const Array2D<dh_label_t>   &label,
-  const Array2D<flowdir_t>    &flowdirs,
-  DepressionHierarchy<elev_t> &deps,
-  Array2D<wtd_t>              &wtd
+std::vector<double> fill_spill_merge(
+  const Array2D<elev_t>             &topo,
+  const Array2D<dh_label_t>         &label,
+  const Array2D<flowdir_t>          &flowdirs,
+  const DepressionHierarchy<elev_t> &deps,
+  Array2D<wtd_t>                    &wtd
 );
 
 template<class elev_t, class wtd_t>
@@ -47,14 +45,15 @@ static void move_water_into_pits(
   const Array2D<elev_t>        &topo,
   const Array2D<dh_label_t>    &label,
   const Array2D<flowdir_t>     &flowdirs,
-  DepressionHierarchy<elev_t>  &deps,
+  std::vector<double>          &water_vols,
   Array2D<wtd_t>               &wtd
 );
 
 template<class elev_t>
 static void move_water_in_dep_hier(
-  int                                         current_depression,
-  DepressionHierarchy<elev_t>                &deps,
+  dh_label_t                                  current_depression,
+  const DepressionHierarchy<elev_t>          &deps,
+  std::vector<double>                        &water_vols,
   std::unordered_map<dh_label_t, dh_label_t> &jump_table
 );
 
@@ -62,7 +61,8 @@ template<class elev_t>
 static dh_label_t overflow_into(
   const dh_label_t                            root,
   const dh_label_t                            stop_node,
-  DepressionHierarchy<elev_t>                &deps,
+  const DepressionHierarchy<elev_t>          &deps,
+  std::vector<double>                        &water_vols,
   std::unordered_map<dh_label_t, dh_label_t> &jump_table,
   double                                      extra_water
 );
@@ -71,8 +71,9 @@ class SubtreeDepressionInfo;
 
 template<class elev_t, class wtd_t>
 static SubtreeDepressionInfo find_depressions_to_fill(
-  const int                          current_depression,
+  const dh_label_t                   current_depression,
   const DepressionHierarchy<elev_t> &deps,
+  const std::vector<double>         &water_vols,
   const Array2D<elev_t>             &topo,
   const Array2D<dh_label_t>         &label,
   Array2D<wtd_t>                    &wtd
@@ -136,28 +137,31 @@ double depression_volume(
 ///Note that from get_depression_hierarchy we already know the number of cells
 ///within each depression as well as its volume.
 ///
-///@return Modifies the depression hierarchy `deps` to indicate the amount of
-///        water contained in each depression. Modifies `wtd` to indicate how
-///        saturated a cell is or how much standing surface water it has.
+///@return The volume of water contained in each depression and its children,
+///        indexed by the depression's label. The value for the OCEAN is the
+///        volume of water which reached the ocean. Modifies `wtd` to indicate
+///        how saturated a cell is or how much standing surface water it has.
+///        The depression hierarchy `deps` is not modified: it describes the
+///        terrain alone and can be shared between runs and between threads.
 template<class elev_t, class wtd_t>
-void fill_spill_merge(
-  const Array2D<elev_t>       &topo,
-  const Array2D<dh_label_t>   &label,
-  const Array2D<flowdir_t>    &flowdirs,
-  DepressionHierarchy<elev_t> &deps,
-  Array2D<wtd_t>              &wtd
+std::vector<double> fill_spill_merge(
+  const Array2D<elev_t>             &topo,
+  const Array2D<dh_label_t>         &label,
+  const Array2D<flowdir_t>          &flowdirs,
+  const DepressionHierarchy<elev_t> &deps,
+  Array2D<wtd_t>                    &wtd
 ){
   Timer timer_overall;
   timer_overall.start();
 
   RDLOG_ALG_NAME<<"fill_spill_merge";
 
-  //If we're using the DH more than once we need to reset its water variables
-  //between uses.
-  reset_dh(deps);
+  //The volume of water in each depression and its children. Every run starts
+  //with none: the water comes from `wtd`.
+  std::vector<double> water_vols(deps.size(), 0);
 
   //We move standing water downhill to the pit cells of each depression
-  move_water_into_pits(topo, label, flowdirs, deps, wtd);
+  move_water_into_pits(topo, label, flowdirs, water_vols, wtd);
 
   {
     //Scope to limit `timer_overflow` and `jump_table`. Also ensures
@@ -169,7 +173,7 @@ void fill_spill_merge(
     //depressions which contain too much water overflow into depressions that
     //have less water. If enough overflow happens, then the water is ultimately
     //routed to the ocean.
-    move_water_in_dep_hier(OCEAN, deps, jump_table);
+    move_water_in_dep_hier(OCEAN, deps, water_vols, jump_table);
     RDLOG_TIME_USE<<"FlowInDepressionHierarchy: Overflow time = "<<timer_overflow.stop();
   }
 
@@ -177,9 +181,10 @@ void fill_spill_merge(
   #ifndef NDEBUG
   for(int d=1;d<(int)deps.size();d++){
       const auto &dep = deps.at(d);
-      assert(dep.water_vol==0 || dep.water_vol<=dep.dep_vol);
-      assert(dep.water_vol==0 || (dep.lchild==NO_VALUE && dep.rchild==NO_VALUE) || (dep.lchild!=NO_VALUE && deps.at(dep.lchild).water_vol<dep.water_vol));
-      assert(dep.water_vol==0 || (dep.lchild==NO_VALUE && dep.rchild==NO_VALUE) || (dep.rchild!=NO_VALUE && deps.at(dep.rchild).water_vol<dep.water_vol));
+      const auto water_vol = water_vols.at(d);
+      assert(water_vol==0 || water_vol<=dep.dep_vol);
+      assert(water_vol==0 || (dep.lchild==NO_VALUE && dep.rchild==NO_VALUE) || (dep.lchild!=NO_VALUE && water_vols.at(dep.lchild)<water_vol));
+      assert(water_vol==0 || (dep.lchild==NO_VALUE && dep.rchild==NO_VALUE) || (dep.rchild!=NO_VALUE && water_vols.at(dep.rchild)<water_vol));
   }
   #endif
 
@@ -190,9 +195,11 @@ void fill_spill_merge(
   //determine which depressions or metadepressions contain standing water. We
   //then modify `wtd` in order to distribute this water across the cells of the
   //depression which will lie below its surface.
-  find_depressions_to_fill(OCEAN, deps, topo, label, wtd);
+  find_depressions_to_fill(OCEAN, deps, water_vols, topo, label, wtd);
   RDLOG_TIME_USE<<"t FlowInDepressionHierarchy: Fill time = "<<timer_filled.stop()<<" s";
   RDLOG_TIME_USE<<"t FlowInDepressionHierarchy = "<<timer_overall.stop()<<" s";
+
+  return water_vols;
 }
 
 
@@ -215,21 +222,20 @@ void fill_spill_merge(
 ///@param label    Labels from get_depression_hierarchy indicate which depression
 ///                each cell belongs to.
 ///@param flowdirs Flowdirs generated by get_depression_hierarchy
-///@param deps     The DepressionHierarchy generated by get_depression_hierarchy
+///@param water_vols Volume of water in each depression, indexed by label
 ///@param wtd      Water table depth. Values of 0 indicate saturation.
 ///                Negative values indicate additional water can be added to the
 ///                cell. Positive values indicate standing surface water.
 ///
-///@return Modifies the depression hierarchy `deps` to indicate the amount of
-///        water contained in each LEAF depression. Modifies `wtd` to indicate
-///        how saturated a cell is. All values in wtd will be <=0 following this
-///        operation.
+///@return Modifies `water_vols` to indicate the amount of water contained in
+///        each LEAF depression. Modifies `wtd` to indicate how saturated a
+///        cell is. All values in wtd will be <=0 following this operation.
 template<class elev_t, class wtd_t>
 static void move_water_into_pits(
   const Array2D<elev_t>        &topo,
   const Array2D<dh_label_t>    &label,
   const Array2D<flowdir_t>     &flowdirs,
-  DepressionHierarchy<elev_t>  &deps,
+  std::vector<double>          &water_vols,
   Array2D<wtd_t>               &wtd
 ){
   Timer timer;
@@ -298,7 +304,7 @@ static void move_water_into_pits(
       //depression. This can be used to find out how much total run-off made it
       //into the ocean.
       if(wtd(c)>0){
-        deps[label(c)].water_vol += wtd(c);
+        water_vols[label(c)] += wtd(c);
         wtd(c) = 0; //Clean up as we go
       }
     } else {                               //not a pit cell
@@ -335,8 +341,7 @@ static void move_water_into_pits(
 
 ///At this point all the values of the water table `wtd`, which is not used by
 ///this function, are <=0. The excess water, which will eventually become
-///standing surface water, is stored in the DepressionHierarchy itself in the
-///leaf depressions.
+///standing surface water, is stored in `water_vols` for the leaf depressions.
 ///
 ///In this function we will perform a depth-first post-order traversal of the
 ///depression hierarchy starting with the OCEAN. When we reach the leaf
@@ -350,34 +355,37 @@ static void move_water_into_pits(
 ///ensure that there is sufficient volume to hold it. Any excess water is
 ///redistributed to the OCEAN, which is unaffected.
 ///
-///The modified depression hierarchy's values for depression and water volume
-///indicate total volumes: the volume in just the metadepression as well as its
-///children.
+///The values for depression and water volume indicate total volumes: the volume
+///in just the metadepression as well as its children.
 ///
 ///@param current_depression  We're doing a tree traversal; this is the id of
 ///                           the depression we're currently considering.
 ///@param deps                The DepressionHierarchy generated by
 ///                           get_depression_hierarchy
+///@param water_vols          Volume of water in each depression, indexed by
+///                           label
 ///@param jump_table          A data structure that persists throughout the
 ///                           traversal and is used to skip from leaf nodes to
 ///                           the highest known meta-depression which still has
 ///                           unfilled volume. Ensures the traversal happens in
 ///                           O(N) time.
 ///
-///@return Modifies the depression hierarchy `deps` to indicate the amount of
-///        water in each depression. This information can be used to add
-///        standing surface water to the cells within a depression.
+///@return Modifies `water_vols` to indicate the amount of water in each
+///        depression. This information can be used to add standing surface
+///        water to the cells within a depression.
 template<class elev_t>
 static void move_water_in_dep_hier(
   dh_label_t                                  current_depression,
-  DepressionHierarchy<elev_t>                &deps,
+  const DepressionHierarchy<elev_t>          &deps,
+  std::vector<double>                        &water_vols,
   std::unordered_map<dh_label_t, dh_label_t> &jump_table
 ){
   if(current_depression==NO_VALUE){
     return;
   }
 
-  auto &this_dep = deps.at(current_depression);
+  const auto &this_dep   = deps.at(current_depression);
+  auto       &this_water = water_vols.at(current_depression);
 
   //Catch depressions that link to the ocean through this one. These are special
   //cases because we will never spread water across the union of these
@@ -386,12 +394,12 @@ static void move_water_in_dep_hier(
   //of this depression because the ocean-linked depressions can flow into the
   //children (but the children do not flow into the ocean-linked).
   for(const auto c: this_dep.ocean_linked)
-    move_water_in_dep_hier(c, deps, jump_table);
+    move_water_in_dep_hier(c, deps, water_vols, jump_table);
 
   //Visit child depressions. When these both overflow, then we spread water
   //across them by spreading water across their common metadepression
-  move_water_in_dep_hier(this_dep.lchild, deps, jump_table);
-  move_water_in_dep_hier(this_dep.rchild, deps, jump_table);
+  move_water_in_dep_hier(this_dep.lchild, deps, water_vols, jump_table);
+  move_water_in_dep_hier(this_dep.rchild, deps, water_vols, jump_table);
 
   //If the current depression is the ocean then at this point we've visited all
   //of its ocean-linked depressions (the ocean has no children). Since we do not
@@ -408,11 +416,11 @@ static void move_water_in_dep_hier(
     //parent and, then, only if water hasn't been passed to the parent by
     //overflow_into.
     if(lchild!=NO_VALUE //If I am a leaf, then I can't get water from my children
-      && deps.at(lchild).water_vol==deps.at(lchild).dep_vol
-      && deps.at(rchild).water_vol==deps.at(rchild).dep_vol
-      && this_dep.water_vol==0 //If water_vol>0 then children have already overflowed into parent
+      && water_vols.at(lchild)==deps.at(lchild).dep_vol
+      && water_vols.at(rchild)==deps.at(rchild).dep_vol
+      && this_water==0 //If water_vol>0 then children have already overflowed into parent
     ){
-      this_dep.water_vol += deps.at(lchild).water_vol + deps.at(rchild).water_vol;
+      this_water += water_vols.at(lchild) + water_vols.at(rchild);
     }
   }
 
@@ -430,27 +438,27 @@ static void move_water_in_dep_hier(
   //receive any spreading themselves.
 
   //Is the depression overflowing?
-  if(this_dep.water_vol>this_dep.dep_vol) {
+  if(this_water>this_dep.dep_vol) {
     //The neighbouring depression is not the ocean and this depression is
     //overflowing (therefore, all of its children are full)
-    assert(this_dep.lchild==NO_VALUE || deps.at(this_dep.lchild).water_vol==deps.at(this_dep.lchild).dep_vol);
-    assert(this_dep.rchild==NO_VALUE || deps.at(this_dep.rchild).water_vol==deps.at(this_dep.rchild).dep_vol);
+    assert(this_dep.lchild==NO_VALUE || water_vols.at(this_dep.lchild)==deps.at(this_dep.lchild).dep_vol);
+    assert(this_dep.rchild==NO_VALUE || water_vols.at(this_dep.rchild)==deps.at(this_dep.rchild).dep_vol);
 
     //overflow_into will start at this depression and then, since there is
     //insufficient room, move to its neighbour via geolinks. If everything fills
     //up, the water will end up in this depression's parent. Afterwards, this
     //depression won't have extra water here any more. Any excess passed to the
     //parent will be dealt with it as we backtrack up the DH.
-    overflow_into(current_depression, this_dep.parent, deps, jump_table, 0);
+    overflow_into(current_depression, this_dep.parent, deps, water_vols, jump_table, 0);
 
     assert(
-         this_dep.water_vol==0
-      || this_dep.water_vol<=this_dep.dep_vol
+         this_water==0
+      || this_water<=this_dep.dep_vol
       || (this_dep.lchild==NO_VALUE && this_dep.rchild==NO_VALUE)
       || (
               this_dep.lchild!=NO_VALUE && this_dep.rchild!=NO_VALUE
-           && deps.at(this_dep.lchild).water_vol<this_dep.water_vol
-           && deps.at(this_dep.rchild).water_vol<this_dep.water_vol
+           && water_vols.at(this_dep.lchild)<this_water
+           && water_vols.at(this_dep.rchild)<this_water
          )
     );
   }
@@ -497,6 +505,7 @@ static void move_water_in_dep_hier(
 //                    neighbour are both full.
 ///@param deps        The DepressionHierarchy generated by
 ///                   get_depression_hierarchy
+///@param water_vols  Volume of water in each depression, indexed by label
 ///@param jump_table  A data structure that persists throughout the traversal
 ///                   and is used to skip from leaf nodes to the highest known
 ///                   meta-depression which still has unfilled volume. Ensures
@@ -510,23 +519,25 @@ template<class elev_t>
 static dh_label_t overflow_into(
   const dh_label_t                            root,
   const dh_label_t                            stop_node,
-  DepressionHierarchy<elev_t>                &deps,
+  const DepressionHierarchy<elev_t>          &deps,
+  std::vector<double>                        &water_vols,
   std::unordered_map<dh_label_t, dh_label_t> &jump_table,  //Shortcut from one depression to its next known empty neighbour
   double                                      extra_water
 ){
-  auto &this_dep = deps.at(root);
+  const auto &this_dep   = deps.at(root);
+  auto       &this_water = water_vols.at(root);
 
   //If this depression is too full, then pick up its water. We'll find somewhere
   //to put it.
-  if(this_dep.water_vol>this_dep.dep_vol){
+  if(this_water>this_dep.dep_vol){
     //The marginal volume of this depression is larger than what it can hold, so
     //we determine the amount that overflows, the "extra water".
-    extra_water += this_dep.water_vol - this_dep.dep_vol;
+    extra_water += this_water - this_dep.dep_vol;
 
     //Now that we've figured out how much excess water there is, we fill this
     //depression to its brim. Note that we don't use addition or subtraction
     //here to ensure floating-point equality.
-    this_dep.water_vol = this_dep.dep_vol;
+    this_water = this_dep.dep_vol;
   }
 
   //TODO: Could simulate water running down flowpath into depression so that wtd
@@ -538,20 +549,20 @@ static dh_label_t overflow_into(
   if(root==stop_node || root==OCEAN){
     //Otherwise, if we've reached the stop_node, that means we're at the
     //original node's parent. We give it our extra water.
-    this_dep.water_vol += extra_water;
+    this_water += extra_water;
     return root;
   }
 
   //FIRST PLACE TO STASH WATER: IN THIS DEPRESSION
 
-  if(this_dep.water_vol<this_dep.dep_vol){                                              //Can this depression hold any water?
-    const double capacity = this_dep.dep_vol - this_dep.water_vol;                      //Yes. How much can it hold?
-    if(extra_water<capacity){                                                           //Is it enough to hold all the extra water?
-      this_dep.water_vol  = std::min(this_dep.water_vol+extra_water,this_dep.dep_vol);  //Yup. But let's be careful about floating-point stuff
-      extra_water         = 0;                                                          //No more extra water
-    } else {                                                                            //It wasn't enough to hold all the water
-      this_dep.water_vol = this_dep.dep_vol;                                            //So we fill it all the way.
-      extra_water       -= capacity;                                                    //And have that much less extra water to worry about
+  if(this_water<this_dep.dep_vol){                                   //Can this depression hold any water?
+    const double capacity = this_dep.dep_vol - this_water;           //Yes. How much can it hold?
+    if(extra_water<capacity){                                        //Is it enough to hold all the extra water?
+      this_water  = std::min(this_water+extra_water,this_dep.dep_vol);  //Yup. But let's be careful about floating-point stuff
+      extra_water = 0;                                               //No more extra water
+    } else {                                                         //It wasn't enough to hold all the water
+      this_water   = this_dep.dep_vol;                               //So we fill it all the way.
+      extra_water -= capacity;                                       //And have that much less extra water to worry about
     }
   }
 
@@ -563,7 +574,7 @@ static dh_label_t overflow_into(
   //Jump table ensures that the two traversals collectively take no more than
   //O(N) time by ensuring that we never revisit a filled depression twice.
   if(jump_table.count(root)!=0){
-    return jump_table[root] = overflow_into(jump_table.at(root), stop_node, deps, jump_table, extra_water);
+    return jump_table[root] = overflow_into(jump_table.at(root), stop_node, deps, water_vols, jump_table, extra_water);
   }
 
   //Okay, so there's extra water and we can't fit it into this depression
@@ -571,15 +582,16 @@ static dh_label_t overflow_into(
   //SECOND PLACE TO STASH WATER: IN THIS DEPRESSION'S NEIGHBOUR
 
   if(this_dep.odep!=NO_VALUE){  //Does the depression even have such a neighbour?
-    auto &odep = deps.at(this_dep.odep);
-    if(odep.water_vol<odep.dep_vol){  //Can overflow depression hold more water?
+    const auto &odep       = deps.at(this_dep.odep);
+    auto       &odep_water = water_vols.at(this_dep.odep);
+    if(odep_water<odep.dep_vol){  //Can overflow depression hold more water?
       //Yes. Move the water geographically into that depression's leaf.
-      return jump_table[root] = overflow_into(this_dep.geolink, stop_node, deps, jump_table, extra_water);
-    } else if(odep.water_vol>odep.dep_vol) {
+      return jump_table[root] = overflow_into(this_dep.geolink, stop_node, deps, water_vols, jump_table, extra_water);
+    } else if(odep_water>odep.dep_vol) {
       //Neighbour is overfull. Since our next stop is the parent, let's take the
       //neighbour's water with us when we go.
-      extra_water += odep.water_vol-odep.dep_vol;
-      odep.water_vol = odep.dep_vol;
+      extra_water += odep_water-odep.dep_vol;
+      odep_water  = odep.dep_vol;
     }
   }
 
@@ -591,16 +603,16 @@ static dh_label_t overflow_into(
   //already done this, we only add the water we and our neighbour own if the
   //parent currently has no water in it. If we're ocean-linked to our parent we
   //don't want to do this since we are not contained within our parent.
-  auto &pdep = deps.at(this_dep.parent);
-  if(pdep.water_vol==0 && !this_dep.ocean_parent){
-    pdep.water_vol += this_dep.water_vol;
+  auto &parent_water = water_vols.at(this_dep.parent);
+  if(parent_water==0 && !this_dep.ocean_parent){
+    parent_water += this_water;
     if(this_dep.odep!=NO_VALUE){
-      pdep.water_vol += deps.at(this_dep.odep).water_vol;
+      parent_water += water_vols.at(this_dep.odep);
     }
   }
 
   //THIRD PLACE TO STASH WATER: IN THIS DEPRESSION'S PARENT
-  return jump_table[root] = overflow_into(this_dep.parent, stop_node, deps, jump_table, extra_water);
+  return jump_table[root] = overflow_into(this_dep.parent, stop_node, deps, water_vols, jump_table, extra_water);
 }
 
 
@@ -648,6 +660,7 @@ class SubtreeDepressionInfo {
 ///
 ///@param current_depression  The depression we're currently considering
 ///@param deps     The DepressionHierarchy generated by get_depression_hierarchy
+///@param water_vols Volume of water in each depression, indexed by label
 ///@param topo     Topography used to generate the DepressionHierarchy
 ///@param label    Labels from get_depression_hierarchy indicate which depression
 ///                each cell belongs to.
@@ -660,6 +673,7 @@ template<class elev_t, class wtd_t>
 static SubtreeDepressionInfo find_depressions_to_fill(
   const dh_label_t                   current_depression,    //Depression we are currently in
   const DepressionHierarchy<elev_t> &deps,                  //Depression hierarchy
+  const std::vector<double>         &water_vols,            //Volume of water in each depression
   const Array2D<elev_t>             &topo,                  //Topographic data (used for determinining volumes as we're spreading stuff)
   const Array2D<dh_label_t>         &label,                 //Array indicating which leaf depressions each cell belongs to
   Array2D<wtd_t>                    &wtd                    //Water table depth
@@ -669,14 +683,15 @@ static SubtreeDepressionInfo find_depressions_to_fill(
     return SubtreeDepressionInfo();
   }
 
-  const auto& this_dep = deps.at(current_depression);
+  const auto& this_dep   = deps.at(current_depression);
+  const auto  this_water = water_vols.at(current_depression);
 
   //We start by visiting all of the ocean-linked depressions. They don't need to
   //pass us anything because their water has already been transferred to this
   //metadepression tree by move_water_in_dep_hier(). Similar, it doesn't mater what their leaf
   //labels are since we will never spread water into them.
   for(const auto c: this_dep.ocean_linked)
-    find_depressions_to_fill(c, deps, topo, label, wtd);
+    find_depressions_to_fill(c, deps, water_vols, topo, label, wtd);
 
   //At this point we've visited all of the ocean-linked depressions. Since all
   //depressions link to the ocean and the ocean has no children, this means we
@@ -688,8 +703,8 @@ static SubtreeDepressionInfo find_depressions_to_fill(
 
   //We visit both of the children. We need to keep track of info from these
   //because we may spread water across them.
-  SubtreeDepressionInfo left_info  = find_depressions_to_fill(this_dep.lchild, deps, topo, label, wtd);
-  SubtreeDepressionInfo right_info = find_depressions_to_fill(this_dep.rchild, deps, topo, label, wtd);
+  SubtreeDepressionInfo left_info  = find_depressions_to_fill(this_dep.lchild, deps, water_vols, topo, label, wtd);
+  SubtreeDepressionInfo right_info = find_depressions_to_fill(this_dep.rchild, deps, water_vols, topo, label, wtd);
 
   SubtreeDepressionInfo combined;
   combined.my_labels.emplace(current_depression);
@@ -706,7 +721,7 @@ static SubtreeDepressionInfo find_depressions_to_fill(
   //The water volume should never be greater than the depression volume because
   //otherwise we would have overflowed the water into the neighbouring
   //depression and moved the excess to the parent.
-  assert(this_dep.water_vol<=this_dep.dep_vol);
+  assert(this_water<=this_dep.dep_vol);
 
   //If the depression holds less water than its volume, we can fill it now.
   //Alternatively, if its parent is ocean-linked then we need to fill the
@@ -715,8 +730,8 @@ static SubtreeDepressionInfo find_depressions_to_fill(
   //the bottom of a cliff with respect to the focal depression). Alternatively,
   //if the depression's parent contains no water then we know the depression is
   //large enough to contain its water.
-  if(this_dep.water_vol<this_dep.dep_vol || this_dep.ocean_parent || (this_dep.water_vol==this_dep.dep_vol && deps.at(this_dep.parent).water_vol==0)){
-    assert(this_dep.water_vol<=this_dep.dep_vol);
+  if(this_water<this_dep.dep_vol || this_dep.ocean_parent || (this_water==this_dep.dep_vol && water_vols.at(this_dep.parent)==0)){
+    assert(this_water<=this_dep.dep_vol);
 
     //If both of a depression's children have already spread their water, we do
     //not want to attempt to do so again in an empty parent depression. We check
@@ -726,7 +741,7 @@ static SubtreeDepressionInfo find_depressions_to_fill(
       deps.at(combined.leaf_label).pit_cell,
       deps.at(combined.top_label).out_cell,
       combined.my_labels,
-      this_dep.water_vol,
+      this_water,
       topo,
       label,
       wtd
@@ -1073,15 +1088,5 @@ double determine_water_level(
 }
 
 
-
-///Reset water volumes in the Depression Hierarchy to zero
-///
-///@param deps Depression Hierarchy to reset
-template<class elev_t>
-void reset_dh(DepressionHierarchy<elev_t> &deps){
-  for(auto &dep: deps){
-    dep.water_vol = 0;
-  }
-}
 
 }
