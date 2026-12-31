@@ -1,0 +1,296 @@
+"""Correctness contract shared by graph and raster partitioning implementations.
+
+The reference oracle tests run without RichDEM or NetworkX. Acceptance tests
+are expected failures only while their named entry points do not exist.
+"""
+
+from fractions import Fraction
+import importlib
+
+import numpy as np
+import pytest
+
+import partition_reference as ref
+
+
+def raster_function(objective):
+    rd = pytest.importorskip("richdem")
+    name = objective + "_partition_from_d8"
+    if not hasattr(rd, name):
+        pytest.xfail(f"Pending implementation: richdem.{name}")
+    return getattr(rd, name)
+
+
+def graph_function(objective, forest):
+    rd = pytest.importorskip("richdem")
+    name = objective + ("_forest_partition" if forest else "_tree_partition")
+    try:
+        module = importlib.import_module("richdem.networkx")
+    except ModuleNotFoundError as exc:
+        if exc.name == "richdem.networkx":
+            pytest.xfail("Pending implementation: richdem.networkx")
+        raise
+    if not hasattr(module, name):
+        pytest.xfail(f"Pending implementation: richdem.networkx.{name}")
+    return getattr(module, name)
+
+
+def test_reference_path():
+    dirs = np.array([[5, 5, 5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    assert parent == {0: 1, 1: 2, 2: 3, 3: 4}
+    assert ref.node_weights(nodes, parent, accumulate=True) == dict(
+        enumerate([1, 2, 3, 4, 5])
+    )
+    expected = (3, 2, Fraction(1, 2), 1, 1, Fraction(1, 2))
+    for objective, answer in zip(ref.OBJECTIVES, expected):
+        assert (
+            ref.optimum(nodes, parent, dict.fromkeys(nodes, 1), 2, objective) == answer
+        )
+
+
+def test_reference_global_forest():
+    # Two disjoint paths; a global optimum need not give them equal counts.
+    dirs = np.array([[5, 5, 5, 0, 255, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs, nodata=255)
+    assert len(nodes) - len(parent) == 2
+    weights = dict.fromkeys(nodes, 1)
+    for objective in ref.OBJECTIVES:
+        expected = 2 if objective in ("min_max", "max_min") else 0
+        assert ref.optimum(nodes, parent, weights, 3, objective) == expected
+
+
+def test_reference_diagonal_edges():
+    dirs = np.array([[6, 7, 8], [5, 0, 1], [4, 3, 2]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    assert parent == {v: 4 for v in nodes if v != 4}
+    assert ref.node_weights(nodes, parent, accumulate=True)[4] == 9
+
+
+def test_reference_rejects_cycle():
+    with pytest.raises(ValueError, match="cycle"):
+        ref.d8_forest(np.array([[5, 1]]))
+
+
+def cases():
+    yield np.array([[5, 5, 5, 5, 0]], dtype=np.uint8), None, None
+    yield np.array([[6, 7, 8], [5, 0, 1], [4, 3, 2]], dtype=np.uint8), None, None
+    yield np.array([[5, 5, 5, 0, 255, 5, 0]], dtype=np.uint8), 255, None
+    # Exit off-grid and into NoData, plus selecting a single watershed.
+    yield np.array([[1, 1, 255, 5, 5]], dtype=np.uint8), 255, None
+    yield np.array([[5, 5, 0, 5, 0]], dtype=np.uint8), None, np.array(
+        [[True, True, True, False, False]]
+    )
+    yield np.array([[0]], dtype=np.uint8), None, None
+    rng = np.random.default_rng(47)
+    offsets = (
+        (0, 0),
+        (0, -1),
+        (-1, -1),
+        (-1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+        (1, 0),
+        (1, -1),
+    )
+    for _ in range(4):
+        rank = rng.permutation(9).reshape(3, 3)
+        dirs = np.zeros((3, 3), dtype=np.uint8)
+        for r, c in np.ndindex(dirs.shape):
+            choices = [
+                d
+                for d, (dr, dc) in enumerate(offsets)
+                if 0 <= r + dr < 3
+                and 0 <= c + dc < 3
+                and rank[r + dr, c + dc] < rank[r, c]
+            ]
+            if choices:
+                dirs[r, c] = rng.choice(choices)
+        yield dirs, None, None
+
+
+def check_result(
+    result, dirs, nodes, parent, weights, q, objective, known_optimum=None
+):
+    labels = result.labels
+    assert labels.shape == dirs.shape
+    assert labels.dtype == np.int32
+    flat = labels.ravel()
+    assert all(flat[v] == -1 for v in range(flat.size) if v not in nodes)
+    assert {int(flat[v]) for v in nodes} == set(range(1, q + 1))
+
+    # Check connectivity independently: exactly these inter-label edges
+    # must have been cut. A label may not span disconnected components.
+    cuts = {(v, u) for v, u in parent.items() if flat[v] != flat[u]}
+    expected_parts = {frozenset(p) for p in ref.components(nodes, parent, cuts)}
+    groups = [set() for _ in range(q)]
+    for v in nodes:
+        groups[flat[v] - 1].add(v)
+    assert expected_parts == set(map(frozenset, groups)) and len(expected_parts) == q
+
+    edges = np.asarray(result.cut_edges)
+    assert edges.shape == (q - (len(nodes) - len(parent)), 2)
+    assert edges.dtype.kind in "iu"
+    assert set(map(tuple, edges.tolist())) == cuts
+    dividers = np.asarray(result.divider_cells)
+    assert dividers.ndim == 1 and dividers.dtype.kind in "iu"
+    assert sorted(dividers.tolist()) == sorted({u for _, u in cuts})
+
+    part_weights = [sum(weights[v] for v in group) for group in groups]
+    assert list(result.partition_weights) == part_weights
+    optimum = (
+        ref.optimum(nodes, parent, weights, q, objective)
+        if known_optimum is None
+        else known_optimum
+    )
+    assert ref.value(objective, part_weights) == optimum
+    assert result.objective_value == optimum
+    if result.lower_bound is not None:
+        assert result.lower_bound <= optimum
+    if result.upper_bound is not None:
+        assert result.upper_bound >= optimum
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize(
+    "mode", ["cells", "local", "accumulation", "weighted_accumulation"]
+)
+def test_raster_against_exhaustive_oracle(objective, mode):
+    func = raster_function(objective)
+    rng = np.random.default_rng(89)
+    for dirs, nodata, mask in cases():
+        nodes, parent = ref.d8_forest(dirs, nodata, mask)
+        weights = (
+            rng.integers(0, 10, dirs.shape, dtype=np.int64)
+            if mode in ("local", "weighted_accumulation")
+            else None
+        )
+        accumulate = mode in ("accumulation", "weighted_accumulation")
+        expected_weights = ref.node_weights(nodes, parent, weights, accumulate)
+        roots = len(nodes) - len(parent)
+        for q in range(roots, len(nodes) + 1):
+            result = func(
+                dirs,
+                q,
+                nodata=nodata,
+                mask=mask,
+                weights=weights,
+                accumulate=accumulate,
+            )
+            check_result(result, dirs, nodes, parent, expected_weights, q, objective)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_raster_invalid_input(objective):
+    func = raster_function(objective)
+    forest = np.array([[0, 0, 0]], dtype=np.uint8)
+    for q in (0, 2, 4, True, 3.0):
+        with pytest.raises(ValueError):
+            func(forest, q)
+    with pytest.raises(ValueError):
+        func(np.array([[5, 1]], dtype=np.uint8), 1)
+    with pytest.raises(ValueError):
+        func(np.array([[9]], dtype=np.uint8), 1)
+    with pytest.raises(ValueError):
+        func(np.array([[255]], dtype=np.uint8), 1, nodata=255)
+    with pytest.raises(ValueError):
+        func(forest, 3, weights=np.array([[1, -1, 1]]))
+    with pytest.raises(ValueError):
+        func(forest, 3, weights=np.array([1, 2, 3]))
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_large_integer_weights_and_zero(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    for weights in (
+        np.zeros_like(dirs),
+        np.array([[2**54 + 1, 0, 2**54, 3, 5]], dtype=np.int64),
+    ):
+        for q in (2, 3):
+            result = func(dirs, q, weights=weights)
+            check_result(
+                result,
+                dirs,
+                nodes,
+                parent,
+                ref.node_weights(nodes, parent, weights),
+                q,
+                objective,
+            )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize("forest", [False, True])
+def test_networkx_compatible_graph_api(objective, forest):
+    nx = pytest.importorskip("networkx")
+    func = graph_function(objective, forest)
+    # Degree greater than D8 is intentional for the general graph API.
+    G = nx.star_graph(9)
+    if forest:
+        G = nx.disjoint_union(G, nx.path_graph(3))
+    parent = {v: u for root in (0, 10) if root in G for u, v in nx.bfs_edges(G, root)}
+    nodes = set(G)
+    rng = np.random.default_rng(11)
+    weights = {v: int(rng.integers(0, 10)) for v in G}
+    nx.set_node_attributes(G, weights, "w")
+    for q in (2 if forest else 1, 3, 5, len(G)):
+        for attribute in (None, "w"):
+            expected = weights if attribute else dict.fromkeys(nodes, 1)
+            parts = func(G, q, node_weight=attribute)
+            assert len(parts) == q and all(
+                isinstance(p, frozenset) and nx.is_connected(G.subgraph(p))
+                for p in parts
+            )
+            assert set().union(*parts) == nodes and sum(map(len, parts)) == len(nodes)
+            masses = [sum(expected[v] for v in p) for p in parts]
+            assert masses == sorted(masses, reverse=objective != "max_min")
+            assert ref.value(objective, masses) == ref.optimum(
+                nodes, parent, expected, q, objective
+            )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_networkx_fork_against_oracle(objective):
+    """Independently check the general-purpose algorithms, when installed."""
+    nx = pytest.importorskip("networkx")
+    func = getattr(nx, objective + "_tree_partition", None)
+    if func is None:
+        pytest.skip("NetworkX fork's partitioning PRs are not installed")
+    for dirs, nodata, mask in cases():
+        nodes, parent = ref.d8_forest(dirs, nodata, mask)
+        if len(nodes) - len(parent) != 1:
+            continue
+        G = nx.Graph()
+        G.add_nodes_from(nodes)
+        G.add_edges_from(parent.items())
+        for accumulate in (False, True):
+            weights = ref.node_weights(nodes, parent, accumulate=accumulate)
+            nx.set_node_attributes(G, weights, "w")
+            for q in range(1, len(nodes) + 1):
+                parts = func(G, q, node_weight="w")
+                masses = [sum(weights[v] for v in part) for part in parts]
+                assert ref.value(objective, masses) == ref.optimum(
+                    nodes, parent, weights, q, objective
+                )
+
+
+def test_downstream_divider_contract():
+    # Two edges enter the same downstream divider, so there is only one
+    # divider ID despite there being two cut edges.
+    from types import SimpleNamespace
+
+    dirs = np.array([[5, 0, 1]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    result = SimpleNamespace(
+        labels=np.array([[1, 2, 3]], dtype=np.int32),
+        cut_edges=np.array([[0, 1], [2, 1]], dtype=np.uint32),
+        divider_cells=np.array([1], dtype=np.uint32),
+        partition_weights=[1, 1, 1],
+        objective_value=0,
+        lower_bound=0,
+        upper_bound=0,
+    )
+    check_result(result, dirs, nodes, parent, dict.fromkeys(nodes, 1), 3, "min_range")

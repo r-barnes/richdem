@@ -1,0 +1,125 @@
+"""Exponential, deliberately independent oracle for small tree/forest partitions."""
+
+from fractions import Fraction
+from itertools import combinations
+
+import numpy as np
+
+OBJECTIVES = (
+    "min_max",
+    "max_min",
+    "min_max_absolute_deviation",
+    "min_range",
+    "min_total_absolute_deviation",
+    "min_sum_squared_deviation",
+)
+
+
+def d8_forest(flowdirs, nodata=None, mask=None):
+    """Return valid flat cell IDs and child-to-parent edges."""
+    rows, cols = flowdirs.shape
+    valid = np.ones(flowdirs.shape, dtype=bool)
+    if nodata is not None:
+        valid &= ~np.isnan(flowdirs) if np.isnan(nodata) else flowdirs != nodata
+    if mask is not None:
+        valid &= mask
+    nodes = set(map(int, np.flatnonzero(valid)))
+    # RichDEM D8 convention, written out independently of native code.
+    offsets = (
+        (0, 0),
+        (0, -1),
+        (-1, -1),
+        (-1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+        (1, 0),
+        (1, -1),
+    )
+    parent = {}
+    for v in nodes:
+        row, col = divmod(v, cols)
+        direction = flowdirs[row, col]
+        if direction not in range(9):
+            raise ValueError("invalid direction")
+        if direction:
+            dr, dc = offsets[int(direction)]
+            r, c = row + dr, col + dc
+            if 0 <= r < rows and 0 <= c < cols and r * cols + c in nodes:
+                parent[v] = r * cols + c
+    # No cycle can exist in a single-receiver forest.
+    done = set()
+    for v in nodes:
+        seen = set()
+        while v in parent and v not in done:
+            if v in seen:
+                raise ValueError("flow cycle")
+            seen.add(v)
+            v = parent[v]
+        done.update(seen)
+    return nodes, parent
+
+
+def node_weights(nodes, parent, weights=None, accumulate=False):
+    """Path-walk each source independently; do not use flow accumulation code."""
+    local = {v: 1 if weights is None else int(weights.flat[v]) for v in nodes}
+    if not accumulate:
+        return local
+    result = dict.fromkeys(nodes, 0)
+    for source, weight in local.items():
+        v = source
+        while True:
+            result[v] += weight
+            if v not in parent:
+                break
+            v = parent[v]
+    return result
+
+
+def components(nodes, parent, cuts):
+    """Group cells by the downstream-most node after removing cuts."""
+    cut = set(cuts)
+    groups = {}
+    roots = {}
+    for v in nodes:
+        path = []
+        root = v
+        while root not in roots and root in parent and (root, parent[root]) not in cut:
+            path.append(root)
+            root = parent[root]
+        root = roots.get(root, root)
+        roots.update(dict.fromkeys(path, root))
+        groups.setdefault(root, set()).add(v)
+    return list(groups.values())
+
+
+def value(objective, part_weights):
+    if objective == "min_max":
+        return max(part_weights)
+    if objective == "max_min":
+        return min(part_weights)
+    if objective == "min_range":
+        return max(part_weights) - min(part_weights)
+    mean = Fraction(sum(part_weights), len(part_weights))
+    deviations = [abs(w - mean) for w in part_weights]
+    if objective == "min_max_absolute_deviation":
+        return max(deviations)
+    if objective == "min_total_absolute_deviation":
+        return sum(deviations)
+    if objective == "min_sum_squared_deviation":
+        return sum(d * d for d in deviations)
+    raise ValueError(objective)
+
+
+def optimum(nodes, parent, weights, q, objective):
+    roots = len(nodes) - len(parent)
+    if not roots <= q <= len(nodes) or not nodes:
+        raise ValueError("infeasible part count")
+    outcomes = (
+        value(
+            objective,
+            [sum(weights[v] for v in part) for part in components(nodes, parent, cuts)],
+        )
+        for cuts in combinations(parent.items(), q - roots)
+    )
+    return (max if objective == "max_min" else min)(outcomes)
