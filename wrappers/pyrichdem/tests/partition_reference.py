@@ -15,6 +15,31 @@ OBJECTIVES = (
 )
 
 
+def mask_membership(mask, shape, mode="include"):
+    """Independent tiny-instance normalization to dense inclusion membership.
+
+    This intentionally uses dense arrays only in the test oracle, not the
+    production solver.
+    """
+    if mode not in ("include", "exclude"):
+        raise ValueError("invalid mask mode")
+    if mask is None:
+        return np.ones(shape, dtype=bool)
+    array = np.asarray(mask)
+    if array.dtype.kind == "b":
+        if array.shape != shape:
+            raise ValueError("invalid dense mask shape")
+        marked = array
+    else:
+        if array.ndim != 1 or (array.size and array.dtype.kind not in "iu"):
+            raise ValueError("invalid sparse mask")
+        if np.any(array < 0) or np.any(array >= np.prod(shape)):
+            raise ValueError("mask index outside raster")
+        marked = np.zeros(shape, dtype=bool)
+        marked.flat[array.astype(np.intp)] = True
+    return marked if mode == "include" else ~marked
+
+
 def d8_forest(flowdirs, nodata=None, mask=None):
     """Return valid flat cell IDs and child-to-parent edges."""
     rows, cols = flowdirs.shape

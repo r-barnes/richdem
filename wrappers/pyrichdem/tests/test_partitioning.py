@@ -417,3 +417,115 @@ def test_divider_mask_shape(objective):
     func = raster_function(objective)
     with pytest.raises(ValueError):
         func(np.array([[5, 0]], dtype=np.uint8), 1, divider_mask=np.array([True, True]))
+
+
+def test_reference_sparse_and_complement_masks():
+    shape = (2, 3)
+    marked = np.array([[True, False, False], [False, True, False]])
+    for mask in (marked, [4, 0, 4], np.array([4, 0], dtype=np.uint32)):
+        np.testing.assert_array_equal(ref.mask_membership(mask, shape), marked)
+        np.testing.assert_array_equal(
+            ref.mask_membership(mask, shape, "exclude"), ~marked
+        )
+    for mode in ("include", "exclude"):
+        assert ref.mask_membership(None, shape, mode).all()
+    assert not ref.mask_membership([], shape).any()
+    assert ref.mask_membership([], shape, "exclude").all()
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize("mask_kind", ["dense", "sparse"])
+def test_mask_representations_and_modes(objective, mask_kind):
+    func = raster_function(objective)
+    dirs = np.array([[6, 7, 8], [5, 0, 1], [4, 3, 2]], dtype=np.uint8)
+    # Remove one leaf; allow cuts into the center only. Sparse arrays
+    # may be unsorted and have duplicate indices. Test complementary
+    # representations of the same effective selection.
+    domain = np.ones(dirs.shape, dtype=bool)
+    domain[0, 0] = False
+    dividers = np.zeros(dirs.shape, dtype=bool)
+    dividers[1, 1] = True
+    nodes, parent = ref.d8_forest(dirs, mask=domain)
+    weights = ref.node_weights(nodes, parent)
+    capacity = len(nodes) - len(parent) + len(ref.eligible_edges(parent, dividers))
+
+    def encode(membership, mode):
+        marked = membership if mode == "include" else ~membership
+        if mask_kind == "dense":
+            return marked.copy()
+        indices = np.flatnonzero(marked).astype(np.uint32)[::-1]
+        return np.concatenate((indices, indices[:1]))
+
+    for partition_mode in ("include", "exclude"):
+        for divider_mode in ("include", "exclude"):
+            partition_mask = encode(domain, partition_mode)
+            divider_mask = encode(dividers, divider_mode)
+            before_partition = partition_mask.copy()
+            before_divider = divider_mask.copy()
+            for q in (1, 3, capacity):
+                result = func(
+                    dirs,
+                    q,
+                    partition_mask=partition_mask,
+                    partition_mask_mode=partition_mode,
+                    divider_mask=divider_mask,
+                    divider_mask_mode=divider_mode,
+                )
+                check_result(
+                    result,
+                    dirs,
+                    nodes,
+                    parent,
+                    weights,
+                    q,
+                    objective,
+                    divider_mask=dividers,
+                )
+            np.testing.assert_array_equal(partition_mask, before_partition)
+            np.testing.assert_array_equal(divider_mask, before_divider)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_empty_sparse_masks(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    weights = ref.node_weights(nodes, parent)
+    empty = np.array([], dtype=np.uint32)
+    result = func(
+        dirs,
+        2,
+        partition_mask=empty,
+        partition_mask_mode="exclude",
+        divider_mask=empty,
+        divider_mask_mode="exclude",
+    )
+    check_result(result, dirs, nodes, parent, weights, 2, objective)
+    # Including no dividers permits only the original drainage tree.
+    result = func(dirs, 1, divider_mask=[])
+    check_result(
+        result,
+        dirs,
+        nodes,
+        parent,
+        weights,
+        1,
+        objective,
+        divider_mask=np.zeros(dirs.shape, dtype=bool),
+    )
+    with pytest.raises(ValueError):
+        func(dirs, 2, divider_mask=[])
+    with pytest.raises(ValueError):
+        func(dirs, 1, partition_mask=[])
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+@pytest.mark.parametrize("mask_name", ["partition_mask", "divider_mask"])
+def test_invalid_sparse_masks(objective, mask_name):
+    func = raster_function(objective)
+    dirs = np.array([[5, 0]], dtype=np.uint8)
+    for invalid in ([-1], [2], [0.5], np.array([[0, 1]])):
+        with pytest.raises(ValueError):
+            func(dirs, 1, **{mask_name: invalid})
+    with pytest.raises(ValueError):
+        func(dirs, 1, **{mask_name: [0], mask_name + "_mode": "invalid"})

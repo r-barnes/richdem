@@ -41,7 +41,9 @@ All six D8 functions follow the same signature, for example:
 
 ```python
 rd.min_max_partition_from_d8(
-    flowdirs, q, nodata=None, weights=None, *, partition_mask=None, divider_mask=None
+    flowdirs, q, nodata=None, weights=None, *,
+    partition_mask=None, partition_mask_mode="include",
+    divider_mask=None, divider_mask_mode="include",
 ) -> PartitionResult
 ```
 
@@ -53,17 +55,28 @@ precision loss.
 - Directions use existing RichDEM codes 0--8. A no-flow cell, a direction
   leading off-grid, or a direction leading into an excluded cell is an
   outlet of the induced forest. Excluded cells are NoData or false in
-  the optional boolean `partition_mask`. True cells are the domain eligible
+  the optional `partition_mask`. The mask selects the domain eligible
   to belong to a partition. For example, this can select a single watershed;
   edges crossing the domain boundary are not in the partition graph.
   This is a domain mask, independent of `divider_mask`.
 - `divider_mask=None` permits cuts on every internal flow edge. With a
-  boolean divider mask, an edge u -> v is eligible for cutting exactly
-  when the downstream cell v is true. A marked cell need not become a
-  divider; if several upstream edges enter a marked cell, each may be cut
-  independently. A false divider-mask cell remains in the domain, and
+  divider mask, an edge u -> v is eligible for cutting exactly when the
+  downstream cell v is selected by the mask. A selected cell need not become
+  a divider; if several upstream edges enter a selected cell, each may be
+  cut independently. A nonselected divider cell remains in the domain, and
   its incoming flow edges must remain uncut. Markings outside the domain
-  have no effect. Both masks have the same shape as flowdirs.
+  have no effect.
+- Each mask can independently be a dense boolean array with the shape of
+  flowdirs, or a sparse one-dimensional array/sequence of integer row-major
+  flat cell indices. With its mode set to "include" (default), only marked
+  cells are selected. With its mode set to "exclude", all cells except
+  those marked are selected. None means unrestricted regardless of mode.
+  Empty sparse inclusion selects no cells; empty sparse exclusion selects
+  all cells. Duplicate and unsorted sparse indices are legal; reject
+  negative or out-of-range indices, noninteger indices, incorrect dense
+  shapes, and modes other than "include"/"exclude". Selection never
+  overrides NoData. Do not mutate caller-provided masks or allocate
+  dense complements. Sparse exclusions should remain sparse.
 - Reject invalid directions, nonfinite unmasked directions and directed
   cycles. Do not repair elevations or flow directions.
 - A forest with n valid cells, r drainage trees and e eligible internal
@@ -235,8 +248,15 @@ objects or a materialized graph. A uint8 direction array costs 1 GB and an
 int32 label array 4 GB at that scale. A uint32 traversal/index buffer costs
 4 GB, an 8-bit indegree buffer 1 GB, uint64 accumulations cost 8 GB, and
 another uint32 scratch buffer costs 4 GB. Each supplied dense boolean mask
-costs another 1 GB; do not allocate a full mask when its argument is None
-or make unnecessary copies. Reuse/release buffers early.
+costs another 1 GB; a sparse mask with 1 million uint32 indices costs 4 MB.
+At this scale a uint32 index is sufficient. Avoid materializing dense
+complements or allocating a full mask when its argument is None. Use
+existing per-cell workspace bits/labels during domain and cut validation,
+or otherwise preserve sparse representation without a full extra mask
+allocation. Membership processing should be linear in raster cells plus
+supplied sparse entries where practical; duplicates can be marked
+idempotently. Do not force sorting or a dense conversion merely to invert
+a sparse mask. Reuse/release buffers early.
 This illustrative 22 GB budget includes the input and label output, not
 arbitrary user weights, O(q) metadata, or dynamic-programming state.
 Aim at 16--32 GB for unit and ordinary integer inputs where feasible; it is
