@@ -125,6 +125,36 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
   fs::remove(out_name);
 }
 
+//GDAL has had 64-bit integers since 3.5 and signed 8-bit integers since 3.7
+#if GDAL_VERSION_NUM >= GDAL_COMPUTE_VERSION(3,7,0)
+  #define RICHDEM_RASTER_TYPES uint8_t, int8_t, uint16_t, int16_t, uint32_t, int32_t, uint64_t, int64_t, float, double
+#elif GDAL_VERSION_NUM >= GDAL_COMPUTE_VERSION(3,5,0)
+  #define RICHDEM_RASTER_TYPES uint8_t, uint16_t, int16_t, uint32_t, int32_t, uint64_t, int64_t, float, double
+#else
+  #define RICHDEM_RASTER_TYPES uint8_t, uint16_t, int16_t, uint32_t, int32_t, float, double
+#endif
+
+TEST_CASE_TEMPLATE("Rasters of every type are written and read back", T, RICHDEM_RASTER_TYPES){
+  const auto name = (fs::temp_directory_path() / "richdem_types.tif").string();
+  const T lowest   = std::numeric_limits<T>::lowest();
+  const T greatest = std::numeric_limits<T>::max();
+  Array2D<T> grid = {{lowest, 0, 1}, {2, 3, greatest}};
+  grid.set_no_data(3);
+  write_raster(name, grid, {}, "");
+
+  const auto info = read_raster_info(name);
+  CHECK(info.dtype==native_type_to_gdal<T>());
+  CHECK(GDALGetDataTypeSizeBytes(info.dtype)==static_cast<int>(sizeof(T)));
+
+  const auto read = read_raster<T>(name).grid;
+  CHECK(read==grid);
+  CHECK(read(0,0)==lowest);
+  CHECK(read(2,1)==greatest);
+  REQUIRE(read.has_no_data());
+  CHECK(read.no_data()==3);
+  fs::remove(name);
+}
+
 TEST_CASE("Rasters without georeferencing"){
   const auto name = (fs::temp_directory_path() / "richdem_no_meta.tif").string();
   write_raster(name, Array2D<float>{{1,2},{3,4}}, {}, "command");

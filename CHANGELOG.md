@@ -129,6 +129,9 @@ C++:
   if several channels passed through the cell.
 * `barnes_flat_resolution_d8()` is gone. Use `resolve_flats_flowdirs()`.
 * The version is only defined in `richdem/common/version.hpp`.
+* `read_raster()` and `write_raster()` accept signed 8-bit integers, which is the type of
+  `flowdir_t`, if GDAL is 3.7 or later, and 64-bit integers if it's 3.5 or later. Previously,
+  they raised an error for these types.
 
 Python:
 
