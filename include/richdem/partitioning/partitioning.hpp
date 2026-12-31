@@ -97,6 +97,13 @@ struct Topology {
     const Index rows, cols, n;
     const uint8_t* dirs;
     const Mask dividers;
+    // Per-call cancellation hook. Native callers have no Python dependency.
+    void (*const check_interrupt)() = nullptr;
+    mutable unsigned ticks = 0;
+    void poll() const {
+        if (check_interrupt && (++ticks & 0xffffu) == 0) check_interrupt();
+    }
+
     std::vector<Index> parent, order;
     // Raster links use two bytes per cell. Bit d-1 denotes an upstream
     // neighbor in direction d. Only validated links use the flat offsets.
@@ -119,10 +126,11 @@ struct Topology {
     }
 
     Topology(std::span<const uint8_t> directions, size_t height, size_t width,
-             int nodata, const Mask& mask, const Mask& divider_mask)
+             int nodata, const Mask& mask, const Mask& divider_mask,
+             void (*interrupt)() = nullptr)
         : rows(checked_size(height)), cols(checked_size(width)),
           n(checked_size(directions.size())), dirs(directions.data()),
-          dividers(divider_mask), flow(n, 255), incoming(n) {
+          dividers(divider_mask), check_interrupt(interrupt), flow(n, 255), incoming(n) {
         if (size_t(rows) * cols != n)
             throw std::invalid_argument("directions shape mismatch");
         mask.validate(n);
@@ -131,12 +139,14 @@ struct Topology {
             offset[d] = int64_t(dr[d]) * cols + dc[d];
         size_t valid = 0;
         for (Index v = 0; v < n; ++v) {
+            poll();
             if (!mask.selected(v) || dirs[v] == nodata) continue;
             if (dirs[v] > 8) throw std::invalid_argument("invalid D8 direction");
             flow[v] = dirs[v];
             ++valid;
         }
         for (Index v = 0; v < n; ++v) {
+            poll();
             const int d = flow[v];
             if (d == 255 || !d) continue;
             Index u = neighbor(v, d);
@@ -147,15 +157,18 @@ struct Topology {
         // all earlier directions. Keep the bitmaps for subsequent probes.
         order.reserve(valid);
         for (Index outlet = 0; outlet < n; ++outlet) {
+            poll();
             if (flow[outlet] != 0) continue;
             Index v = outlet;
             unsigned remaining = incoming[v];
             while (true) {
                 if (remaining) {
+                    poll();
                     v = Index(v + offset[1 + std::countr_zero(remaining)]);
                     remaining = incoming[v];
                     continue;
                 }
+                poll();
                 order.push_back(v);
                 if (v == outlet) break;
                 int next = (flow[v] + 3) % 8 + 1;
@@ -311,12 +324,14 @@ struct Weights {
         if constexpr (std::is_floating_point_v<T>) {
             int common = std::numeric_limits<int>::max();
             for (auto v : g.order) {
+                g.poll();
                 const auto d = dyadic(p[v]);
                 if (d.mantissa) common = std::min(common, d.exponent);
             }
             exponent = common == std::numeric_limits<int>::max() ? 0 : common;
             if (exponent < 0) values.resize(g.n);
             for (auto v : g.order) {
+                g.poll();
                 const auto d = dyadic(p[v]);
                 if (!d.mantissa) continue;
                 int shift = d.exponent - exponent;
@@ -327,6 +342,7 @@ struct Weights {
         } else {
             Weight bits = 0;
             for (auto v : g.order) {
+                g.poll();
                 if constexpr (std::is_signed_v<T>)
                     if (p[v] < 0) throw std::invalid_argument("invalid weight");
                 bits |= Weight(p[v]);
@@ -348,6 +364,7 @@ struct Weights {
             throw std::invalid_argument("weight count mismatch");
         read(g, input);
         for (auto v : g.order) {
+            g.poll();
             const auto w = (*this)[v];
             if (w > UINT64_MAX - total)
                 throw std::overflow_error("exact total weight exceeds uint64");
@@ -374,6 +391,7 @@ Index visit_parts(const Topology& g, const std::vector<Index>& cuts, Visit visit
     std::vector<std::pair<Index, Index>> active;
     Index previous = root, next = 0;
     for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
+        g.poll();
         Index v = *it, p = g.downstream(v);
         while (previous != p) {
             if (active.back().first == previous) active.pop_back();
@@ -403,6 +421,7 @@ struct BasicSolver {
     BasicSolver(const Topology& g, const Weights& weights, Index q, bool minimize_max)
         : g(g), weights(weights), q(q), residual(g.n) {
         for (auto v : g.order) {
+            g.poll();
             auto u = g.downstream(v);
             residual[v] += weights[v];
             if (u == root) {
@@ -420,6 +439,7 @@ struct BasicSolver {
             owner.resize(g.n);
             member_next.assign(g.n, root);
             for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
+                g.poll();
                 auto v = *it, u = g.downstream(v);
                 owner[v] = u == root || g.can_cut(v) ? v : owner[u];
                 if (owner[v] != v) {
@@ -437,6 +457,7 @@ struct BasicSolver {
         std::vector<Index> children;
         children.reserve(8);
         for (auto v : g.order) {
+            g.poll();
             if (!owner.empty() && owner[v] != v) continue;
             Weight w = 0;
             children.clear();
@@ -445,6 +466,7 @@ struct BasicSolver {
             // must compete in the same greedy merge.
             for (Index member = v; member != root;
                  member = owner.empty() ? root : member_next[member]) {
+                if (!owner.empty()) g.poll();
                 w += weights[member];
                 g.children(member, [&](Index c) {
                     if (owner.empty() || owner[c] != v) children.push_back(c);
@@ -465,6 +487,7 @@ struct BasicSolver {
         if (witness && cuts < q - roots) {
             std::unordered_set<Index> already(witness->begin(), witness->end());
             for (auto v : g.order) {
+                g.poll();
                 if (witness->size() == q - roots) break;
                 if (g.can_cut(v) && !already.contains(v)) witness->push_back(v);
             }
@@ -480,6 +503,7 @@ struct BasicSolver {
         std::fill(residual.begin(), residual.end(), 0);
         Index parts = 0;
         for (auto v : g.order) {
+            g.poll();
             auto u = g.downstream(v);
             residual[v] += weights[v];
             if (u == root) parts += residual[v] >= L;
@@ -523,6 +547,7 @@ struct BasicSolver {
             // raster. A light outlet merges its first heavy component.
             bool light = false;
             for (auto it = g.order.rbegin(); it != g.order.rend(); ++it) {
+                g.poll();
                 Index v = *it;
                 if (g.downstream(v) == root) light = residual[v] < lo;
                 else if (residual[v] >= lo && g.can_cut(v)) {
@@ -553,6 +578,7 @@ struct BasicSolver {
         if (q == roots || q - roots == eligible || weights.total == 0) {
             std::vector<Index> cuts;
             for (Index v : g.order) {
+                g.poll();
                 if (cuts.size() == q - roots) break;
                 if (g.can_cut(v))
                     cuts.push_back(v);
@@ -563,6 +589,7 @@ struct BasicSolver {
             Index best = root;
             Weight value = UINT64_MAX;
             for (Index v : g.order) {
+                g.poll();
                 if (!g.can_cut(v)) continue;
                 Weight candidate = std::max(Weight(residual[v]), weights.total - residual[v]);
                 if (best == root || candidate < value) {
@@ -654,8 +681,8 @@ PartitionResult partition_from_d8(
     std::span<const uint8_t> directions, size_t rows, size_t cols,
     PartitionIndex q, PartitionObjective objective, std::span<const T> weights = {},
     int nodata = -1, PartitionMask partition_mask = {}, PartitionMask divider_mask = {},
-    bool return_labels = false) {
-    partition_detail::Topology g(directions, rows, cols, nodata, partition_mask, divider_mask);
+    bool return_labels = false, void (*interrupt)() = nullptr) {
+    Topology g(directions, rows, cols, nodata, partition_mask, divider_mask, interrupt);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }
 

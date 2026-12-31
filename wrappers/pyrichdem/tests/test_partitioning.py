@@ -5,7 +5,7 @@ are expected failures only while their named entry points do not exist.
 """
 
 from fractions import Fraction
-import importlib
+import pickle
 
 import numpy as np
 import pytest
@@ -22,17 +22,12 @@ def raster_function(objective):
 
 
 def graph_function(objective, forest):
-    rd = pytest.importorskip("richdem")
+    pytest.importorskip("networkx.algorithms.tree.minmax_partitioning")
+    pytest.importorskip("networkx.algorithms.tree.equipartition")
+    from richdem import networkx as rnx
+
     name = objective + ("_forest_partition" if forest else "_tree_partition")
-    try:
-        module = importlib.import_module("richdem.networkx")
-    except ModuleNotFoundError as exc:
-        if exc.name == "richdem.networkx":
-            pytest.xfail("Pending implementation: richdem.networkx")
-        raise
-    if not hasattr(module, name):
-        pytest.xfail(f"Pending implementation: richdem.networkx.{name}")
-    return getattr(module, name)
+    return getattr(rnx, name)
 
 
 def test_reference_path():
@@ -966,13 +961,12 @@ def test_native_cuts_only(objective):
             )
 
 
-def test_public_api_contract():
+def test_raster_api_contract():
     """Keep the named entry points, defaults and result fields stable."""
     from dataclasses import fields
     from inspect import signature
 
     import richdem
-    from richdem import networkx as rnx
     from richdem.partitioning import PartitionResult
 
     raster_signature = (
@@ -980,17 +974,9 @@ def test_public_api_contract():
         "partition_mask=None, partition_mask_mode='include', "
         "divider_mask=None, divider_mask_mode='include', return_labels=False)"
     )
-    masks = (
-        "*, partition_mask=None, partition_mask_mode='include', "
-        "divider_mask=None, divider_mask_mode='include')"
-    )
     for objective in ref.OBJECTIVES:
         raster = getattr(richdem, objective + "_partition_from_d8")
         assert str(signature(raster)) == raster_signature
-        for domain in ("tree", "forest"):
-            graph = getattr(rnx, f"{objective}_{domain}_partition")
-            edge = "edge_weight=None, " if objective in ("min_max", "max_min") else ""
-            assert str(signature(graph)) == "(T, q, node_weight=None, " + edge + masks
         result = raster(np.array([[5, 0]], dtype=np.uint8), 2)
         assert isinstance(result, PartitionResult)
         assert result.labels is None
@@ -1015,3 +1001,43 @@ def test_exact_large_objective_value():
     result = rd.min_sum_squared_dev_partition_from_d8(dirs, 2, weights=weights)
     assert result.objective_value == Fraction((2**64 - 1) ** 2, 2)
     assert result.lower_bound == result.upper_bound == result.objective_value
+
+
+def test_graph_api_contract():
+    from inspect import signature
+
+    masks = (
+        "*, partition_mask=None, partition_mask_mode='include', "
+        "divider_mask=None, divider_mask_mode='include')"
+    )
+    for objective in ref.OBJECTIVES:
+        for forest in (False, True):
+            graph = graph_function(objective, forest)
+            edge = "edge_weight=None, " if objective in ("min_max", "max_min") else ""
+            assert str(signature(graph)) == "(T, q, node_weight=None, " + edge + masks
+
+
+@pytest.mark.parametrize("argument", ["flowdirs", "weights", "partition_mask", "divider_mask"])
+def test_reject_masked_arrays(argument):
+    dirs = np.array([[5, 5, 5, 0]], dtype=np.uint8)
+    args = {"flowdirs": dirs}
+    data = dirs if argument == "flowdirs" else np.ones_like(dirs, dtype=bool)
+    if argument == "weights":
+        data = [[1, 1000, 1, 1]]
+    args[argument] = np.ma.array(data, mask=[[False, True, False, False]])
+    with pytest.raises(TypeError, match="MaskedArray"):
+        raster_function("min_max")(q=2, **args)
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_pickled_masks(sparse):
+    dirs = np.array([[5, 5, 5, 0]], dtype=np.uint8)
+    domain = np.ones_like(dirs, dtype=bool)
+    dividers = np.array([[False, True, False, False]])
+    if sparse:
+        domain = np.flatnonzero(domain).astype(np.uint32)
+        dividers = np.flatnonzero(dividers).astype(np.uint32)
+    domain, dividers = pickle.loads(pickle.dumps((domain, dividers)))
+    result = raster_function("min_max")(dirs, 2, partition_mask=domain, divider_mask=dividers)
+    assert result.cut_edges.tolist() == [[0, 1]]
+    assert result.objective_value == 3

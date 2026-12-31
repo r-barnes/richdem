@@ -19,10 +19,11 @@ PartitionMask mask_view(const py::object& obj, bool exclude, const py::array& di
     auto a = py::cast<py::array>(obj);
     if (!(a.flags() & py::array::c_style))
         throw std::invalid_argument("expected contiguous mask");
-    if (a.ndim() == 1 && a.dtype().is(py::dtype::of<PartitionIndex>()))
+    if (a.ndim() == 1 && a.dtype().kind() == 'u' && a.itemsize() == sizeof(PartitionIndex)
+        && a.dtype().attr("isnative").cast<bool>() && a.attr("flags").attr("aligned").cast<bool>())
         return PartitionMask(view<PartitionIndex>(a), exclude);
     if (a.ndim() != 2 || a.shape(0) != dirs.shape(0) || a.shape(1) != dirs.shape(1)
-        || !a.dtype().is(py::dtype::of<bool>()))
+        || a.dtype().kind() != 'b' || a.itemsize() != sizeof(bool))
         throw std::invalid_argument("invalid mask array");
     return PartitionMask(view<bool>(a), exclude);
 }
@@ -53,14 +54,12 @@ py::tuple partition(py::array_t<uint8_t> dirs, PartitionIndex q, int nodata,
     auto solve = [&](auto values) {
         // Inputs are borrowed and must not be mutated during the call.
         py::gil_scoped_release release;
-        using T = typename decltype(values)::element_type;
-        using Weight = std::remove_const_t<T>;
-        const std::array functions{
-            min_max_partition_from_d8<Weight>, max_min_partition_from_d8<Weight>,
-            min_max_abs_dev_partition_from_d8<Weight>, min_range_partition_from_d8<Weight>,
-            min_total_abs_dev_partition_from_d8<Weight>, min_sum_squared_dev_partition_from_d8<Weight>};
-        return functions.at(objective)(directions, rows, cols, q, values, nodata,
-                                       domain, dividers, return_labels);
+        return partition_detail::partition_from_d8(
+            directions, rows, cols, q, static_cast<partition_detail::PartitionObjective>(objective),
+            values, nodata, domain, dividers, return_labels, [] {
+                py::gil_scoped_acquire acquire;
+                if (PyErr_CheckSignals() != 0) throw py::error_already_set();
+            });
     };
     PartitionResult result;
     if (weights.is_none()) {

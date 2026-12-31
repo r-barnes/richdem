@@ -8,17 +8,24 @@ from fractions import Fraction
 from math import isqrt, lcm
 from numbers import Integral
 
-import networkx as nx
-from networkx.algorithms.tree.equipartition import (
-    _Tree,
-    _first_true,
-    _lower_envelope,
-)
-from networkx.algorithms.tree.minmax_partitioning import (
-    _weight,
-    _minmax_probe,
-    _maxmin_probe,
-)
+try:
+    import networkx as nx
+    from networkx.algorithms.tree.equipartition import (
+        _Tree,
+        _first_true,
+        _lower_envelope,
+    )
+    from networkx.algorithms.tree.minmax_partitioning import (
+        _weight,
+        _minmax_probe,
+        _maxmin_probe,
+    )
+except ImportError as exc:
+    raise ImportError(
+        "richdem.networkx requires the r-barnes/networkx fork on branch "
+        "feature/tree-equipartition (PR #3, including PR #1). "
+        "Raster partitioning does not require NetworkX."
+    ) from exc
 
 
 def _integer_weights(values):

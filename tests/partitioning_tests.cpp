@@ -229,3 +229,38 @@ TEST_CASE("Partitioning: scaled totals on both sides of the uint32 boundary") {
         CHECK(range.objective_value.whole_lo == total - 4);
     }
 }
+
+TEST_CASE("Partitioning: L1 envelope drops states that can only tie") {
+    using namespace partition_detail;
+    std::vector<uint8_t> dirs(12, 5);
+    Topology topology(dirs, 1, 12, -1, {}, {});
+    Weights weights(topology, std::span<const Weight>{});
+    Solver solver(topology, weights, 3, true);
+    Candidate incumbent{{}, {0, 4, 8}};
+    Balance balance(solver, incumbent, incumbent);
+    Additive dp(balance, incumbent, false);
+    // Of seven processed units, either six or five are closed. The
+    // smaller open mass can save at most 3, exactly its extra closed cost.
+    Additive::Table states;
+    states[{1, 1}] = {dp.cost(6), 0};
+    states[{1, 2}] = {dp.cost(5), 0};
+    auto hull = dp.envelope(states, 5);
+    REQUIRE(hull.size() == 1);
+    CHECK(hull.begin()->first.second == 2);
+    // A strict advantage for the smaller mass must still be retained.
+    states[{1, 1}].cost = Wide(5);
+    CHECK(dp.envelope(states, 5).size() == 2);
+}
+
+TEST_CASE("Partitioning: native raster cancellation propagates") {
+    using namespace partition_detail;
+    std::vector<uint8_t> dirs(100000, 5);
+    struct Interrupted {};
+    auto solve = [&] {
+        return partition_from_d8(dirs, 1, dirs.size(), 2, PartitionObjective::min_max,
+                                 std::span<const Weight>{}, -1, {}, {}, false,
+                                 [] { throw Interrupted{}; });
+    };
+    CHECK_THROWS_AS(solve(), Interrupted);
+    CHECK(min_max_partition_from_d8(dirs, 1, dirs.size(), 2).objective_value.whole_lo == 50000);
+}

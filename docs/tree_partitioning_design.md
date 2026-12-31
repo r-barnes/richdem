@@ -74,13 +74,24 @@ richdem.networkx.min_max_tree_partition(
 Dependencies are layered: native RichDEM remains NumPy-only on the Python
 side; using the graph namespace requires NetworkX. Use the fork's general
 algorithms as the canonical implementation and reference until upstream
-availability is resolved. The supported fork branches are:
+availability is resolved. Install `r-barnes/networkx` from branch
+`feature/tree-equipartition` (PR #3, including #1). Standard NetworkX
+lacks the private helpers used by this optional module.
 
-- `r-barnes/networkx:claude/serene-mendel-4cbkx1` (PR #1)
-- `r-barnes/networkx:feature/tree-equipartition` (PR #3, includes #1)
+## Raster inputs and long solves
 
-Packaging and the policy for a stable vendored fallback are intentionally
-not implemented by the correctness-test PR.
+Pass ordinary arrays for directions, weights and both masks. The API rejects
+NumPy masked arrays because converting them to arrays silently drops their
+masks. Use `partition_mask` to exclude cells explicitly.
+
+The four deviation and range objectives can require substantially more
+time and memory than min-max and max-min. In particular, the total absolute
+and squared deviation solvers may retain many distinct attainable weights
+for each part count. Large scaled weights and many parts can make even
+a small raster expensive. The native Python binding releases the GIL and
+periodically checks for signals in traversal, search and dynamic programming
+loops. Ctrl-C on the main Python thread can interrupt a solve. Cancellation
+is cooperative and can be delayed during allocation or sorting.
 
 ## Raster signatures
 
@@ -547,5 +558,5 @@ The Python tests compare every cuts-only result to its full-label result.
 API contract tests check Python names, signatures, defaults and result
 fields, and C++ function pointer signatures, named defaults, exact bounds,
 and all six objectives through every named interface. The Python binding
-calls the named C++ raster functions, so the Python and native objective
-tests also exercise the same public dispatch.
+uses the same internal D8 dispatcher as the named C++ functions and adds
+a per-call signal check.

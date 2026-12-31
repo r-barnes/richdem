@@ -21,12 +21,18 @@ class PartitionResult:
         return np.unique(self.cut_edges[:, 1])
 
 
+def _asarray(value):
+    if np.ma.isMaskedArray(value):
+        raise TypeError("MaskedArray is unsupported. Use partition_mask to exclude cells.")
+    return np.asarray(value)
+
+
 def _mask(mask, mode, shape):
     if mode not in ("include", "exclude"):
         raise ValueError("mask mode must be 'include' or 'exclude'")
     if mask is None:
         return None
-    a = np.asarray(mask)
+    a = _asarray(mask)
     if a.dtype.kind == "b":
         if a.shape != shape:
             raise ValueError("boolean mask must match flowdirs")
@@ -39,7 +45,7 @@ def _mask(mask, mode, shape):
 
 
 def _directions(flowdirs, nodata):
-    a = np.asarray(flowdirs)
+    a = _asarray(flowdirs)
     if a.ndim != 2 or not a.size or a.size > np.iinfo(np.int32).max:
         raise ValueError(
             "flowdirs must be a nonempty 2D array with at most INT32_MAX cells"
@@ -94,7 +100,7 @@ def _solve(
     domain = _mask(partition_mask, partition_mask_mode, dirs.shape)
     dividers = _mask(divider_mask, divider_mask_mode, dirs.shape)
     if weights is not None:
-        weights = np.asarray(weights)
+        weights = _asarray(weights)
         if weights.shape != dirs.shape or weights.dtype.kind not in "iuf":
             raise ValueError("weights must be a numeric array matching flowdirs")
         dtype = weights.dtype.newbyteorder("=")
@@ -163,6 +169,11 @@ def _entry_point(name, objective, doc):
     partition.__doc__ = doc + (
         "\n\nSet return_labels=True to also allocate and return a label raster."
     )
+    if objective >= 2:
+        partition.__doc__ += (
+            " Exact dynamic programming can be slow and memory-intensive for many "
+            "parts or large scaled weights. Ctrl-C can interrupt a main-thread solve."
+        )
     return partition
 
 

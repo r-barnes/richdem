@@ -75,6 +75,7 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
         if (s.residual[outlet] < lower) return {};
         Index v = outlet;
         while (true) {
+            g.poll();
             Index c = next_child(v, root);
             if (c != root) {
                 v = c;
@@ -84,6 +85,7 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
             Table table = initial(s.residual[v]);
             // Ascend finished subtrees until an unvisited sibling remains.
             while (v != outlet) {
+                g.poll();
                 Index p = g.downstream(v);
                 auto it = partial.find(p);
                 Weight mass = it == partial.end() ? base(p) : it->second.first;
@@ -163,6 +165,7 @@ struct Window {
             candidates.push_back(record(k, lo, hi, kind, pa, pb, edge));
         };
         for (const auto& x : a) for (const auto& y : b) {
+            s.g.poll();
             if (x.k > s.q - y.k) continue;
             Index k = x.k + y.k;
             if (keep) retain(k, x.lo + y.lo, x.hi + y.hi, TraceKind::keep, x.trace, y.trace);
@@ -174,6 +177,7 @@ struct Window {
         });
         Table result;
         for (auto x : candidates) {
+            s.g.poll();
             if (!result.empty() && result.back().k == x.k
                 && (x.lo <= result.back().hi || x.lo - result.back().hi <= width)) {
                 auto& a = result.back();
@@ -330,6 +334,7 @@ inline Candidate Solver::balanced(int objective) {
     // Reuse residual storage for fixed subtree totals throughout the DP.
     std::fill(residual.begin(), residual.end(), 0);
     for (auto v : g.order) {
+        g.poll();
         residual[v] += weights[v];
         if (g.downstream(v) != root) residual[g.downstream(v)] += residual[v];
         else outlets.push_back(v);
@@ -416,6 +421,7 @@ struct Additive {
             Weight limit = std::min(remaining, U - candidates.lower_bound({k, 0})->first.second);
             hull.clear();
             while (it != candidates.rend() && it->first.first == k) {
+                s.g.poll();
                 const auto key = it->first;
                 const auto entry = it->second;
                 Weight x = key.second, start = 0;
@@ -429,7 +435,9 @@ struct Additive {
                         if (entry.cost <= old.entry.cost) start = 0;
                         else {
                             Wide delta = entry.cost - old.entry.cost;
-                            if (delta > Wide::product(s.q, y - x)) {
+                            // At equality x can only tie y, even on the
+                            // plateau. One optimum witness suffices.
+                            if (delta >= Wide::product(s.q, y - x)) {
                                 useful = false;
                                 break;
                             }
@@ -479,6 +487,7 @@ struct Additive {
         Table result;
         std::map<Index, Entry> closed;
         if (cut) for (const auto& [key, entry] : b) {
+            s.g.poll();
             auto [j, y] = key;
             if (y < L || y > U) continue;
             Wide value = entry.cost + cost(y);
@@ -506,12 +515,16 @@ struct Additive {
         for (const auto& [key, x] : a) {
             auto [i, mass] = key;
             if (keep) for (const auto& [other, y] : b) {
+                s.g.poll();
                 auto [j, weight] = other;
                 if (j <= s.q - i)
                     retain(i + j, mass + weight, x.cost + y.cost, x.trace, y.trace, root);
             }
-            for (const auto& [j, y] : closed) if (j < s.q - i)
+            for (const auto& [j, y] : closed) {
+                s.g.poll();
+                if (j >= s.q - i) break;
                 retain(i + j + 1, mass, x.cost + y.cost, x.trace, y.trace, edge);
+            }
         }
         return envelope(result, balance.W - B);
     }
