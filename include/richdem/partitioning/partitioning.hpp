@@ -11,7 +11,6 @@
 #include <vector>
 #include <compare>
 #include <map>
-#include <unordered_map>
 #include <tuple>
 #include <array>
 #include <span>
@@ -118,9 +117,7 @@ struct Topology {
         return d ? Index(v + offset[d]) : root;
     }
     // Explicit forests only: compressed adjacency and original edge IDs.
-    struct Adjacent { Index node, edge; };
-    std::vector<Index> offsets, parent_edge;
-    std::vector<Adjacent> adjacent;
+    std::vector<Index> offsets, parent_edge, adjacent;
 
     static Index checked_size(size_t size) {
         if (!size || size > INT32_MAX)
@@ -207,18 +204,22 @@ struct Topology {
         for (auto [u, v] : edges) {
             if (u >= n || v >= n || u == v)
                 throw std::invalid_argument("invalid tree edge");
-            ++offsets[u + 1];
-            ++offsets[v + 1];
+            ++offsets[u];
+            ++offsets[v];
         }
-        for (Index v = 0; v < n; ++v) offsets[v + 1] += offsets[v];
+        // Fill backwards from row ends, leaving row starts in offsets.
+        // This preserves input order without a separate cursor array.
+        for (Index v = 1; v <= n; ++v) offsets[v] += offsets[v - 1];
         adjacent.resize(2 * edges.size());
-        auto cursor = offsets;
-        for (Index i = 0; i < edges.size(); ++i) {
-            auto [u, v] = edges[i];
-            adjacent[cursor[u]++] = {v, i};
-            adjacent[cursor[v]++] = {u, i};
+        for (size_t i = edges.size(); i > 0; --i) {
+            Index edge = static_cast<Index>(i - 1);
+            auto [u, v] = edges[edge];
+            adjacent[--offsets[u]] = edge;
+            adjacent[--offsets[v]] = edge;
         }
         std::vector<Index> stack;
+        const bool full = mask.unrestricted();
+        if (full) order.reserve(n);
         Index roots = 0;
         for (Index v = 0; v < n; ++v) {
             if (parent[v] != absent) continue;
@@ -228,8 +229,14 @@ struct Topology {
             while (!stack.empty()) {
                 Index u = stack.back();
                 stack.pop_back();
+                if (full) order.push_back(u);
                 for (Index i = offsets[u]; i < offsets[u + 1]; ++i) {
-                    auto [c, edge] = adjacent[i];
+                    // Each row is visited once. Replace the edge ID
+                    // with its other endpoint for subsequent traversals.
+                    Index edge = adjacent[i];
+                    auto [a, b] = edges[edge];
+                    Index c = a == u ? b : a;
+                    adjacent[i] = c;
                     if (edge == parent_edge[u]) continue;
                     if (parent[c] != absent)
                         throw std::invalid_argument("input is not a forest");
@@ -241,6 +248,10 @@ struct Topology {
         }
         if (tree && roots != 1)
             throw std::invalid_argument("input is not a tree");
+        if (full) {
+            std::reverse(order.begin(), order.end());
+            return;
+        }
         roots = 0;
         for (Index v = 0; v < n; ++v) {
             if (!mask.selected(v)) parent[v] = absent;
@@ -273,7 +284,7 @@ struct Topology {
                 visit(Index(v + offset[1 + std::countr_zero(bits)]));
         } else {
             for (Index i = offsets[v]; i < offsets[v + 1]; ++i) {
-                Index c = adjacent[i].node;
+                Index c = adjacent[i];
                 if (parent[c] == v) visit(c);
             }
         }
@@ -350,17 +361,35 @@ struct Weights {
                 int shift = d.exponent - exponent;
                 if (shift >= 64 || d.mantissa > (UINT64_MAX >> shift))
                     throw std::overflow_error("exact scaled weight exceeds uint64");
-                if (!values.empty()) values[v] = d.mantissa << shift;
+                Weight w = d.mantissa << shift;
+                if (!values.empty()) values[v] = w;
+                if (w > UINT64_MAX - total)
+                    throw std::overflow_error("exact total weight exceeds uint64");
+                total += w;
+                largest = std::max(largest, w);
             }
         } else {
-            Weight bits = 0;
+            // Accumulate unscaled weights once. At most 2^31-1 inputs
+            // fit in a two-word sum. Shift only after finding the common
+            // power of two, since the raw sum can exceed one word.
+            Weight bits = 0, high = 0;
             for (auto v : g.order) {
                 g.poll();
                 if constexpr (std::is_signed_v<T>)
                     if (p[v] < 0) throw std::invalid_argument("invalid weight");
-                bits |= Weight(p[v]);
+                Weight w = Weight(p[v]);
+                bits |= w;
+                largest = std::max(largest, w);
+                total += w;
+                high += total < w;
             }
             exponent = bits == 0 ? 0 : std::countr_zero(bits);
+            if (high >> exponent)
+                throw std::overflow_error("exact total weight exceeds uint64");
+            if (exponent) {
+                total = (total >> exponent) | (high << (64 - exponent));
+                largest >>= exponent;
+            }
         }
     }
 
@@ -376,14 +405,6 @@ struct Weights {
         if (input.size() != g.n)
             throw std::invalid_argument("weight count mismatch");
         read(g, input);
-        for (auto v : g.order) {
-            g.poll();
-            const auto w = (*this)[v];
-            if (w > UINT64_MAX - total)
-                throw std::overflow_error("exact total weight exceeds uint64");
-            total += w;
-            largest = std::max(largest, w);
-        }
     }
 };
 

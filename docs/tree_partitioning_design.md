@@ -624,8 +624,8 @@ vertices. The solver skips sparse domains with more than twice as many
 indexed positions as active vertices and checks integer bounds before
 the first probe. With n active vertices, B = W max(n,W) bounds both C
 and every price numerator. The denominator is at most n, so 2nB bounds
-every scaled cost. A probe abandons wide frontiers or excessive traceback
-storage, and the search makes at most twelve probes. These limits affect
+every scaled cost. A probe abandons wide frontiers or excessive numbers of
+accepted candidates, and the search makes at most twelve probes. These limits affect
 only performance. No truncated table supplies a certificate.
 
 For q ≥ 8 the additive objectives skip the preliminary interval DP.
@@ -846,6 +846,72 @@ Times are local measurements on a shared machine and vary across runs.
 | Range | 300 | 210 | 120 | 118 / 103 | 862.6 / 344.4 | 520.9 / 428.6 |
 | Total abs. deviation | 300 | 210 | 30 | 30 / 30 | 352.3 / 224.5 | 516.3 / 247.7 |
 | Squared deviation | 300 | 210 | 30 | 30 / 30 | 260.7 / 185.8 | 504.0 / 237.0 |
+
+### Storage and traversal improvements against a0ef790
+
+The explicit forest builder fills adjacency rows backwards from cumulative
+end offsets. This leaves the start offsets in place and preserves edge
+order. Each row initially holds edge indices. On its only DFS visit, each
+index is replaced by the opposite vertex, with edge identity retained
+in the child's parent-edge array. This saves eight bytes per undirected
+edge and removes the temporary array of row positions. The same traversal
+supplies the solver order for an unrestricted domain. A masked domain
+still gets its own traversal after removing excluded vertices.
+
+Integral input validation collects the raw sum, largest weight and bitwise
+union in one pass. At most 2³¹−1 unsigned 64-bit weights fit in a two-word
+accumulator. Right-shifting the sum by the common power of two before the
+overflow test permits inputs whose unscaled sum exceeds a word. The
+floating-point path accumulates totals while checking dyadic conversion.
+
+Pending DP tables form a stack because depth-first traversal finishes a
+child before returning to its parent. The price search shares traceback
+links when one input has no cuts, while counting accepted candidates
+independently of link allocation to preserve the search budget.
+
+With one parent span, interval candidates already have the required
+order. Keeping an edge translates child spans by fixed offsets. For a
+given count, a span reaching L must be last since the next gap exceeds
+U−L and no start exceeds U. A cut therefore emits the parent span just
+before the next count's translated spans, whose offsets are nonnegative.
+This removes a sort without changing interval feasibility.
+
+### Mixed-input benchmark against a0ef790
+
+For each input, compare all six objectives on the same tree or D8 raster.
+Both versions run in one C++20 executable (GCC, -O3 -march=native).
+Alternate the order for three calls per version, average CPU times, then
+take the median per input and objective over five runs. Sum these medians
+for each row. A separate instrumented run measures live heap as above.
+Cuts, part weights and exact objective fields matched for every pair.
+
+Vary n, the requested count and vertex numbering. Cross paths, stars,
+binary trees, recursive trees, spines with random leaves and forests
+with divider masks with five weight distributions. Use unit weights,
+80% zeros with other draws in 0–50, uniform integers in 1–500, one plus
+a random power of two (exponents 0–12), and one plus rounded-up lognormal
+draws (location 1, scale 1.3). The D8 samples use eight columns with
+east, southeast and south flow toward a corner outlet. These inputs are
+synthetic. The final tree batch uses new seeds and sizes after the changes
+were fixed. No dispatch depends on the sampled families or sizes.
+
+| Sample | Solves | CPU ms before / after | Speedup | Mean peak KiB before / after |
+|---|---:|---:|---:|---:|
+| All | 2070 | 1124.498 / 988.913 | 1.14× | 39.17 / 35.93 |
+| Initial trees (48–111 vertices) | 540 | 54.565 / 53.098 | 1.03× | 13.97 / 12.22 |
+| Larger trees (101–287 vertices) | 720 | 406.272 / 364.335 | 1.12× | 49.73 / 44.91 |
+| D8 (32–128 cells) | 270 | 26.891 / 24.465 | 1.10× | 7.73 / 7.30 |
+| Final trees (76–330 vertices) | 540 | 636.770 / 547.015 | 1.16× | 66.04 / 61.98 |
+| q/n below 25% | 576 | 117.815 / 110.541 | 1.07× | 22.55 / 17.46 |
+| 25% ≤ q/n < 50% | 510 | 576.366 / 486.439 | 1.18× | 54.59 / 51.20 |
+| 50% ≤ q/n < 75% | 546 | 336.556 / 309.261 | 1.09× | 56.05 / 53.63 |
+| q/n at least 75% | 438 | 93.760 / 82.672 | 1.13× | 22.05 / 20.37 |
+| Excluding 21 slowest baseline cases | 2049 | 511.439 / 488.622 | 1.05× | 26.01 / 22.75 |
+
+Rows overlap. Absolute deviation summed across parts had essentially
+unchanged runtime overall. In the final batch, stars and lognormal
+weights each took about 4% longer in aggregate. Seven D8 solves used
+8–680 extra bytes at peak. Individual timing differences can be noisy.
 
 ### Component price benchmarks against 67d4a4d
 

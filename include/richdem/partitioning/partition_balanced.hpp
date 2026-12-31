@@ -185,7 +185,9 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
         children(v, [&](Index c) { mass -= s.residual[c]; });
         return mass;
     };
-    std::unordered_map<Index, std::pair<Weight, Table>> partial;
+    // Depth-first traversal resumes the most recently suspended parent.
+    struct Partial { Index vertex; Weight mass; Table table; };
+    std::vector<Partial> partial;
     Table forest = initial(0);
     Weight B = 0;
     for (Index outlet : s.outlets) {
@@ -204,16 +206,16 @@ Table fold(Solver& s, Weight lower, Initial initial, Merge merge) {
             while (v != outlet) {
                 g.poll();
                 Index p = g.downstream(v);
-                auto it = partial.find(p);
-                Weight mass = it == partial.end() ? base(p) : it->second.first;
-                Table parent = it == partial.end() ? initial(mass) : std::move(it->second.second);
-                if (it != partial.end()) partial.erase(it);
+                bool resume = !partial.empty() && partial.back().vertex == p;
+                Weight mass = resume ? partial.back().mass : base(p);
+                Table parent = resume ? std::move(partial.back().table) : initial(mass);
+                if (resume) partial.pop_back();
                 mass += s.residual[v];
                 table = merge(parent, table, mass, v, true, g.can_cut(v));
                 if (table.empty()) return {};
                 Index next = next_child(p, v);
                 if (next != root) {
-                    partial.emplace(p, std::make_pair(mass, std::move(table)));
+                    partial.push_back({p, mass, std::move(table)});
                     v = next;
                     break;
                 }
@@ -283,15 +285,21 @@ struct Window {
         };
         for (const auto& x : a) for (const auto& y : b) {
             s.g.poll();
-            if (x.k > s.q - y.k) continue;
+            if (x.k > s.q - y.k) break;
             Index k = x.k + y.k;
             if (keep) retain(k, x.lo + y.lo, x.hi + y.hi, TraceKind::keep, x.trace, y.trace);
             if (cut && k < s.q && hits(y))
                 retain(k + 1, x.lo, x.hi, TraceKind::cut, x.trace, y.trace);
         }
-        std::sort(candidates.begin(), candidates.end(), [](const Span& x, const Span& y) {
-            return std::tie(x.k, x.lo, x.hi) < std::tie(y.k, y.lo, y.hi);
-        });
+        // For fixed x the keep spans are translates of the sorted child
+        // spans. A span hitting [L,U] must be last for its count: the
+        // next gap exceeds U-L and no span starts above U. Its cut gives
+        // x at the next count, preceding every translate at that count.
+        if (a.size() > 1) {
+            std::sort(candidates.begin(), candidates.end(), [](const Span& x, const Span& y) {
+                return std::tie(x.k, x.lo, x.hi) < std::tie(y.k, y.lo, y.hi);
+            });
+        }
         size_t used = 0;
         for (auto x : candidates) {
             s.g.poll();
@@ -777,6 +785,7 @@ struct ComponentPrice {
     struct Link { Index a, b, edge; };
     std::vector<Link> links;
     Weight fee, scale;
+    size_t accepted = 0;
     ComponentPrice(Solver& solver, bool squared) : s(solver), square(squared) {}
 
     Weight penalty(Weight x) const {
@@ -798,8 +807,15 @@ struct ComponentPrice {
             for (const auto& z : out)
                 if (z.mass <= m && z.cost <= c) return;
             std::erase_if(out, [&](auto& z) { return z.mass >= m && z.cost >= c; });
-            Index id = static_cast<Index>(links.size());
-            links.push_back({x.trace, y.trace, split ? edge : root});
+            ++accepted;
+            // A join with only one nonempty cut list can reuse it.
+            Index id;
+            if (!split && !x.trace) id = y.trace;
+            else if (!split && !y.trace) id = x.trace;
+            else {
+                id = static_cast<Index>(links.size());
+                links.push_back({x.trace, y.trace, split ? edge : root});
+            }
             out.push_back({m, c, k, id});
         };
         // Closing the child makes its open mass irrelevant.
@@ -809,7 +825,7 @@ struct ComponentPrice {
             if (cut) add(x, *cheapest, true);
             if (keep) for (const auto& y : b) {
                 add(x, y, false);
-                if (out.size() > 64 || links.size() > 12 * s.g.order.size()) return {};
+                if (out.size() > 64 || accepted > 12 * s.g.order.size()) return {};
             }
         }
         return out;
@@ -869,6 +885,7 @@ struct ComponentPrice {
         scale = 1;
         State more{}, less{};
         for (int step = 0; step < 12; ++step) {
+            accepted = 1;  // Count the empty traceback too.
             links.clear();
             links.push_back({0, 0, root});
             auto table = fold<Table>(s, 0, [&](Weight w) {

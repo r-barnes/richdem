@@ -422,3 +422,22 @@ TEST_CASE("Partitioning: a component price can certify intermediate tied counts"
         CHECK(result.masses == std::vector<Weight>{1,1,1,1,2,2,2,2});
     }
 }
+
+TEST_CASE("Partitioning: scale the full integral sum before testing overflow") {
+    using namespace partition_detail;
+    const std::array<uint8_t, 3> dirs{5, 5, 0};
+    Topology g(dirs, 1, 3, -1, {}, {});
+    const Weight high = Weight(1) << 63;
+    const std::array<Weight, 3> powers{high, high, high};
+    Weights w(g, std::span<const Weight>(powers));
+    CHECK(w.exponent == 63);
+    CHECK(w.total == 3);
+    CHECK(w.largest == 1);
+    const std::array<Weight, 3> carry{high, high, 2};
+    Weights shifted(g, std::span<const Weight>(carry));
+    CHECK(shifted.exponent == 1);
+    CHECK(shifted.total == high + 1);
+    CHECK(shifted.largest == high / 2);
+    const std::array<Weight, 3> overflow{high, high, 1};
+    CHECK_THROWS_AS(Weights(g, std::span<const Weight>(overflow)), std::overflow_error);
+}
