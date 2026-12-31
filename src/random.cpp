@@ -20,14 +20,12 @@ static int rd_get_thread_num(){
   #endif
 }
 
+#ifdef _OPENMP
 //There are only so many engines, so don't seed more than that
 static int rd_seed_threads(){
-  #ifdef _OPENMP
-    return std::min(omp_get_max_threads(), PRNG_THREAD_MAX);
-  #else
-    return 1;
-  #endif
+  return std::min(omp_get_max_threads(), PRNG_THREAD_MAX);
 }
+#endif
 
 our_random_engine& rand_engine(){
   static std::array<our_random_engine, PRNG_THREAD_MAX> e;
