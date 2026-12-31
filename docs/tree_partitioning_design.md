@@ -372,12 +372,18 @@ preserves exact objective comparisons, including for floating inputs.
 This can increase the pseudo-polynomial weight parameter substantially;
 there is no claim of polynomial runtime in the bit length of arbitrary
 floating-point inputs. The fork is currently a required dependency for
-this optional namespace; the native path is independent of it.
+this optional namespace. The native path is independent of it. For
+unmasked unit-weight trees with default options, min-max and the four
+balanced objectives call the fork directly, avoiding a graph copy and
+the construction of singleton groups.
 
 ## Native implementation status
 
-The direct C++ kernels store a normalized downstream direction and a
-bitmap of incoming D8 directions for each raster cell. Traversal visits
+The direct C++ kernels store a bitmap of incoming D8 directions per cell.
+For unmasked inputs without a nodata code, the min-max and balanced
+solvers can read the caller's direction bytes directly. If a direction
+points off the grid, they copy the input and normalize the affected
+outlets. Max-min keeps its normalized direction raster. Traversal visits
 only set bits, in direction order. Off-grid and masked destinations
 are normalized to outlets before flat offsets are used. The min-max
 and max-min kernels reuse a leaf-to-root order and residual weights. Both use exact integer threshold search. Min-max
@@ -415,7 +421,8 @@ child repeatedly until the sum fits leaves the same lightest prefix
 as sorting, up to ties. With two parts the best single cut minimizes
 the larger of the subtree weight and its complement.
 
-For N raster cells and n selected cells, links take 2N bytes and traversal
+For N raster cells and n selected cells, links take N bytes when borrowing
+directions or 2N bytes with a normalized copy. Traversal
 takes 4n. The streaming solver stores S residuals and the indexed solver
 stores N. Min-max, max-min and all objectives with q <= 2 use four bytes
 per residual when the scaled total fits uint32. Every residual sums a subset
@@ -427,9 +434,11 @@ integer and integer-valued floating-point inputs are read directly. Min-max with
 mandatory edges needs another 8N for group membership, plus temporary
 storage for the largest contracted degree. Add the input arrays and O(q)
 result metadata. With every cell selected and unit weights,
-streaming min-max uses 7N + 4S bytes including uint8 input, and indexed
-min-max and max-min use 11N bytes. The other four objectives with q > 2
-start at 15 bytes per cell plus instance-dependent DP storage. Both unrestricted greedy probes take
+streaming min-max uses 6N + 4S bytes including borrowed uint8 input.
+Indexed min-max uses 10N bytes with borrowed input. A normalized copy
+adds N bytes. Max-min uses 11N bytes. The other four objectives with
+q > 2 start at 14 bytes per cell with borrowed input or 15 with a copy,
+plus instance-dependent DP storage. Both unrestricted greedy probes take
 O(N) time per threshold (constant D8 degree). Min-max with contraction
 additionally sorts the eligible incoming weights of each group.
 
@@ -446,7 +455,9 @@ DEMs, accumulated weights, or 1 billion cells.
 The maximum-deviation and range solvers reuse the exact interval feasibility
 DP (gap compression, Minkowski sums, and forest-root closure). Total absolute
 and squared deviations use a sparse cost DP and convex dominance envelopes.
-All four use the same stackless, heaviest-child-first subtree fold. Root
+All four reuse their residual arrays as stacks during unrestricted D8
+min-max probes, then reset them for max-min. All four use the same
+stackless, heaviest-child-first subtree fold. Root
 components are closed into a virtual forest accumulator, so the requested
 part count and the objective's mean are global, not per watershed.
 The fold contracts subtrees whose total is below the minimum possible
@@ -454,6 +465,19 @@ component mass. It never cuts a mandatory edge. One-sided windows reuse
 already-computed greedy extrema. Fixed-count and two-part instances bypass
 the DP; an integer-weight partition whose masses differ by at most one is
 optimal for all six objectives and also bypasses the DP.
+
+The interval DP compacts sorted spans in place. The additive DP keeps
+one provisional traceback link per candidate key during each merge and
+persists only links that survive the convex envelope. The surviving
+states stay sorted by part count and open mass in a contiguous array.
+
+For total absolute deviation, the sum of positive deviations equals
+the magnitude of the negative sum. It therefore bounds every individual
+absolute deviation from above. If the partition minimizing maximum
+absolute deviation attains equality, it also minimizes the positive
+sum and hence total absolute deviation. This skips the additive DP,
+including for every three-part partition where one sign occurs at
+most once.
 
 The objective comparisons use a portable two-word unsigned integer for
 intermediate arithmetic. Minimizing squared deviations from floor(W/q) is
@@ -578,11 +602,32 @@ call and RSS includes input. All objective values matched.
 | 5M branching | max absolute deviation minimized | 2 | 0.366 / 0.246 | 55436 / 35852 |
 | 10M path | min-max | 100 | 0.583 / 0.357 | 108940 / 69900 |
 
+### Weighted raster benchmarks against a4cf278
+
+Each square raster uses NumPy default_rng(31) reset per size. Generate
+uint8 directions uniformly in [5,8), make the last column drain south
+and the last row east, and set the bottom right direction to zero.
+Use the ceiling of the next lognormal sample (location 4, scale 2)
+as uint32 weights. GCC 14.2, C++20, -O3 -march=native, q = 40, no
+labels. Medians use nine fresh processes per version for 500×500 and
+five for the additive objectives. CPU time covers the native D8 call.
+RSS includes inputs. Results vary between runs. Objectives matched
+on all pairs. Max-min is included as an unchanged algorithm control.
+
+| Objective | Side | CPU ms before / after | Peak KiB before / after |
+|---|---:|---:|---:|
+| Min-max | 500 | 167 / 137 | 4376 / 4124 |
+| Max-min | 500 | 71 / 74 | 5400 / 5404 |
+| Minimize maximum absolute deviation | 500 | 453 / 360 | 7784 / 7544 |
+| Minimize range | 500 | 486 / 377 | 8480 / 8252 |
+| Minimize total absolute deviation | 200 | 527 / 484 | 51872 / 27356 |
+| Minimize sum of squared deviations | 60 | 2323 / 1346 | 110588 / 39492 |
+
 For one billion selected unit cells, streaming min-max therefore needs
-about 7 GB plus the stack, compared with 11 GB for indexed min-max and
-max-min. A uint64 accumulation input with a wide scaled total needs
-about 15 GB plus the stack when streamed or 23 GB when indexed, rising
-to 31 GB with mandatory group arrays. These estimates exclude output,
+about 6 GB plus the stack with borrowed directions. A uint64 accumulation
+input with a wide scaled total needs about 14 GB plus the stack when
+streamed or 22 GB when indexed, rising to 30 GB with mandatory group
+arrays. Add 1 GB if directions must be normalized. These estimates exclude output,
 masks and temporary storage.
 
 The C++ tests in `tests/partitioning_tests.cpp` exercise all six objectives

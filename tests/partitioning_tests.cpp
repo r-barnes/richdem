@@ -241,7 +241,7 @@ TEST_CASE("Partitioning: L1 envelope drops states that can only tie") {
     Additive dp(balance, incumbent, false);
     // Of seven processed units, either six or five are closed. The
     // smaller open mass can save at most 3, exactly its extra closed cost.
-    Additive::Table states;
+    Additive::Candidates states;
     states[{1, 1}] = {dp.cost(6), 0};
     states[{1, 2}] = {dp.cost(5), 0};
     auto hull = dp.envelope(states, 5);
@@ -302,4 +302,35 @@ TEST_CASE("Partitioning: streaming D8 cuts match indexed optima in all direction
             CHECK(masses == a.partition_weights);
         }
     }
+}
+
+TEST_CASE("Partitioning: borrowed directions and off-grid outlets") {
+    using namespace partition_detail;
+    const std::array<uint8_t, 4> path{5, 5, 5, 0};
+    Topology raw(path, 1, 4, -1, {}, {}, nullptr, true);
+    CHECK(raw.flow.empty());
+    CHECK(raw.downstream(2) == 3);
+    CHECK(raw.downstream(3) == root);
+
+    // An off-grid link requires normalization. Subsequent directions
+    // must still be validated, including the internal missing-data code.
+    const std::array<uint8_t, 4> split{1, 1, 5, 0};
+    auto result = min_max_partition_from_d8(split, 1, 4, 3);
+    CHECK(result.objective_value.whole_lo == 2);
+    CHECK(split[0] == 1);
+    const std::array<uint8_t, 3> invalid{1, 255, 0};
+    CHECK_THROWS_AS(min_max_partition_from_d8(invalid, 1, 3, 2), std::invalid_argument);
+}
+
+TEST_CASE("Partitioning: three-part absolute deviation reaches its lower bound") {
+    using namespace partition_detail;
+    // With three signed deviations summing to zero, one sign occurs at
+    // most once. The positive sum equals the largest absolute deviation.
+    const std::array<uint8_t, 5> path{5, 5, 5, 5, 0};
+    const std::array<Weight, 5> weights{1, 7, 3, 1, 2};
+    auto result = min_total_abs_dev_partition_from_d8<Weight>(path, 1, 5, 3, weights);
+    // Parts 8, 3 and 3 have absolute deviations summing to 20/3.
+    CHECK(result.objective_value.whole_lo == 6);
+    CHECK(result.objective_value.remainder == 2);
+    CHECK(result.objective_value.denominator == 3);
 }

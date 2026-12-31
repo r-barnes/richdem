@@ -106,14 +106,16 @@ struct Topology {
     }
 
     std::vector<Index> parent, order;
-    // Raster links use two bytes per cell. Bit d-1 denotes an upstream
-    // neighbor in direction d. Only validated links use the flat offsets.
+    // Bit d-1 denotes an upstream neighbor in direction d. Use the input
+    // directions directly when no mask or outlet needs normalization.
     std::vector<uint8_t> flow, incoming;
+    uint8_t direction(Index v) const { return flow.empty() ? dirs[v] : flow[v]; }
     std::array<int64_t, 9> offset{};
 
     Index downstream(Index v) const {
         if (!dirs) return parent[v];
-        return flow[v] ? Index(v + offset[flow[v]]) : root;
+        const auto d = direction(v);
+        return d ? Index(v + offset[d]) : root;
     }
     // Explicit forests only: compressed adjacency and original edge IDs.
     struct Adjacent { Index node, edge; };
@@ -128,38 +130,48 @@ struct Topology {
 
     Topology(std::span<const uint8_t> directions, size_t height, size_t width,
              int nodata, const Mask& mask, const Mask& divider_mask,
-             void (*interrupt)() = nullptr)
+             void (*interrupt)() = nullptr, bool borrow = false)
         : rows(checked_size(height)), cols(checked_size(width)),
           n(checked_size(directions.size())), dirs(directions.data()),
-          dividers(divider_mask), check_interrupt(interrupt), flow(n, 255), incoming(n) {
+          dividers(divider_mask), check_interrupt(interrupt), incoming(n) {
         if (size_t(rows) * cols != n)
             throw std::invalid_argument("directions shape mismatch");
         mask.validate(n);
         dividers.validate(n);
         for (int d = 1; d <= 8; ++d)
             offset[d] = int64_t(dr[d]) * cols + dc[d];
-        size_t valid = 0;
-        for (Index v = 0; v < n; ++v) {
-            poll();
-            if (!mask.selected(v) || dirs[v] == nodata) continue;
-            if (dirs[v] > 8) throw std::invalid_argument("invalid D8 direction");
-            flow[v] = dirs[v];
-            ++valid;
+        size_t valid = n;
+        if (!borrow || !mask.unrestricted() || nodata >= 0) {
+            flow.assign(n, 255);
+            valid = 0;
+            for (Index v = 0; v < n; ++v) {
+                poll();
+                if (!mask.selected(v) || dirs[v] == nodata) continue;
+                if (dirs[v] > 8) throw std::invalid_argument("invalid D8 direction");
+                flow[v] = dirs[v];
+                ++valid;
+            }
         }
+        // An off-grid direction can require a normalized copy midway
+        // through the scan. Continue validating the original input then.
+        const bool raw = flow.empty();
         for (Index v = 0; v < n; ++v) {
             poll();
-            const int d = flow[v];
-            if (d == 255 || !d) continue;
+            const int d = raw ? dirs[v] : flow[v];
+            if (!d || (!raw && d == 255)) continue;
+            if (d > 8) throw std::invalid_argument("invalid D8 direction");
             Index u = neighbor(v, d);
-            if (u == root || flow[u] == 255) flow[v] = 0;
-            else incoming[u] |= 1u << ((d + 3) % 8);
+            if (u == root || (!raw && flow[u] == 255)) {
+                if (flow.empty()) flow.assign(directions.begin(), directions.end());
+                flow[v] = 0;
+            } else incoming[u] |= 1u << ((d + 3) % 8);
         }
         // Stackless DFS. On ascent skip the child just completed and
         // all earlier directions. Keep the bitmaps for subsequent probes.
         order.reserve(valid);
         for (Index outlet = 0; outlet < n; ++outlet) {
             poll();
-            if (flow[outlet] != 0) continue;
+            if (direction(outlet) != 0) continue;
             Index v = outlet;
             unsigned remaining = incoming[v];
             while (true) {
@@ -172,7 +184,7 @@ struct Topology {
                 poll();
                 order.push_back(v);
                 if (v == outlet) break;
-                int next = (flow[v] + 3) % 8 + 1;
+                int next = (direction(v) + 3) % 8 + 1;
                 v = downstream(v);
                 remaining = incoming[v] & (~0u << next);
             }
@@ -428,7 +440,7 @@ struct BasicSolver {
         Index live = 0, peak = 0;
         for (Index v : g.order) {
             g.poll();
-            if (!g.flow[v] && v != g.order.back()) return false;
+            if (!g.direction(v) && v != g.order.back()) return false;
             live = live - std::popcount(g.incoming[v]) + 1;
             peak = std::max(peak, live);
         }
@@ -500,7 +512,7 @@ struct BasicSolver {
         Weight mass = 0, value = UINT64_MAX;
         stream([&](Index v, std::span<Mass>, Weight sum) {
             Weight score = std::max(sum, weights.total - sum);
-            if (g.flow[v] && (best == root || score < value)) {
+            if (g.direction(v) && (best == root || score < value)) {
                 best = v;
                 value = score;
                 mass = sum;
@@ -569,7 +581,11 @@ struct BasicSolver {
 
     bool minmax(Weight U, std::vector<Index>* witness = nullptr) {
         if (weights.largest > U) return false;
-        bool feasible = streaming ? stream_minmax(U, witness) : indexed_minmax(U, witness);
+        // The balanced solvers can also use their full residual array
+        // as a stack during min-max probes. Their next pass resets it.
+        bool feasible = g.dirs && g.dividers.unrestricted()
+                            ? stream_minmax(U, witness)
+                            : indexed_minmax(U, witness);
         if (!feasible) return false;
         if (witness && witness->size() < q - roots) {
             std::unordered_set<Index> already(witness->begin(), witness->end());
@@ -770,7 +786,8 @@ PartitionResult partition_from_d8(
     PartitionIndex q, PartitionObjective objective, std::span<const T> weights = {},
     int nodata = -1, PartitionMask partition_mask = {}, PartitionMask divider_mask = {},
     bool return_labels = false, void (*interrupt)() = nullptr) {
-    Topology g(directions, rows, cols, nodata, partition_mask, divider_mask, interrupt);
+    Topology g(directions, rows, cols, nodata, partition_mask, divider_mask, interrupt,
+               objective != PartitionObjective::max_min);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }
 

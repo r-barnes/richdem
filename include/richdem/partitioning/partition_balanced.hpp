@@ -175,17 +175,21 @@ struct Window {
         std::sort(candidates.begin(), candidates.end(), [](const Span& x, const Span& y) {
             return std::tie(x.k, x.lo, x.hi) < std::tie(y.k, y.lo, y.hi);
         });
-        Table result;
+        size_t used = 0;
         for (auto x : candidates) {
             s.g.poll();
-            if (!result.empty() && result.back().k == x.k
-                && (x.lo <= result.back().hi || x.lo - result.back().hi <= width)) {
-                auto& a = result.back();
-                if (x.hi > a.hi)
-                    a = record(a.k, a.lo, x.hi, TraceKind::join, a.trace, x.trace);
-            } else result.push_back(x);
+            if (used) {
+                auto& prev = candidates[used - 1];
+                if (prev.k == x.k && (x.lo <= prev.hi || x.lo - prev.hi <= width)) {
+                    if (x.hi > prev.hi)
+                        prev = record(x.k, prev.lo, x.hi, TraceKind::join, prev.trace, x.trace);
+                    continue;
+                }
+            }
+            candidates[used++] = x;
         }
-        return result;
+        candidates.resize(used);
+        return candidates;
     }
 
     // Explicit stack: long drainage paths must not consume the call stack.
@@ -285,6 +289,7 @@ struct Balance {
             if (window(lower(d), upper(d))) hi = d;
             else lo = d + 1;
         }
+        if (lo == dev(incumbent)) return incumbent;
         return witness(lower(lo), upper(lo));
     }
     Candidate range(const Candidate& a, const Candidate& b, const Candidate& d) {
@@ -372,7 +377,10 @@ struct Additive {
     Wide E;
     struct Entry { Wide cost; size_t trace; };
     using Key = std::pair<Index, Weight>;
-    using Table = std::map<Key, Entry>;
+    using Candidates = std::map<Key, Entry>;
+    // Merge inputs are sorted by count, then mass. Only the transient
+    // candidates need key lookup while combining equivalent states.
+    using Table = std::vector<std::pair<Key, Entry>>;
     struct Link { size_t a, b; Index edge; };
     std::vector<Link> links{{0, 0, root}};
 
@@ -410,8 +418,8 @@ struct Additive {
 
     // Dominance envelope: for each count, as the open part grows a
     // smaller mass can overtake a larger one at most once (convex cost).
-    // Compare exact costs and binary-search the first integer crossing.
-    Table envelope(Table& candidates, Weight remaining) {
+    // Compare exact costs at the first integer crossing.
+    Table envelope(const Candidates& candidates, Weight remaining) {
         Table result;
         struct Hull { Key key; Entry entry; Weight start; };
         std::vector<Hull> hull;
@@ -460,13 +468,19 @@ struct Additive {
                                 return p + p >= required;
                             };
                             if (!enough(limit)) { useful = false; break; }
-                            Weight lo = 0, hi = limit;
-                            while (lo < hi) {
-                                Weight mid = lo + (hi - lo) / 2;
-                                if (enough(mid)) hi = mid;
-                                else lo = mid + 1;
+                            // ceil(required / (2*(y-x))) without doubling
+                            // the denominator or rounding the numerator up.
+                            if (!required.hi) {
+                                start = (required.lo - 1) / (y - x) / 2 + 1;
+                            } else {
+                                Weight lo = 0, hi = limit;
+                                while (lo < hi) {
+                                    Weight mid = lo + (hi - lo) / 2;
+                                    if (enough(mid)) hi = mid;
+                                    else lo = mid + 1;
+                                }
+                                start = lo;
                             }
-                            start = lo;
                         }
                     }
                     if (start > old.start) break;
@@ -478,22 +492,26 @@ struct Additive {
                 }
                 ++it;
             }
-            for (const auto& h : hull) result.emplace(h.key, h.entry);
+            for (const auto& h : hull) result.emplace_back(h.key, h.entry);
         }
+        std::reverse(result.begin(), result.end());
         return result;
     }
 
     Table merge(const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {
-        Table result;
-        std::map<Index, Entry> closed;
+        Candidates result;
+        // Only winners of the dominance test need persistent traceback.
+        std::vector<Link> pending;
+        std::vector<std::pair<Index, Entry>> closed;
         if (cut) for (const auto& [key, entry] : b) {
             s.g.poll();
             auto [j, y] = key;
             if (y < L || y > U) continue;
             Wide value = entry.cost + cost(y);
-            auto it = closed.find(j);
-            if (it == closed.end() || value < it->second.cost)
-                closed[j] = {value, entry.trace};
+            if (closed.empty() || closed.back().first != j)
+                closed.emplace_back(j, Entry{value, entry.trace});
+            else if (value < closed.back().second.cost)
+                closed.back().second = {value, entry.trace};
         }
         auto retain = [&](Index k, Weight x, Wide value, size_t pa, size_t pb, Index c) {
             if (k > s.q || (keep && k == s.q) || x > U || value >= E) return;
@@ -501,24 +519,20 @@ struct Additive {
             if (Wide(x) + remaining < Wide::product(s.q - k, L)
                 || Wide(x) + remaining > Wide::product(s.q - k, U)) return;
             Key key{k, x};
-            auto it = result.find(key);
-            if (it != result.end() && it->second.cost <= value) return;
-            size_t trace;
-            if (c == root && pa == 0) trace = pb;
-            else if (c == root && pb == 0) trace = pa;
-            else {
-                trace = links.size();
-                links.push_back({pa, pb, c});
+            auto [it, inserted] = result.try_emplace(key, Entry{value, pending.size()});
+            if (inserted) pending.push_back({pa, pb, c});
+            else if (value < it->second.cost) {
+                it->second.cost = value;
+                pending[it->second.trace] = {pa, pb, c};
             }
-            result[key] = {value, trace};
         };
         for (const auto& [key, x] : a) {
             auto [i, mass] = key;
             if (keep) for (const auto& [other, y] : b) {
                 s.g.poll();
                 auto [j, weight] = other;
-                if (j <= s.q - i)
-                    retain(i + j, mass + weight, x.cost + y.cost, x.trace, y.trace, root);
+                if (j >= s.q - i) break;
+                retain(i + j, mass + weight, x.cost + y.cost, x.trace, y.trace, root);
             }
             for (const auto& [j, y] : closed) {
                 s.g.poll();
@@ -526,19 +540,32 @@ struct Additive {
                 retain(i + j + 1, mass, x.cost + y.cost, x.trace, y.trace, edge);
             }
         }
-        return envelope(result, balance.W - B);
+        auto survivors = envelope(result, balance.W - B);
+        for (auto& [key, entry] : survivors) {
+            auto link = pending[entry.trace];
+            if (link.edge == root && !link.a) entry.trace = link.b;
+            else if (link.edge == root && !link.b) entry.trace = link.a;
+            else {
+                entry.trace = links.size();
+                links.push_back(link);
+            }
+        }
+        return survivors;
     }
 
     Candidate solve(const Candidate& incumbent) {
         if (E == Wide(0) || incumbent.spread() <= 1) return incumbent;
+        // Signed deviations sum to zero. Their positive sum bounds the
+        // largest absolute deviation, already minimized by the incumbent.
+        if (!squared && E == balance.dev(incumbent)) return incumbent;
         auto result = fold<Table>(s, L,
             [&](Weight x) { return initial(x); },
             [&](const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {
                 return merge(a, b, B, edge, keep, cut);
             });
-        auto it = result.find({s.q, 0});
-        if (it == result.end()) return incumbent;
-        std::vector<size_t> stack{it->second.trace};
+        // All forest states have zero open mass and at most q parts.
+        if (result.empty() || result.back().first != Key{s.q, 0}) return incumbent;
+        std::vector<size_t> stack{result.back().second.trace};
         std::vector<Index> cuts;
         while (!stack.empty()) {
             auto id = stack.back();

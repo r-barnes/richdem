@@ -371,6 +371,19 @@ def _partition(
     divider_mask,
     divider_mask_mode,
 ):
+    # Unit-weight trees need neither integer rescaling nor contraction.
+    # The fork checks tree type and partition count on the original graph.
+    if (
+        not forest
+        and objective != "max_min"
+        and node_weight is None
+        and edge_weight is None
+        and partition_mask is None
+        and divider_mask is None
+        and partition_mask_mode == divider_mask_mode == "include"
+    ):
+        return getattr(nx, objective + "_tree_partition")(G, q)
+
     Q, groups = _quotient(
         G,
         forest,
