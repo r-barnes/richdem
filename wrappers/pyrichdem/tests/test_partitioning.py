@@ -189,6 +189,7 @@ def test_raster_against_exhaustive_oracle(objective, mode):
             result = func(
                 dirs,
                 q,
+                return_labels=True,
                 nodata=nodata,
                 partition_mask=mask,
                 weights=weights,
@@ -225,7 +226,7 @@ def test_large_integer_weights_and_zero(objective):
         np.array([[2**54 + 1, 0, 2**54, 3, 5]], dtype=np.int64),
     ):
         for q in (2, 3):
-            result = func(dirs, q, weights=weights)
+            result = func(dirs, q, return_labels=True, weights=weights)
             check_result(
                 result,
                 dirs,
@@ -324,7 +325,7 @@ def test_dispatch_accumulation_confluence(objective):
         np.array([[2, 5, 2]], dtype=np.float64),
     ):
         for q in (1, 2, 3):
-            result = func(dirs, q, weights=weights)
+            result = func(dirs, q, return_labels=True, weights=weights)
             check_result(
                 result,
                 dirs,
@@ -344,7 +345,7 @@ def test_partition_mask_preserves_supplied_weights(objective):
     weights = np.array([[1, 2, 3, 4]], dtype=np.float64)
     mask = np.array([[False, False, True, True]])
     nodes, parent = ref.d8_forest(dirs, mask=mask)
-    result = func(dirs, 1, weights=weights, partition_mask=mask)
+    result = func(dirs, 1, return_labels=True, weights=weights, partition_mask=mask)
     check_result(
         result,
         dirs,
@@ -386,6 +387,7 @@ def test_divider_mask_exhaustive(objective):
                 result = func(
                     dirs,
                     q,
+                    return_labels=True,
                     nodata=nodata,
                     weights=weights,
                     partition_mask=partition_mask,
@@ -466,6 +468,7 @@ def test_mask_representations_and_modes(objective, mask_kind):
                 result = func(
                     dirs,
                     q,
+                    return_labels=True,
                     partition_mask=partition_mask,
                     partition_mask_mode=partition_mode,
                     divider_mask=divider_mask,
@@ -495,6 +498,7 @@ def test_empty_sparse_masks(objective):
     result = func(
         dirs,
         2,
+        return_labels=True,
         partition_mask=empty,
         partition_mask_mode="exclude",
         divider_mask=empty,
@@ -502,7 +506,7 @@ def test_empty_sparse_masks(objective):
     )
     check_result(result, dirs, nodes, parent, weights, 2, objective)
     # Including no dividers permits only the original drainage tree.
-    result = func(dirs, 1, divider_mask=[])
+    result = func(dirs, 1, return_labels=True, divider_mask=[])
     check_result(
         result,
         dirs,
@@ -571,7 +575,7 @@ def test_fractional_raster_weights(objective, dtype):
         weights = np.array([values], dtype=dtype)
         expected = ref.node_weights(nodes, parent, weights)
         for q in (2, 3):
-            result = func(dirs, q, weights=weights)
+            result = func(dirs, q, return_labels=True, weights=weights)
             check_result(result, dirs, nodes, parent, expected, q, objective)
 
 
@@ -812,7 +816,13 @@ def test_native_exact_weight_overflow(objective):
     with pytest.raises(OverflowError):
         func(dirs, 1, weights=np.array([[1.0, np.nextafter(0.0, 1.0)]]))
     # Excluded cells do not enter validation or exact scaling.
-    result = func(dirs, 1, partition_mask=[1], weights=np.array([[np.nan, 3.0]]))
+    result = func(
+        dirs,
+        1,
+        return_labels=True,
+        partition_mask=[1],
+        weights=np.array([[np.nan, 3.0]]),
+    )
     assert result.objective_value == ref.value(objective, [3])
     assert result.labels.tolist() == [[-1, 1]]
 
@@ -856,6 +866,7 @@ def test_random_native_masked_forests(objective):
             result = func(
                 dirs,
                 q,
+                return_labels=True,
                 weights=weights,
                 partition_mask=np.flatnonzero(~domain),
                 partition_mask_mode="exclude",
@@ -888,7 +899,9 @@ def test_native_near_uint64_total(objective):
     )
     nodes, parent = ref.d8_forest(dirs, 255)
     for q in (3, 4, 5, 6):
-        result = func(dirs, np.int64(q), nodata=255, weights=weights)
+        result = func(
+            dirs, np.int64(q), return_labels=True, nodata=255, weights=weights
+        )
         check_result(
             result,
             dirs,
@@ -911,7 +924,7 @@ def test_native_common_positive_power_of_two(objective):
         np.array([[2.0**1023, 2.0**1022, 2.0**1023, 2.0**1022]]),
     ):
         for q in (1, 2, 3, 4):
-            result = func(dirs, q, weights=weights)
+            result = func(dirs, q, return_labels=True, weights=weights)
             check_result(
                 result,
                 dirs,
@@ -939,8 +952,8 @@ def test_native_cuts_only(objective):
                 partition_mask=domain,
                 divider_mask=divider,
             )
-            full = func(dirs, q, **kwargs)
-            cuts = func(dirs, q, return_labels=False, **kwargs)
+            full = func(dirs, q, return_labels=True, **kwargs)
+            cuts = func(dirs, q, **kwargs)
             assert cuts.labels is None
             assert np.array_equal(cuts.cut_edges, full.cut_edges)
             assert np.array_equal(cuts.divider_cells, full.divider_cells)

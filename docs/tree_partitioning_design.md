@@ -91,7 +91,7 @@ rd.min_max_partition_from_d8(
     flowdirs, q, nodata=None, weights=None, *,
     partition_mask=None, partition_mask_mode="include",
     divider_mask=None, divider_mask_mode="include",
-    return_labels=True,
+    return_labels=False,
 ) -> PartitionResult
 ```
 
@@ -249,8 +249,9 @@ accumulated cell weights, not the sum of local source weights.
 A named `PartitionResult` exposes:
 
 - `labels`: int32, same shape as flowdirs, positive contiguous labels 1..q,
-  NoData/excluded cells -1, consistent with RichDEM watershed labels. When
-  `return_labels=False`, this field is None and no label array is allocated. Label
+  NoData/excluded cells -1, consistent with RichDEM watershed labels. By default,
+  this field is None and no label array is allocated; set `return_labels=True`
+  to request labels. Label
   numbering is not tied to optimality and is not compared between engines.
 - `cut_edges`: integer array of shape (q-r, 2), each edge
   (upstream flat cell index, downstream flat cell index).
@@ -484,7 +485,7 @@ For example (unit weights, cuts-only):
 std::vector<richdem::PartitionEdge> edges{{0,1}, {1,2}, {2,3}};
 auto result = richdem::partition_tree(
     4, edges, 2, richdem::PartitionObjective::min_range,
-    {}, {}, {}, false);
+    {}, {}, {});
 // result.cut_edges: one oriented edge; result.labels: empty
 // result.partition_weights: {2,2}; result.weight_exponent: 0
 ```
@@ -499,10 +500,10 @@ orientation. For D8 inputs they retain their upstream-to-downstream
 orientation. The C++ raster function takes a contiguous uint8 direction
 span, row and column counts, and optional typed weight span.
 
-Every Python raster objective accepts `return_labels=False`. The resulting
-`PartitionResult` still contains cut edges, unique downstream dividers,
-part weights and exact objective bounds, but labels is None. Full labels
-remain the default. The solver's candidate evaluation maintains only
+Every Python raster objective returns cuts, unique downstream dividers,
+part weights and objective bounds without allocating labels by default.
+Set `return_labels=True` to request labels. All three C++ entry points also
+omit labels by default; pass `return_labels=true` to request them. The solver's candidate evaluation maintains only
 cut-edge membership and active cut ancestors (O(q) metadata, no new
 cell-sized marks or labels). A final label array, if requested, is allocated
 after the solver workspace is released and transferred to NumPy without a

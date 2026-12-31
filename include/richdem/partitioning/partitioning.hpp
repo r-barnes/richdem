@@ -585,7 +585,7 @@ PartitionResult partition_from_d8(
     std::span<const uint8_t> directions, size_t rows, size_t cols,
     PartitionIndex q, PartitionObjective objective, std::span<const T> weights = {},
     int nodata = -1, PartitionMask partition_mask = {}, PartitionMask divider_mask = {},
-    bool return_labels = true) {
+    bool return_labels = false) {
     partition_detail::Topology g(directions, rows, cols, nodata, partition_mask, divider_mask);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }
@@ -595,7 +595,7 @@ PartitionResult partition_forest(
     size_t n, std::span<const PartitionEdge> edges, PartitionIndex q,
     PartitionObjective objective, std::span<const T> weights = {},
     PartitionMask partition_mask = {}, PartitionMask divider_mask = {},
-    bool return_labels = true) {
+    bool return_labels = false) {
     partition_detail::Topology g(n, edges, partition_mask, divider_mask, false);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }
@@ -605,7 +605,7 @@ PartitionResult partition_tree(
     size_t n, std::span<const PartitionEdge> edges, PartitionIndex q,
     PartitionObjective objective, std::span<const T> weights = {},
     PartitionMask partition_mask = {}, PartitionMask divider_mask = {},
-    bool return_labels = true) {
+    bool return_labels = false) {
     partition_detail::Topology g(n, edges, partition_mask, divider_mask, true);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }

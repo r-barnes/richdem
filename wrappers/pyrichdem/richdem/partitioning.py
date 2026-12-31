@@ -152,7 +152,7 @@ def _entry_point(name, objective, doc):
         partition_mask_mode="include",
         divider_mask=None,
         divider_mask_mode="include",
-        return_labels=True,
+        return_labels=False,
     ):
         return _solve(
             flowdirs,
@@ -169,8 +169,7 @@ def _entry_point(name, objective, doc):
 
     partition.__name__ = partition.__qualname__ = name + "_partition_from_d8"
     partition.__doc__ = doc + (
-        "\n\nSet return_labels=False to return cuts and exact partition metadata "
-        "without allocating a label raster."
+        "\n\nSet return_labels=True to also allocate and return a label raster."
     )
     return partition
 

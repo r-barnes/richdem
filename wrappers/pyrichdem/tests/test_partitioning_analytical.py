@@ -62,7 +62,7 @@ def test_known_raster_optima(objective):
     for dirs, q, weights, nodata, masses in raster_cases():
         nodes, parent = ref.d8_forest(dirs, nodata)
         expected_weights = ref.node_weights(nodes, parent, weights)
-        result = func(dirs, q, nodata=nodata, weights=weights)
+        result = func(dirs, q, return_labels=True, nodata=nodata, weights=weights)
         check_result(
             result,
             dirs,
@@ -88,7 +88,7 @@ def test_distinct_objectives_known_optima(objective, expected):
     dirs = np.array([[5, 0, 1], [255, 3, 3]], dtype=np.uint8)
     weights = np.array([[4, 39, 23], [0, 1, 11]], dtype=np.int64)
     nodes, parent = ref.d8_forest(dirs, 255)
-    result = func(dirs, 4, nodata=255, weights=weights)
+    result = func(dirs, 4, return_labels=True, nodata=255, weights=weights)
     check_result(
         result,
         dirs,
@@ -167,7 +167,7 @@ def test_known_masked_optima(objective):
     weights = ref.node_weights(nodes, parent)
     # Only two possible cuts; q=3 forces both and q=2 prefers index 8.
     for q, masses in [(2, [8, 4]), (3, [2, 6, 4])]:
-        result = func(dirs, q, divider_mask=dividers)
+        result = func(dirs, q, return_labels=True, divider_mask=dividers)
         check_result(
             result,
             dirs,
@@ -186,7 +186,7 @@ def test_known_masked_optima(objective):
     dividers = np.zeros(dirs.shape, dtype=bool)
     dividers[1, 1] = True
     nodes, parent = ref.d8_forest(dirs)
-    result = func(dirs, 9, divider_mask=dividers)
+    result = func(dirs, 9, return_labels=True, divider_mask=dividers)
     check_result(
         result,
         dirs,
@@ -206,7 +206,9 @@ def test_known_masked_optima(objective):
     domain = np.array([[True, True, False, True, True, True]])
     dividers = np.array([[False, False, True, False, True, False]])
     nodes, parent = ref.d8_forest(dirs, mask=domain)
-    result = func(dirs, 3, partition_mask=domain, divider_mask=dividers)
+    result = func(
+        dirs, 3, return_labels=True, partition_mask=domain, divider_mask=dividers
+    )
     check_result(
         result,
         dirs,
@@ -227,7 +229,7 @@ def test_known_masked_optima(objective):
     weights = np.array([[1, 2, 3, 4]], dtype=np.float64)
     dividers = np.array([[False, False, False, True]])
     nodes, parent = ref.d8_forest(dirs)
-    result = func(dirs, 2, weights=weights, divider_mask=dividers)
+    result = func(dirs, 2, return_labels=True, weights=weights, divider_mask=dividers)
     check_result(
         result,
         dirs,

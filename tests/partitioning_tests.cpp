@@ -93,7 +93,7 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
                     n, edges, static_cast<PartitionIndex>(q), static_cast<PartitionObjective>(o),
                     std::span<const int64_t>(weights),
                     PartitionMask(std::span<const PartitionIndex>(excluded), true),
-                    PartitionMask(std::span<const PartitionIndex>(allowed)), false);
+                    PartitionMask(std::span<const PartitionIndex>(allowed)));
                 CHECK(result.labels.empty());
                 REQUIRE(result.cut_edges.size() == q - roots);
                 unsigned bits = 0;
@@ -122,7 +122,10 @@ TEST_CASE("Partitioning: C++ analytical trees and validation") {
     std::vector<PartitionEdge> star;
     for (PartitionIndex v = 1; v < n; ++v) star.push_back({0, v});
     for (int o = 0; o < 6; ++o) {
-        auto result = partition_tree(n, star, 5, static_cast<PartitionObjective>(o));
+        auto cuts = partition_tree(n, star, 5, static_cast<PartitionObjective>(o));
+        CHECK(cuts.labels.empty());
+        auto result = partition_tree(n, star, 5, static_cast<PartitionObjective>(o), {}, {}, {}, true);
+        CHECK(cuts.cut_edges == result.cut_edges);
         CHECK(result.labels.size() == n);
         CHECK(result.cut_edges.size() == 4);
         std::sort(result.partition_weights.begin(), result.partition_weights.end());
@@ -149,9 +152,9 @@ TEST_CASE("Partitioning: C++ D8 cut-only results") {
     for (int o = 0; o < 6; ++o) {
         auto objective = static_cast<PartitionObjective>(o);
         auto full = partition_from_d8(directions, 1, 7, 3, objective,
-                                      std::span<const PartitionWeight>(weights), 255);
+                                      std::span<const PartitionWeight>(weights), 255, {}, {}, true);
         auto cuts = partition_from_d8(directions, 1, 7, 3, objective,
-                                      std::span<const PartitionWeight>(weights), 255, {}, {}, false);
+                                      std::span<const PartitionWeight>(weights), 255);
         CHECK(full.labels.size() == directions.size());
         CHECK(full.labels[4] == -1);
         CHECK(cuts.labels.empty());
