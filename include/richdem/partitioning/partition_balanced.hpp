@@ -419,6 +419,49 @@ struct Balance {
             range_bound = std::max(range_bound, r);
         }
     }
+    // The upper-bound greedy pass leaves at most q parts. Within each
+    // part we can peel off subtrees of mass >= L while reserving L for
+    // the remainder. Splitting preserves U. Failure says nothing about
+    // other upper-bound partitions.
+    Candidate refine(Weight L, Weight U) {
+        std::vector<Index> cuts;
+        cuts.reserve(q - s.roots);
+        if (!s.indexed_minmax(U, &cuts)) return {};
+        for (Index v : s.outlets) if (s.residual[v] < L) return {};
+        for (Index v : cuts) if (s.residual[v] < L) return {};
+        if (cuts.size() == q - s.roots) return s.measure(std::move(cuts));
+        std::vector<Index> part(s.g.n, root);
+        for (Index v : cuts) part[v] = v;
+        for (auto it = s.g.order.rbegin(); it != s.g.order.rend(); ++it) {
+            s.g.poll();
+            Index v = *it, p = s.g.downstream(v);
+            if (p == root || part[v] == v) {
+                part[v] = v;
+            } else {
+                part[v] = part[p];
+                s.residual[v] = s.weights[v];
+            }
+        }
+        // Part roots hold the mass still available. All other entries
+        // accumulate the open subtree mass in postorder.
+        for (Index v : s.g.order) {
+            s.g.poll();
+            if (cuts.size() == q - s.roots) break;
+            if (part[v] == v) continue;
+            Weight& remaining = s.residual[part[v]];
+            Weight x = s.residual[v];
+            if (x >= L && remaining - x >= L) {
+                cuts.push_back(v);
+                remaining -= x;
+            } else {
+                Index p = s.g.downstream(v);
+                if (p != part[v]) s.residual[p] += x;
+            }
+        }
+        if (cuts.size() != q - s.roots) return {};
+        return s.measure(std::move(cuts));
+    }
+
     bool window(Weight L, Weight U, std::vector<Index>* cuts = nullptr) {
         if (L > U || Wide::product(q, L) > Wide(W) || Wide::product(q, U) < Wide(W))
             return false;
@@ -655,20 +698,42 @@ inline Candidate Solver::balanced(int objective) {
     std::vector<Index>().swap(owner);
     std::vector<Index>().swap(member_next);
     // Reuse residual storage for fixed subtree totals throughout the DP.
-    std::fill(residual.begin(), residual.end(), 0);
-    for (auto v : g.order) {
-        g.poll();
-        residual[v] += weights[v];
-        if (g.downstream(v) != root) residual[g.downstream(v)] += residual[v];
-        else outlets.push_back(v);
-    }
-    if (objective == 2 || objective == 3) {
+    auto restore = [&] {
+        outlets.clear();
+        std::fill(residual.begin(), residual.end(), 0);
+        for (auto v : g.order) {
+            g.poll();
+            residual[v] += weights[v];
+            if (g.downstream(v) != root) residual[g.downstream(v)] += residual[v];
+            else outlets.push_back(v);
+        }
+    };
+    restore();
+    Candidate best;
+    // With few parts an optimal max-deviation witness can give a
+    // particularly tight additive incumbent (exact for L1 at q = 3).
+    const bool direct_additive = objective >= 4 && q >= 8;
+    const bool can_refine = eligible == g.order.size() - roots && q >= 4;
+    if (objective <= 3 || (direct_additive && can_refine)) {
         balance.branch_bounds(M, m);
         for (Candidate* c : {&a, &b}) {
             if (objective == 2 && balance.dev(*c) == balance.deviation_bound)
                 return std::move(*c);
             if (objective == 3 && c->spread() == balance.range_bound)
                 return std::move(*c);
+        }
+        if (can_refine) {
+            if (objective == 3) {
+                Weight L = M > balance.range_bound ? M - balance.range_bound : 0;
+                auto trial = balance.refine(L, M);
+                if (!trial.masses.empty()) return trial;
+            }
+            auto d = balance.deviation_bound;
+            best = balance.refine(balance.lower(d), balance.upper(d));
+            if (!best.masses.empty() &&
+                (objective == 2 || (objective == 3 && best.spread() == balance.range_bound)))
+                return best;
+            restore();
         }
     }
     if (!g.dirs) {
@@ -686,7 +751,13 @@ inline Candidate Solver::balanced(int objective) {
                 next_sibling[children[i - 1]] = children[i];
         }
     }
-    Candidate best = balance.maxdev(a, b);
+    if (best.masses.empty()) {
+        if (direct_additive) best = balance.dev(a) <= balance.dev(b) ? a : b;
+        else {
+            best = balance.maxdev(a, b);
+            balance.deviation_bound = balance.dev(best);
+        }
+    }
     if (objective == 3) best = balance.range(a, b, best);
     else if (objective >= 4) best = balance.additive(best, objective == 5);
     return best;
@@ -844,6 +915,22 @@ struct Additive {
             Weight remaining = balance.W - B;
             if (Wide(x) + remaining < Wide::product(s.q - k, L)
                 || Wide(x) + remaining > Wide::product(s.q - k, U)) return;
+            // The unfinished parts must absorb x and all unseen mass.
+            // Their deviations sum to a known value. Bound their cost
+            // by its positive part (L1) or by Cauchy-Schwarz (L2).
+            Index slots = s.q - k;
+            Weight mass = x + remaining;
+            Wide budget = E - value;
+            if (!squared) {
+                if (Wide::product(s.q, mass) >= Wide::product(slots, balance.W) + budget ||
+                    (x > mean && cost(x) >= budget)) return;
+            } else if (slots) {
+                Weight target = slots * mean;
+                Weight d = mass > target ? mass - target : target - mass;
+                // Skip the product test when the budget needs two words.
+                if ((x > mean && cost(x) >= budget) ||
+                    (!budget.hi && Wide::product(d, d) >= Wide::product(slots, budget.lo))) return;
+            }
             Key key{k, x};
             auto [it, inserted] = result.try_emplace(key, Entry{value, pending.size()});
             if (inserted) pending.push_back({pa, pb, c});
@@ -882,8 +969,8 @@ struct Additive {
     Candidate solve(const Candidate& incumbent) {
         if (E == Wide(0) || incumbent.spread() <= 1) return incumbent;
         // Signed deviations sum to zero. Their positive sum bounds the
-        // largest absolute deviation, already minimized by the incumbent.
-        if (!squared && E == balance.dev(incumbent)) return incumbent;
+        // largest absolute deviation. Only a proven lower bound suffices.
+        if (!squared && E == balance.deviation_bound) return incumbent;
         auto result = fold<Table>(s, L,
             [&](Weight x) { return initial(x); },
             [&](const Table& a, const Table& b, Weight B, Index edge, bool keep, bool cut) {

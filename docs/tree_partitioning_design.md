@@ -522,6 +522,25 @@ lower L. A matching witness finishes the solve. Otherwise these bounds
 tighten the interval search. Temporary storage is proportional to the
 largest degree, and sorting costs at most O(n log n) overall.
 
+**Refining a partition within a window.** For q ≥ 4 with every active
+edge eligible, try the greedy upper-cap pass at U without padding its
+cut list. If it yields at most q parts, each of mass at least L, visit
+each part in postorder. Split off an open subtree when its mass is at
+least L and removing it leaves at least L in that part. The remainder
+is connected because each split removes a pendant subtree. Both pieces
+inherit the cap U by nonnegativity. Stop after reaching exactly q parts.
+Every step preserves the window, so intermediate counts are usable
+without solving a count allocation problem across the forest.
+
+Try [max(0, M−R), M] for a range lower bound R, and the interval around
+the mean given by the proven maximum-deviation lower bound. Success at
+the corresponding bound certifies optimality. A failed refinement only
+says that this attempt did not find a witness. The interval DP remains
+available for unresolved extrema. The extra pass uses one temporary
+vertex index per input position if further splits are needed, and
+reuses the existing mass array. Its time after the upper-cap pass is
+linear.
+
 **Few remaining merges.** With all active edges eligible, a forest on
 n active vertices needs k = n−q merges starting from singletons. For
 squared deviation the marginal penalty is xy in half-sum-of-squares
@@ -575,6 +594,22 @@ absolute deviation attains equality, it also minimizes the positive
 sum and hence total absolute deviation. This skips the additive DP,
 including for every three-part partition where one sign occurs at
 most once.
+
+For q ≥ 8 the additive objectives skip the preliminary interval DP.
+They can start with any feasible cost ceiling, using the refined
+partition when available and otherwise a greedy witness. The cutoff
+is a performance choice. Equality between the positive sum and the
+witness's own maximum deviation alone would be insufficient here.
+The shortcut requires equality with a proven lower bound.
+
+For a partial state with open mass x and unseen mass y, the r unfinished
+parts must sum to T = x+y. Their positive scaled deviations therefore
+cost at least max(0, qT−rW). Their squared deviations about the integer
+target h = floor(W/q) cost at least (T−rh)²/r for r > 0 by Cauchy–Schwarz.
+The open part can only grow, so its own penalty at x ≥ h also bounds
+the remaining cost. Discard states if either bound consumes the entire
+remaining budget. When the budget exceeds one word the implementation
+omits the squared product comparison to avoid overflow.
 
 The objective comparisons use a portable two-word unsigned integer for
 intermediate arithmetic. Minimizing squared deviations from floor(W/q) is
@@ -750,6 +785,34 @@ The largest gains occur when many low-cost edges can be kept together.
 For range and maximum deviation the remaining hard instances can dominate
 batch time even when many more trees bypass the DP. The additional scan
 or an unsuccessful merge search can cost time on individual inputs.
+
+### Intermediate counts on weighted trees against 493f09b
+
+The same generator, seed, paired CPU timing and peak allocation method as
+above. The DP columns count calls entering any DP at least once. Both
+additive objectives still needed the cost DP on every sampled tree.
+They skipped the preliminary interval search and pruned states using the
+unfinished mass. The objective values agreed for every paired solve.
+Times are local measurements on a shared machine and vary across runs.
+
+| Objective | n | q | Trees | DP before / after | CPU ms before / after | Peak KiB before / after |
+|---|---:|---:|---:|---:|---:|---:|
+| Max abs. deviation | 100 | 50 | 400 | 253 / 43 | 90.3 / 36.4 | 34.9 / 10.7 |
+| Range | 100 | 50 | 400 | 288 / 170 | 144.4 / 77.3 | 39.7 / 25.6 |
+| Total abs. deviation | 100 | 50 | 100 | 100 / 100 | 134.4 / 77.8 | 67.6 / 37.3 |
+| Squared deviation | 100 | 50 | 100 | 100 / 100 | 174.4 / 125.6 | 55.6 / 41.2 |
+| Max abs. deviation | 300 | 75 | 120 | 88 / 8 | 111.1 / 28.9 | 142.2 / 26.8 |
+| Range | 300 | 75 | 120 | 89 / 66 | 395.7 / 175.5 | 172.8 / 132.8 |
+| Total abs. deviation | 300 | 75 | 30 | 30 / 30 | 414.5 / 213.1 | 288.4 / 143.7 |
+| Squared deviation | 300 | 75 | 30 | 30 / 30 | 293.3 / 269.6 | 252.5 / 179.4 |
+| Max abs. deviation | 300 | 150 | 120 | 97 / 13 | 299.8 / 70.7 | 283.8 / 53.8 |
+| Range | 300 | 150 | 120 | 104 / 66 | 659.8 / 258.4 | 323.9 / 226.1 |
+| Total abs. deviation | 300 | 150 | 30 | 30 / 30 | 376.0 / 223.2 | 383.2 / 203.0 |
+| Squared deviation | 300 | 150 | 30 | 30 / 30 | 311.6 / 271.4 | 310.7 / 209.9 |
+| Max abs. deviation | 300 | 210 | 120 | 120 / 9 | 432.4 / 62.0 | 480.4 / 54.5 |
+| Range | 300 | 210 | 120 | 118 / 103 | 862.6 / 344.4 | 520.9 / 428.6 |
+| Total abs. deviation | 300 | 210 | 30 | 30 / 30 | 352.3 / 224.5 | 516.3 / 247.7 |
+| Squared deviation | 300 | 210 | 30 | 30 / 30 | 260.7 / 185.8 | 504.0 / 237.0 |
 
 ### Weighted raster benchmarks against a4cf278
 

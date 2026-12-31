@@ -76,8 +76,9 @@ std::vector<int64_t> components(
 
 TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
     std::mt19937 rng(317);
-    constexpr size_t n = 8;
-    for (int trial = 0; trial < 120; ++trial) {
+    for (int trial = 0; trial < 140; ++trial) {
+        // Include nontrivial additive cases with eight or more parts.
+        const size_t n = trial < 120 ? 8 : 12;
         const bool tree = trial >= 60;
         std::vector<PartitionEdge> edges;
         for (PartitionIndex v = 1; v < n; ++v) {
