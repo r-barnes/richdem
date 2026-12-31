@@ -55,7 +55,7 @@ TEST_CASE("Reading part of a raster"){
     grid(i) = i;
   grid.set_no_data(3);
   RasterMetadata meta;
-  meta.geotransform = {100, 2, 0.5, 900, 0.25, -3};
+  meta.geotransform = std::array<double,6>{{100, 2, 0.5, 900, 0.25, -3}};
   write_raster(name, grid, meta, "test");
 
   const auto part = read_raster<int16_t>(name, RasterWindow{2, 1, 4, 3});
@@ -65,7 +65,7 @@ TEST_CASE("Reading part of a raster"){
   for(int y=0;y<3;y++)
   for(int x=0;x<4;x++)
     CHECK(part.grid(x,y)==grid(x+2,y+1));
-  CHECK(*part.meta.geotransform==std::array<double,6>{104.5, 2, 0.5, 897.5, 0.25, -3});
+  CHECK(*part.meta.geotransform==std::array<double,6>{{104.5, 2, 0.5, 897.5, 0.25, -3}});
 
   CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{4, 0, 4, 1}));
   CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{0, 5, 1, 1}));
@@ -79,7 +79,7 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
 
   //A rotated geotransform for which the cells are 5x10
   RasterMetadata meta;
-  meta.geotransform = {{100,3,-8,200,4,6}};
+  meta.geotransform = std::array<double,6>{{100,3,-8,200,4,6}};
   meta.tags         = {{"SOURCE","survey=7"}};
   {
     OGRSpatialReference srs;

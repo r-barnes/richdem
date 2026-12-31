@@ -12,7 +12,7 @@ using namespace richdem;
 template <class T>
 int perform_algorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool flipH, Raster<T> raster) {
   auto& inp     = raster.grid;
-  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{{0, 1, 0, 0, 0, -1}});
 
   const int fwidth = 10;
 

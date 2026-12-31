@@ -29,8 +29,6 @@ int main(int argc, char** argv) {
   std::string surface_water_filename;
   double ocean_level;
 
-  size_t num;
-  size_t len;
   app.add_option("topography", topography_filename, "Topography to run FSM on")->required();
   app.add_option("output", output_prefix, "Path of GeoTiff output file")->required();
   const auto swl_ptr = app.add_option("--swl", surface_water_level, "Surface water level as a numeric constant");

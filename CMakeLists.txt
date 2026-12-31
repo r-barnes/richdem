@@ -22,6 +22,45 @@ set(CMAKE_MACOSX_RPATH 1)
 set(BUILD_SHARED_LIBS ON)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
+# Applies to everything built here, but not to projects which link to RichDEM. This has to
+# come before the calls to `add_subdirectory`.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+  add_compile_options(
+    -Wall
+    -Waddress
+    -Wdeprecated
+    -Wdeprecated-copy
+    -Wdeprecated-copy-dtor
+    -Wdeprecated-declarations
+    -Wimplicit-fallthrough
+    -Wmisleading-indentation
+    -Wmissing-braces
+    -Wtautological-compare
+    -Wunused
+    -Wunused-but-set-parameter
+    -Wunused-but-set-variable
+    -Wunused-function
+    -Wunused-label
+    -Wunused-local-typedefs
+    -Wunused-parameter
+    -Wunused-result
+    -Wunused-value
+    -Wunused-variable
+  )
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options(
+      -Wdeprecated-dynamic-exception-spec
+      -Wdeprecated-this-capture
+      -Wheader-hygiene
+      -Wunused-const-variable
+    )
+  else()
+    # Level 1 ignores headers, as Clang does. Otherwise, each file would warn about every
+    # constant it includes but doesn't use, even those from GDAL.
+    add_compile_options(-Wunused-const-variable=1)
+  endif()
+endif()
+
 add_subdirectory(apps)
 
 if(MPI_CXX_FOUND)

@@ -13,7 +13,7 @@
 using namespace richdem;
 
 template <class T>
-int perform_algorithm(std::string analysis, Raster<T> raster) {
+int perform_algorithm(Raster<T> raster) {
   if (has_depressions<T>(view(raster.grid), no_data(raster.grid))) {
     std::cout << "m Depressions found." << std::endl;
   } else {
@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
   app.add_option("input", input, "Elevation model")->required();
   CLI11_PARSE(app, argc, argv);
 
-  const std::string analysis = print_richdem_header(argc, argv);
+  print_richdem_header(argc, argv);
 
-  return perform_algorithm(input, analysis);
+  return perform_algorithm(input);
 }

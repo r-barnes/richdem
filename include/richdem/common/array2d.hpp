@@ -84,7 +84,7 @@ class Array2D {
     // & operator is defined similar to <<.  Likewise, when the class Archive
     // is a type of input archive the & operator is defined similar to >>.
     template<class Archive>
-    void serialize(Archive & ar, const unsigned int version){
+    void serialize(Archive & ar, const unsigned int /*version*/){
       ar & _nshift;
       ar & _data;
       ar & no_data_value;
@@ -583,22 +583,26 @@ class Array2D {
   void expand(uint64_t new_width, uint64_t new_height, const T val){
     RDLOG_DEBUG<<"Array2D::expand(width,height,val)";
 
-    if(new_width==view_width && new_height==view_height){
+    const auto old_width  = width();
+    const auto old_height = height();
+
+    //Dimensions are never negative, so they can be safely compared as unsigned values
+    const auto min_width  = static_cast<uint64_t>(old_width);
+    const auto min_height = static_cast<uint64_t>(old_height);
+
+    if(new_width==min_width && new_height==min_height){
       return;
     }
     if(!owned()){
       throw std::runtime_error("RichDEM can only expand memory it owns!");
     }
 
-    if(new_width<view_width){
+    if(new_width<min_width){
       throw std::runtime_error("expand(): new_width<view_width");
     }
-    if(new_height<view_height){
+    if(new_height<min_height){
       throw std::runtime_error("expand(): new_height<view_height");
     }
-
-    auto old_width  = width();
-    auto old_height = height();
 
     auto old_data = std::move(_data);   //This gets the pointer to the old data before it is replaced
 
