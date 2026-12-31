@@ -23,9 +23,9 @@ PartitionMask mask_view(const py::object& obj, bool exclude, const py::array& di
         && a.dtype().attr("isnative").cast<bool>() && a.attr("flags").attr("aligned").cast<bool>())
         return PartitionMask(view<PartitionIndex>(a), exclude);
     if (a.ndim() != 2 || a.shape(0) != dirs.shape(0) || a.shape(1) != dirs.shape(1)
-        || a.dtype().kind() != 'b' || a.itemsize() != sizeof(bool))
+        || a.dtype().kind() != 'b' || a.itemsize() != sizeof(uint8_t))
         throw std::invalid_argument("invalid mask array");
-    return PartitionMask(view<bool>(a), exclude);
+    return PartitionMask(view<uint8_t>(a), exclude);
 }
 
 // Transfer vector ownership to NumPy; do not copy a full label raster.

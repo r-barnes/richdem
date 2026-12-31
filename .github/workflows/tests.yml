@@ -63,6 +63,14 @@ jobs:
       - name: Install RichDEM
         run: python -m pip install "./wrappers/pyrichdem[test]"
 
+      # Exercise the optional graph API on one job and keep the others
+      # independent of the NetworkX fork.
+      - name: Install and verify NetworkX partition extensions
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m pip install "networkx @ git+https://github.com/r-barnes/networkx.git@c571508e8cb201e09e61e17507691fdf107a2f4b"
+          python -c "from richdem import networkx"
+
       # Run from the tests directory so that the installed package is used
       # rather than the source
       - name: Run tests

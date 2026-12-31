@@ -11,7 +11,7 @@ import numpy as np
 class PartitionResult:
     labels: np.ndarray | None
     cut_edges: np.ndarray
-    partition_weights: np.ndarray | list[int] | list[Fraction]
+    partition_weights: np.ndarray
     objective_value: int | Fraction
     lower_bound: int | Fraction
     upper_bound: int | Fraction
@@ -60,6 +60,10 @@ def _directions(flowdirs, nodata):
         return np.require(a, requirements=["C", "A"]), (
             -1 if nodata is None else int(nodata)
         )
+    if nodata is not None and a.dtype.kind == "f" and a.itemsize == 4:
+        from . import _nodata
+
+        nodata = _nodata(nodata, a.dtype)
     out = np.empty(a.shape, dtype=np.uint8)
     for source, target in np.nditer(
         [a, out],
@@ -132,10 +136,16 @@ def _solve(
         optimum = int(optimum)
     if exponent < 0:
         scale = 1 << -exponent
-        masses = [Fraction(int(w), scale) for w in masses]
+        masses = np.fromiter(
+            (Fraction(int(w), scale) for w in masses), dtype=object, count=q
+        )
     elif exponent > 0:
-        scale = 1 << exponent
-        masses = [int(w) * scale for w in masses]
+        if exponent < 64 and int(masses.max()) <= (2**64 - 1) >> exponent:
+            masses <<= exponent
+        else:
+            masses = np.fromiter(
+                (int(w) << exponent for w in masses), dtype=object, count=q
+            )
     return PartitionResult(labels, edges, masses, optimum, optimum, optimum)
 
 
@@ -167,6 +177,12 @@ def _entry_point(name, objective, doc):
 
     partition.__name__ = partition.__qualname__ = name + "_partition_from_d8"
     partition.__doc__ = doc + (
+        "\n\nWeights are scaled exactly by a common power of two. Each scaled "
+        "weight and their sum must fit uint64. Fractional float64 weights can "
+        "raise OverflowError even for small rasters. If less precision is "
+        "acceptable, use float32 or round to integer units. "
+        "partition_weights is a NumPy array in label order, with dtype uint64 "
+        "or object for fractions and larger integers."
         "\n\nSet return_labels=True to also allocate and return a label raster."
     )
     if objective >= 2:

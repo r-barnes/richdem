@@ -1041,3 +1041,58 @@ def test_pickled_masks(sparse):
     result = raster_function("min_max")(dirs, 2, partition_mask=domain, divider_mask=dividers)
     assert result.cut_edges.tolist() == [[0, 1]]
     assert result.objective_value == 3
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_noncanonical_boolean_masks(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 5, 0]], dtype=np.uint8)
+    raw = np.array([[255, 0, 0, 0]], dtype=np.uint8)
+    result = func(
+        dirs, 1, partition_mask=raw.view(bool),
+        partition_mask_mode="exclude", return_labels=True,
+    )
+    assert result.labels.tolist() == [[-1, 1, 1, 1]]
+    blocked = np.array([[0, 255, 0, 2]], dtype=np.uint8)
+    result = func(
+        dirs, 2, divider_mask=blocked.view(bool), divider_mask_mode="exclude"
+    )
+    assert result.cut_edges.tolist() == [[1, 2]]
+    assert blocked.tolist() == [[0, 255, 0, 2]]
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_float32_directions_round_nodata(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, -9999.1, 0]], dtype=np.float32)
+    result = func(dirs, 2, nodata=np.float64(-9999.1), return_labels=True)
+    assert result.labels[0, 1] == -1
+    assert sorted(result.labels[0]) == [-1, 1, 2]
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_partition_weight_array_exact_units(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 0]], dtype=np.uint8)
+    for values, dtype, expected in (
+        ([1, 4], np.uint64, 5),
+        ([2, 4], np.uint64, 6),
+        ([0.25, 0.5], object, Fraction(3, 4)),
+        ([2**63, 2**63], object, 2**64),
+        ([2.0**100, 2.0**100], object, 2**101),
+    ):
+        masses = func(dirs, 1, weights=np.array([values])).partition_weights
+        assert isinstance(masses, np.ndarray)
+        assert masses.dtype == dtype
+        assert masses.max() == expected
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_fractional_weight_limit_is_explicit(objective):
+    func = raster_function(objective)
+    assert "uint64" in func.__doc__
+    dirs = np.array([[5, 5, 0]], dtype=np.uint8)
+    # Scaling by 2**63 gives 2**63 + 2**63 + 1, beyond uint64.
+    weights = np.array([[1.0, 1.0, 2.0**-63]])
+    with pytest.raises(OverflowError, match="uint64.*integer units.*float32"):
+        func(dirs, 2, weights=weights)

@@ -269,8 +269,9 @@ A named `PartitionResult` exposes:
 - `divider_cells`: unique downstream flat cell indices of cut edges.
   Two cuts can share one divider. Compute lazily from cut_edges if useful;
   no dense divider raster is necessary.
-- `partition_weights`: vector in label order (index label-1). Exact integer
-  values must not silently wrap or round.
+- `partition_weights`: NumPy array in label order (index label-1). Integer
+  masses use uint64 when they fit. Fractional scaling and larger values
+  use object arrays of exact Fractions or Python integers.
 - `objective_value`: actual objective in weight units, not an internal
   scaled penalty; integer or Fraction for integer inputs when necessary.
 - `lower_bound`, `upper_bound`: numeric bounds on the optimum when available,
@@ -399,8 +400,10 @@ whose common integer scaling and sum fit uint64. The common power of two
 may be positive: integer inputs and large floating-point values are factored
 exactly, then all reported weights and objectives are restored to original
 units. Thus an original total larger than uint64 is supported when the
-normalized total fits. Overflow of the normalized total raises OverflowError;
-wider exact arithmetic remains to be implemented. All six native objectives
+normalized total fits. Fractional float64 weights can exceed this limit
+even on small rasters. The solver raises OverflowError before partitioning.
+If reduced precision is acceptable, round to integer units or convert
+weights to float32 explicitly. Either can change the optimal cuts. All six native objectives
 are implemented. No accumulation-specific dispatch
 is needed for the general greedy threshold tests. The balanced-objective
 solvers also contract light subtrees, regardless of the source of the weights.

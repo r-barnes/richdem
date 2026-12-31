@@ -27,18 +27,24 @@ using PartitionEdge = std::array<PartitionIndex, 2>;
 // unrestricted; an explicitly empty inclusion mask selects nothing.
 class PartitionMask {
     std::span<const bool> dense_;
+    std::span<const uint8_t> bytes_;
     std::span<const PartitionIndex> sparse_;
-    enum class Kind { all, dense, sparse } kind_ = Kind::all;
+    enum class Kind { all, dense, bytes, sparse } kind_ = Kind::all;
     bool exclude_ = false;
 public:
     PartitionMask() = default;
     explicit PartitionMask(std::span<const bool> mask, bool exclude = false)
         : dense_(mask), kind_(Kind::dense), exclude_(exclude) {}
+    // NumPy bool views can store any nonzero byte for true. Reading
+    // those bytes through a C++ bool pointer is not valid.
+    explicit PartitionMask(std::span<const uint8_t> mask, bool exclude = false)
+        : bytes_(mask), kind_(Kind::bytes), exclude_(exclude) {}
     explicit PartitionMask(std::span<const PartitionIndex> mask, bool exclude = false)
         : sparse_(mask), kind_(Kind::sparse), exclude_(exclude) {}
 
     void validate(size_t size) const {
-        if (kind_ == Kind::dense && dense_.size() != size)
+        if ((kind_ == Kind::dense && dense_.size() != size) ||
+            (kind_ == Kind::bytes && bytes_.size() != size))
             throw std::invalid_argument("dense mask size mismatch");
         if (kind_ == Kind::sparse && (!std::is_sorted(sparse_.begin(), sparse_.end())
             || (!sparse_.empty() && sparse_.back() >= size)))
@@ -48,6 +54,7 @@ public:
     bool selected(PartitionIndex v) const {
         if (kind_ == Kind::all) return true;
         if (kind_ == Kind::dense) return dense_[v] != exclude_;
+        if (kind_ == Kind::bytes) return (bytes_[v] != 0) != exclude_;
         return std::binary_search(sparse_.begin(), sparse_.end(), v) != exclude_;
     }
 };
@@ -360,11 +367,15 @@ struct Weights {
                 if (!d.mantissa) continue;
                 int shift = d.exponent - exponent;
                 if (shift >= 64 || d.mantissa > (UINT64_MAX >> shift))
-                    throw std::overflow_error("exact scaled weight exceeds uint64");
+                    throw std::overflow_error(
+                        "exact scaled weight exceeds uint64; use integer units or reduce "
+                        "precision (e.g. float32) if acceptable");
                 Weight w = d.mantissa << shift;
                 if (!values.empty()) values[v] = w;
                 if (w > UINT64_MAX - total)
-                    throw std::overflow_error("exact total weight exceeds uint64");
+                    throw std::overflow_error(
+                        "exact total weight exceeds uint64; use integer units or reduce "
+                        "precision (e.g. float32) if acceptable");
                 total += w;
                 largest = std::max(largest, w);
             }
@@ -385,7 +396,9 @@ struct Weights {
             }
             exponent = bits == 0 ? 0 : std::countr_zero(bits);
             if (high >> exponent)
-                throw std::overflow_error("exact total weight exceeds uint64");
+                throw std::overflow_error(
+                    "exact total weight exceeds uint64; use integer units or reduce "
+                    "precision (e.g. float32) if acceptable");
             if (exponent) {
                 total = (total >> exponent) | (high << (64 - exponent));
                 largest >>= exponent;
