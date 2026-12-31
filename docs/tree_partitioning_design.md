@@ -41,7 +41,7 @@ All six D8 functions follow the same signature, for example:
 
 ```python
 rd.min_max_partition_from_d8(
-    flowdirs, q, nodata=None, weights=None, *, partition_mask=None
+    flowdirs, q, nodata=None, weights=None, *, partition_mask=None, divider_mask=None
 ) -> PartitionResult
 ```
 
@@ -56,15 +56,24 @@ precision loss.
   the optional boolean `partition_mask`. True cells are the domain eligible
   to belong to a partition. For example, this can select a single watershed;
   edges crossing the domain boundary are not in the partition graph.
-  This is a domain mask, not a mask of eligible cut edges or dividers.
-  A separate divider eligibility mask could be added if desired.
+  This is a domain mask, independent of `divider_mask`.
+- `divider_mask=None` permits cuts on every internal flow edge. With a
+  boolean divider mask, an edge u -> v is eligible for cutting exactly
+  when the downstream cell v is true. A marked cell need not become a
+  divider; if several upstream edges enter a marked cell, each may be cut
+  independently. A false divider-mask cell remains in the domain, and
+  its incoming flow edges must remain uncut. Markings outside the domain
+  have no effect. Both masks have the same shape as flowdirs.
 - Reject invalid directions, nonfinite unmasked directions and directed
   cycles. Do not repair elevations or flow directions.
-- A forest with n valid cells and r drainage trees requires an integer
-  q satisfying r <= q <= n. Reject empty inputs and infeasible counts.
-  Optimize over exactly q connected parts across the entire forest; the
-  algorithms allocate partition counts to watersheds globally, not equally
-  or independently. The number of cut edges is q-r.
+- A forest with n valid cells, r drainage trees and e eligible internal
+  flow edges requires an integer q satisfying r <= q <= r+e <= n.
+  With no divider mask, e=n-r and the upper limit is n.
+  Reject empty inputs and infeasible counts. Optimize over exactly q
+  connected parts across the entire forest; the algorithms allocate
+  partition counts to watersheds globally, not equally or independently.
+  The number of cut edges is q-r, not necessarily the number of unique
+  downstream divider cells.
 - `weights=None`: unit cell counts.
 - `weights=array`: sum the supplied cell weights. The array may contain
   local source weights, precomputed ordinary flow accumulation, or precomputed
@@ -79,6 +88,33 @@ The weight of a part is the sum of all its cell weights. When those weights
 are accumulated values, a source is counted once for every cell on its
 downstream path that belongs to the part. This is not basin area or flow
 accumulation recomputed after cutting.
+
+### Divider restrictions and algorithm reuse
+
+All forbidden cut edges can be contracted before solving. The connected
+components of the forbidden-edge subforest are mandatory groups, whose weights
+are the sums of their original cells' weights. Contracting these groups yields
+a forest with r+e vertices and r roots. The remaining e edges are precisely
+the eligible original edges. There is a bijection between q-part partitions
+of this quotient forest and feasible q-part partitions of the original
+forest: keep every forbidden edge, and choose the same q-r remaining edges
+to cut. Component weights are identical under this correspondence, so all
+six objectives and their optimality bounds are preserved.
+
+Contraction can therefore reuse the unmodified general NetworkX-compatible
+tree/forest solvers, with the original eligible edges retained for reporting.
+A native solver may instead enforce the mandatory merges during traversal
+if that reduces memory. No additional graph API parameters are needed for
+the general algorithms. Contraction can be done in linear time; the quotient
+can be much smaller, but the output labels still cover all included cells.
+
+A divider mask alone does not change the original node weights or W. If a
+specialized solver requires accumulation structure or bounded degree,
+certify its assumptions on the representation it actually solves, or prove
+that it handles forbidden edges without contracting them. Contracting
+forbidden edges can destroy superadditivity (e.g. a unit-accumulation path
+with weights 1,2,3,4 becomes a path with weights 6,4 when the first three
+nodes are merged); it can also increase the quotient's degree.
 
 ### Detecting accumulation structure
 
@@ -198,7 +234,9 @@ Design for up to 1B cells with contiguous arrays, avoiding per-cell Python
 objects or a materialized graph. A uint8 direction array costs 1 GB and an
 int32 label array 4 GB at that scale. A uint32 traversal/index buffer costs
 4 GB, an 8-bit indegree buffer 1 GB, uint64 accumulations cost 8 GB, and
-another uint32 scratch buffer costs 4 GB. Reuse/release buffers early.
+another uint32 scratch buffer costs 4 GB. Each supplied dense boolean mask
+costs another 1 GB; do not allocate a full mask when its argument is None
+or make unnecessary copies. Reuse/release buffers early.
 This illustrative 22 GB budget includes the input and label output, not
 arbitrary user weights, O(q) metadata, or dynamic-programming state.
 Aim at 16--32 GB for unit and ordinary integer inputs where feasible; it is

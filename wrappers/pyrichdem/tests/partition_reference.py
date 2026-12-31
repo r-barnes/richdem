@@ -111,15 +111,25 @@ def value(objective, part_weights):
     raise ValueError(objective)
 
 
-def optimum(nodes, parent, weights, q, objective):
+def eligible_edges(parent, divider_mask=None):
+    """Only the downstream endpoint determines whether an edge can be cut."""
+    return [
+        (v, u)
+        for v, u in parent.items()
+        if divider_mask is None or divider_mask.flat[u]
+    ]
+
+
+def optimum(nodes, parent, weights, q, objective, divider_mask=None):
     roots = len(nodes) - len(parent)
-    if not roots <= q <= len(nodes) or not nodes:
+    eligible = eligible_edges(parent, divider_mask)
+    if not roots <= q <= roots + len(eligible) or not nodes:
         raise ValueError("infeasible part count")
     outcomes = (
         value(
             objective,
             [sum(weights[v] for v in part) for part in components(nodes, parent, cuts)],
         )
-        for cuts in combinations(parent.items(), q - roots)
+        for cuts in combinations(eligible, q - roots)
     )
     return (max if objective == "max_min" else min)(outcomes)

@@ -111,7 +111,15 @@ def cases():
 
 
 def check_result(
-    result, dirs, nodes, parent, weights, q, objective, known_optimum=None
+    result,
+    dirs,
+    nodes,
+    parent,
+    weights,
+    q,
+    objective,
+    known_optimum=None,
+    divider_mask=None,
 ):
     labels = result.labels
     assert labels.shape == dirs.shape
@@ -123,6 +131,7 @@ def check_result(
     # Check connectivity independently: exactly these inter-label edges
     # must have been cut. A label may not span disconnected components.
     cuts = {(v, u) for v, u in parent.items() if flat[v] != flat[u]}
+    assert cuts <= set(ref.eligible_edges(parent, divider_mask))
     expected_parts = {frozenset(p) for p in ref.components(nodes, parent, cuts)}
     groups = [set() for _ in range(q)]
     for v in nodes:
@@ -140,7 +149,7 @@ def check_result(
     part_weights = [sum(weights[v] for v in group) for group in groups]
     assert list(result.partition_weights) == part_weights
     optimum = (
-        ref.optimum(nodes, parent, weights, q, objective)
+        ref.optimum(nodes, parent, weights, q, objective, divider_mask)
         if known_optimum is None
         else known_optimum
     )
@@ -345,3 +354,66 @@ def test_partition_mask_preserves_supplied_weights(objective):
         1,
         objective,
     )
+
+
+def test_reference_divider_mask():
+    dirs = np.array([[5, 5, 5, 5, 5, 0]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    weights = dict.fromkeys(nodes, 1)
+    mask = np.array([[True, False, True, False, False, False]])
+    assert ref.eligible_edges(parent, mask) == [(1, 2)]
+    assert ref.optimum(nodes, parent, weights, 2, "min_range", mask) == 2
+    with pytest.raises(ValueError, match="infeasible"):
+        ref.optimum(nodes, parent, weights, 3, "min_range", mask)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_divider_mask_exhaustive(objective):
+    func = raster_function(objective)
+    rng = np.random.default_rng(211)
+    for dirs, nodata, partition_mask in cases():
+        nodes, parent = ref.d8_forest(dirs, nodata, partition_mask)
+        roots = len(nodes) - len(parent)
+        weights = rng.integers(0, 10, dirs.shape, dtype=np.int64)
+        expected_weights = ref.node_weights(nodes, parent, weights)
+        for divider_mask in (
+            np.ones(dirs.shape, dtype=bool),
+            rng.random(dirs.shape) < 0.5,
+            np.zeros(dirs.shape, dtype=bool),
+        ):
+            capacity = roots + len(ref.eligible_edges(parent, divider_mask))
+            for q in range(roots, capacity + 1):
+                result = func(
+                    dirs,
+                    q,
+                    nodata=nodata,
+                    weights=weights,
+                    partition_mask=partition_mask,
+                    divider_mask=divider_mask,
+                )
+                check_result(
+                    result,
+                    dirs,
+                    nodes,
+                    parent,
+                    expected_weights,
+                    q,
+                    objective,
+                    divider_mask=divider_mask,
+                )
+            with pytest.raises(ValueError):
+                func(
+                    dirs,
+                    capacity + 1,
+                    nodata=nodata,
+                    weights=weights,
+                    partition_mask=partition_mask,
+                    divider_mask=divider_mask,
+                )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_divider_mask_shape(objective):
+    func = raster_function(objective)
+    with pytest.raises(ValueError):
+        func(np.array([[5, 0]], dtype=np.uint8), 1, divider_mask=np.array([True, True]))

@@ -155,3 +155,87 @@ def test_known_graph_optima(objective, implementation):
         )
         weights = [sum(G.nodes[v].get("weight", 1) for v in part) for part in parts]
         assert ref.value(objective, weights) == ref.value(objective, masses)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_known_masked_optima(objective):
+    func = raster_function(objective)
+    dirs = path(12)
+    dividers = np.zeros(dirs.shape, dtype=bool)
+    dividers[0, [2, 8]] = True
+    nodes, parent = ref.d8_forest(dirs)
+    weights = ref.node_weights(nodes, parent)
+    # Only two possible cuts; q=3 forces both and q=2 prefers index 8.
+    for q, masses in [(2, [8, 4]), (3, [2, 6, 4])]:
+        result = func(dirs, q, divider_mask=dividers)
+        check_result(
+            result,
+            dirs,
+            nodes,
+            parent,
+            weights,
+            q,
+            objective,
+            known_optimum=ref.value(objective, masses),
+            divider_mask=dividers,
+        )
+
+    # All eight incoming edges may be cut at a single marked divider.
+    # Marking upstream leaves instead would not authorize these cuts.
+    dirs = np.array([[6, 7, 8], [5, 0, 1], [4, 3, 2]], dtype=np.uint8)
+    dividers = np.zeros(dirs.shape, dtype=bool)
+    dividers[1, 1] = True
+    nodes, parent = ref.d8_forest(dirs)
+    result = func(dirs, 9, divider_mask=dividers)
+    check_result(
+        result,
+        dirs,
+        nodes,
+        parent,
+        ref.node_weights(nodes, parent),
+        9,
+        objective,
+        known_optimum=ref.value(objective, [1] * 9),
+        divider_mask=dividers,
+    )
+    with pytest.raises(ValueError):
+        func(dirs, 2, divider_mask=~dividers)
+
+    # A divider outside the partition domain has no effect.
+    dirs = path(6)
+    domain = np.array([[True, True, False, True, True, True]])
+    dividers = np.array([[False, False, True, False, True, False]])
+    nodes, parent = ref.d8_forest(dirs, mask=domain)
+    result = func(dirs, 3, partition_mask=domain, divider_mask=dividers)
+    check_result(
+        result,
+        dirs,
+        nodes,
+        parent,
+        ref.node_weights(nodes, parent),
+        3,
+        objective,
+        known_optimum=ref.value(objective, [2, 1, 2]),
+        divider_mask=dividers,
+    )
+    with pytest.raises(ValueError):
+        func(dirs, 4, partition_mask=domain, divider_mask=dividers)
+
+    # Mandatory merges can destroy accumulation structure: 1+2+3 > 4.
+    # The original field is still an ordinary accumulation.
+    dirs = path(4)
+    weights = np.array([[1, 2, 3, 4]], dtype=np.float64)
+    dividers = np.array([[False, False, False, True]])
+    nodes, parent = ref.d8_forest(dirs)
+    result = func(dirs, 2, weights=weights, divider_mask=dividers)
+    check_result(
+        result,
+        dirs,
+        nodes,
+        parent,
+        ref.node_weights(nodes, parent, weights),
+        2,
+        objective,
+        known_optimum=ref.value(objective, [6, 4]),
+        divider_mask=dividers,
+    )
