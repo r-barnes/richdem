@@ -10,10 +10,10 @@ monkey-patching or mandatory NetworkX dependency for native raster functions.
 |---|---|---|---|
 | Minimize maximum | `min_max_tree_partition` | `min_max_forest_partition` | `min_max_partition_from_d8` |
 | Maximize minimum | `max_min_tree_partition` | `max_min_forest_partition` | `max_min_partition_from_d8` |
-| Minimize maximum absolute deviation | `min_max_absolute_deviation_tree_partition` | `min_max_absolute_deviation_forest_partition` | `min_max_absolute_deviation_partition_from_d8` |
+| Minimize maximum absolute deviation | `min_max_abs_dev_tree_partition` | `min_max_abs_dev_forest_partition` | `min_max_abs_dev_partition_from_d8` |
 | Minimize range | `min_range_tree_partition` | `min_range_forest_partition` | `min_range_partition_from_d8` |
-| Minimize total absolute deviation | `min_total_absolute_deviation_tree_partition` | `min_total_absolute_deviation_forest_partition` | `min_total_absolute_deviation_partition_from_d8` |
-| Minimize sum of squared deviations | `min_sum_squared_deviation_tree_partition` | `min_sum_squared_deviation_forest_partition` | `min_sum_squared_deviation_partition_from_d8` |
+| Minimize total absolute deviation | `min_total_abs_dev_tree_partition` | `min_total_abs_dev_forest_partition` | `min_total_abs_dev_partition_from_d8` |
+| Minimize sum of squared deviations | `min_sum_squared_dev_tree_partition` | `min_sum_squared_dev_forest_partition` | `min_sum_squared_dev_partition_from_d8` |
 
 The graph APIs mirror the NetworkX PRs, including signatures, connected
 frozenset return values, validation, node attributes (missing values default
@@ -41,7 +41,7 @@ All six D8 functions follow the same signature, for example:
 
 ```python
 rd.min_max_partition_from_d8(
-    flowdirs, q, nodata=None, weights=None, *, accumulate=False, mask=None
+    flowdirs, q, nodata=None, weights=None, *, partition_mask=None
 ) -> PartitionResult
 ```
 
@@ -53,8 +53,11 @@ precision loss.
 - Directions use existing RichDEM codes 0--8. A no-flow cell, a direction
   leading off-grid, or a direction leading into an excluded cell is an
   outlet of the induced forest. Excluded cells are NoData or false in
-  the optional boolean mask. A watershed mask selects a single watershed;
-  no flow may cross its boundary in the partition graph.
+  the optional boolean `partition_mask`. True cells are the domain eligible
+  to belong to a partition. For example, this can select a single watershed;
+  edges crossing the domain boundary are not in the partition graph.
+  This is a domain mask, not a mask of eligible cut edges or dividers.
+  A separate divider eligibility mask could be added if desired.
 - Reject invalid directions, nonfinite unmasked directions and directed
   cycles. Do not repair elevations or flow directions.
 - A forest with n valid cells and r drainage trees requires an integer
@@ -62,25 +65,63 @@ precision loss.
   Optimize over exactly q connected parts across the entire forest; the
   algorithms allocate partition counts to watersheds globally, not equally
   or independently. The number of cut edges is q-r.
-- `weights=None, accumulate=False`: unit cell counts.
-- `weights=array, accumulate=False`: sum the supplied local cell weights.
-- `weights=None, accumulate=True`: sum ordinary unit-source flow
-  accumulation values over cells in each part.
-- `weights=array, accumulate=True`: accumulate the supplied local sources
-  in the original induced forest before making any cuts, then sum those
-  accumulation values within each part.
+- `weights=None`: unit cell counts.
+- `weights=array`: sum the supplied cell weights. The array may contain
+  local source weights, precomputed ordinary flow accumulation, or precomputed
+  weighted flow accumulation. The partitioner does not change these weights.
+  Users normally compute accumulation themselves, e.g.
+  `rd.flow_accumulation_from_d8(flowdirs, nodata=255)`.
+  With a partition mask, upstream contributions from outside the domain are
+  retained in supplied weights; compute accumulation on the restricted domain
+  first if those contributions should be excluded.
 
-The last two modes are not the same as basin area or recomputing accumulation
-after cutting. They count a source once for each cell on its downstream
-path, if that cell belongs to the part. A precomputed accumulation array can
-also be passed as weights with accumulate=False. For a masked raster,
-accumulation is computed within the mask. The initial exact native
-correctness scope is nonnegative integer weights, including zeros, signed
-and unsigned integer dtypes, and unit sources. Design the numeric
-representation so exact rational/float support can be added; do not silently
-cast large integers to float64. Ignore values in excluded cells. Exact
-support and complexity for arbitrary real-valued weights remain an API
-decision for later.
+The weight of a part is the sum of all its cell weights. When those weights
+are accumulated values, a source is counted once for every cell on its
+downstream path that belongs to the part. This is not basin area or flow
+accumulation recomputed after cutting.
+
+### Detecting accumulation structure
+
+For any prevalidated directed acyclic single-receiver forest, a nonnegative
+weight field is the accumulation of some nonnegative local source field
+if and only if every included cell v satisfies
+
+    w(v) >= sum(w(u) for u in immediate_upstream_cells(v)).
+
+Necessity follows from accumulation's definition; sufficiency follows by
+defining the source at v as the difference and inducting from headwaters.
+Checking individual upstream weights against the downstream weight is not
+sufficient at confluences. If a specialized solver needs ordinary unit-source
+accumulation, additionally check that every difference is exactly one.
+Masking can change the effective local sources, so certify the induced
+forest rather than guessing from provenance.
+
+For algorithms where certification opens a materially faster exact path,
+perform this O(n) check automatically, preferably fused into validation,
+using exact or conservative arithmetic with overflow checks. It must not
+allocate a second full accumulation raster unnecessarily. Failure of
+certification is not an input error: use the general exact algorithm.
+Do not select an accumulation-only solver based merely on monotone
+weights, dtype, or a tolerance. For ordinary unit weights use the simpler
+unit-weight solver without extra certification. D8 provides the root and
+orientation directly; scan its at-most-eight incoming neighbors per cell.
+For an undirected NetworkX tree, if the specialized algorithm needs only a
+rooted weight inequality (not the physical drainage direction), root at a
+maximum-weight vertex and certify the resulting orientation. For a forest
+do this separately per component. Certification concerns the actual
+orientation supplied to the solver, not the weight attribute's name. Design the check so it is
+only run when a specialized implementation actually benefits. Consider
+integrated accumulation later only if benchmarks demonstrate a significant
+runtime or memory benefit.
+
+The initial exact native correctness scope is nonnegative integer weights,
+including zeros and signed/unsigned integer dtypes, plus finite integer-valued
+floating inputs interpreted as the exact represented integer (RichDEM's
+existing accumulation API returns float64 even for ordinary unit sources).
+Never silently cast large integer inputs to floats. Ignore values in excluded
+cells. Exact support and complexity for nonintegral rational/float weights
+remain a separate API decision. The check must not claim the original source
+weights before floating-point rounding are known.
 
 All deviations use the global mean W/q, where W is the sum of the selected
 node weights across the entire induced forest. The range is largest minus
@@ -131,8 +172,11 @@ wider index type if necessary. Metadata is O(q), not O(n) unless q is large.
    NetworkX fork regression suite for weight validation and edge weights.
 4. Native D8 API: compare actual objective, component connectivity, labels,
    cut edges, dividers, weights and bounds to the same oracle. Vary unit,
-   local, accumulated and weighted-accumulated cases. Cover integer values
-   above 2^53, zero weights, masks, multiple outlets, NoData and invalid inputs.
+   local, precomputed accumulated and precomputed weighted-accumulated
+   cases. Cover integer-valued float64 accumulations, confluences where
+   monotonic weights fail the accumulation inequality, integer values above
+   2^53, zero weights, partition masks, multiple outlets, NoData and invalid
+   inputs.
 5. Differential testing: generate larger flow forests and compare independent
    graph and native implementations wherever both are practical. Verify
    objective values rather than tie-dependent partition identity.

@@ -8,10 +8,10 @@ import numpy as np
 OBJECTIVES = (
     "min_max",
     "max_min",
-    "min_max_absolute_deviation",
+    "min_max_abs_dev",
     "min_range",
-    "min_total_absolute_deviation",
-    "min_sum_squared_deviation",
+    "min_total_abs_dev",
+    "min_sum_squared_dev",
 )
 
 
@@ -102,11 +102,11 @@ def value(objective, part_weights):
         return max(part_weights) - min(part_weights)
     mean = Fraction(sum(part_weights), len(part_weights))
     deviations = [abs(w - mean) for w in part_weights]
-    if objective == "min_max_absolute_deviation":
+    if objective == "min_max_abs_dev":
         return max(deviations)
-    if objective == "min_total_absolute_deviation":
+    if objective == "min_total_abs_dev":
         return sum(deviations)
-    if objective == "min_sum_squared_deviation":
+    if objective == "min_sum_squared_dev":
         return sum(d * d for d in deviations)
     raise ValueError(objective)
 

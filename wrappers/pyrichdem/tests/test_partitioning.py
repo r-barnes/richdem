@@ -168,15 +168,21 @@ def test_raster_against_exhaustive_oracle(objective, mode):
         )
         accumulate = mode in ("accumulation", "weighted_accumulation")
         expected_weights = ref.node_weights(nodes, parent, weights, accumulate)
+        if accumulate:
+            # The partitioner receives accumulation values, never local
+            # sources to accumulate internally. float64 is the dtype
+            # returned by RichDEM's existing accumulation API.
+            weights = np.full(dirs.shape, -1, dtype=np.float64)
+            for v, w in expected_weights.items():
+                weights.flat[v] = w
         roots = len(nodes) - len(parent)
         for q in range(roots, len(nodes) + 1):
             result = func(
                 dirs,
                 q,
                 nodata=nodata,
-                mask=mask,
+                partition_mask=mask,
                 weights=weights,
-                accumulate=accumulate,
             )
             check_result(result, dirs, nodes, parent, expected_weights, q, objective)
 
@@ -294,3 +300,48 @@ def test_downstream_divider_contract():
         upper_bound=0,
     )
     check_result(result, dirs, nodes, parent, dict.fromkeys(nodes, 1), 3, "min_range")
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_dispatch_accumulation_confluence(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 0, 1]], dtype=np.uint8)
+    nodes, parent = ref.d8_forest(dirs)
+    # Center is >= each incoming weight in all cases, but not their
+    # sum in the first. None of these inputs may be re-accumulated.
+    for weights in (
+        np.array([[2, 3, 2]]),
+        np.array([[2, 4, 2]]),
+        np.array([[2, 5, 2]], dtype=np.float64),
+    ):
+        for q in (1, 2, 3):
+            result = func(dirs, q, weights=weights)
+            check_result(
+                result,
+                dirs,
+                nodes,
+                parent,
+                ref.node_weights(nodes, parent, weights),
+                q,
+                objective,
+            )
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_partition_mask_preserves_supplied_weights(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 5, 0]], dtype=np.uint8)
+    # These are accumulations computed on the original full path.
+    weights = np.array([[1, 2, 3, 4]], dtype=np.float64)
+    mask = np.array([[False, False, True, True]])
+    nodes, parent = ref.d8_forest(dirs, mask=mask)
+    result = func(dirs, 1, weights=weights, partition_mask=mask)
+    check_result(
+        result,
+        dirs,
+        nodes,
+        parent,
+        ref.node_weights(nodes, parent, weights),
+        1,
+        objective,
+    )

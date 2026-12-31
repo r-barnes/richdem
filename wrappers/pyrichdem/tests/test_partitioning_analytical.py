@@ -23,31 +23,34 @@ def path(n):
 
 def raster_cases():
     # All unit paths can attain the lower bound from the global mean.
-    yield path(5000), 7, None, False, None, balanced_masses(5000, 7)
+    yield path(5000), 7, None, None, balanced_masses(5000, 7)
     # Each consecutive [2,3] block has mass 5, the exact global mean.
-    yield path(6000), 3000, np.tile([2, 3], (1, 3000)), False, None, [5] * 3000
+    yield path(6000), 3000, np.tile([2, 3], (1, 3000)), None, [5] * 3000
     # A comb has one leaf per spine cell; cut the spine into equal blocks.
     comb = np.vstack((np.full((1, 1200), 7, dtype=np.uint8), path(1200)))
-    yield comb, 60, None, False, None, [40] * 60
+    yield comb, 60, None, None, [40] * 60
     # All four roots get three parts in this globally balanced forest.
-    yield np.repeat(path(240), 4, axis=0), 12, None, False, None, [80] * 12
+    yield np.repeat(path(240), 4, axis=0), 12, None, None, [80] * 12
     # Different roots require different counts to reach the global mean.
-    yield np.array([[5, 5, 5, 0, 255, 5, 0]], dtype=np.uint8), 3, None, False, 255, [
-        2
-    ] * 3
+    yield np.array([[5, 5, 5, 0, 255, 5, 0]], dtype=np.uint8), 3, None, 255, [2] * 3
     star = np.array([[6, 7, 8], [5, 0, 1], [4, 3, 2]], dtype=np.uint8)
     # A star's cut choices all give the same masses with unit leaves.
-    yield star, 4, None, False, None, [6, 1, 1, 1]
+    yield star, 4, None, None, [6, 1, 1, 1]
     # Pre-cut accumulation at the center is 9; five uncut leaves add 5.
-    yield star, 4, None, True, None, [14, 1, 1, 1]
+    yield star, 4, np.array(
+        [[1, 1, 1], [1, 9, 1], [1, 1, 1]], dtype=np.float64
+    ), None, [14, 1, 1, 1]
     # The only q=2 path cuts give triangular prefix masses. All six
     # objectives minimize the absolute difference for two parts.
     n = 5000
     total = n * (n + 1) // 2
     a = min((k * (k + 1) // 2 for k in range(1, n)), key=lambda k: abs(2 * k - total))
-    yield path(n), 2, None, True, None, [a, total - a]
+    yield path(n), 2, np.arange(1, n + 1, dtype=np.float64)[None, :], None, [
+        a,
+        total - a,
+    ]
     # Weighted source accumulation: each prefix mass is twice triangular.
-    yield path(n), 2, np.full((1, n), 2, dtype=np.int64), True, None, [
+    yield path(n), 2, 2 * np.arange(1, n + 1, dtype=np.int64)[None, :], None, [
         2 * a,
         2 * (total - a),
     ]
@@ -56,16 +59,10 @@ def raster_cases():
 @pytest.mark.parametrize("objective", ref.OBJECTIVES)
 def test_known_raster_optima(objective):
     func = raster_function(objective)
-    for dirs, q, weights, accumulate, nodata, masses in raster_cases():
+    for dirs, q, weights, nodata, masses in raster_cases():
         nodes, parent = ref.d8_forest(dirs, nodata)
-        if accumulate and dirs.shape[0] == 1:
-            # Analytic accumulation of a constant source along a path,
-            # independent of the production accumulator.
-            scale = 1 if weights is None else int(weights[0, 0])
-            expected_weights = {v: scale * (v + 1) for v in nodes}
-        else:
-            expected_weights = ref.node_weights(nodes, parent, weights, accumulate)
-        result = func(dirs, q, nodata=nodata, weights=weights, accumulate=accumulate)
+        expected_weights = ref.node_weights(nodes, parent, weights)
+        result = func(dirs, q, nodata=nodata, weights=weights)
         check_result(
             result,
             dirs,
