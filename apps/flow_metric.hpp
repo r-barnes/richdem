@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,7 +24,7 @@ inline CLI::Option* add_flow_metric(CLI::App& app, FlowMetric& metric, const std
                           ->check(CLI::IsMember({"D8", "D4", "Rho8", "Rho4", "Dinf", "Quinn", "Holmgren", "Freeman"}));
   app.add_option(
       "-e,--exponent", metric.exponent, "Required by Holmgren (suggested: 4-6) and Freeman (suggested: 1.1)");
-  app.add_option("-s,--seed", metric.seed, "Used by Rho8 and Rho4. Random if it isn't given");
+  app.add_option("-s,--seed", metric.seed, "Used by Rho8 and Rho4. 0 if it isn't given");
 
   app.callback([&metric]() {
     const auto& method       = metric.method;
@@ -45,18 +44,11 @@ inline CLI::Option* add_flow_metric(CLI::App& app, FlowMetric& metric, const std
   return option;
 }
 
-// Differs each time the program is run
-inline uint64_t random_seed() {
-  std::random_device device;
-  return static_cast<uint64_t>(device()) << 32 | device();
-}
-
 template <class T>
 std::vector<float> flow_proportions(const FlowMetric& metric, const richdem::Array2D<T>& dem) {
   const auto nd       = no_data(dem);
   const auto exponent = metric.exponent.value_or(0);
-  // Only called by the metrics which are random
-  const auto seed = [&]() { return metric.seed ? *metric.seed : random_seed(); };
+  const auto seed     = metric.seed.value_or(0);
 
   std::vector<float> props(9 * static_cast<size_t>(dem.size()));
 
@@ -65,9 +57,9 @@ std::vector<float> flow_proportions(const FlowMetric& metric, const richdem::Arr
   } else if (metric.method == "D4") {
     richdem::flow_proportions_d4<T>(view(dem), props.data(), nd);
   } else if (metric.method == "Rho8") {
-    richdem::flow_proportions_rho8<T>(view(dem), props.data(), nd, seed());
+    richdem::flow_proportions_rho8<T>(view(dem), props.data(), nd, seed);
   } else if (metric.method == "Rho4") {
-    richdem::flow_proportions_rho4<T>(view(dem), props.data(), nd, seed());
+    richdem::flow_proportions_rho4<T>(view(dem), props.data(), nd, seed);
   } else if (metric.method == "Dinf") {
     richdem::flow_proportions_dinf<T>(view(dem), props.data(), nd);
   } else if (metric.method == "Quinn") {

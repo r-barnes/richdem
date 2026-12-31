@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
-import secrets
 import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
@@ -259,7 +258,7 @@ def _add_metric(parser: argparse.ArgumentParser, required: bool, description: st
         help="Required by Holmgren (suggested: 4-6) and Freeman (suggested: 1.1)",
     )
     parser.add_argument(
-        "-s", "--seed", type=_count, help="Used by Rho8 and Rho4. Random if it isn't given"
+        "-s", "--seed", type=_count, help="Used by Rho8 and Rho4. 0 if it isn't given"
     )
 
 
@@ -272,8 +271,6 @@ def _metric(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Option
             parser.error(f"{args.method or 'The default method'} doesn't use --{name}")
     if option == "exponent" and not options:
         parser.error(f"{args.method} requires --exponent")
-    if option == "seed" and not options:
-        options["seed"] = secrets.randbits(64)
     return metric and functools.partial(metric, **options)
 
 

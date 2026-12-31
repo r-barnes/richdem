@@ -69,7 +69,7 @@ void fm_fairfield_leymarie(const Array2D<E> &elevations, float *const props, con
 
 
 template<class E>
-void fm_rho8(const Array2D<E> &elevations, float *const props, const uint64_t seed){
+void fm_rho8(const Array2D<E> &elevations, float *const props, const uint64_t seed = 0){
   //Algorithm headers are taken care of in fm_fairfield_leymarie()
   detail::fm_fairfield_leymarie<Topology::D8>(elevations, props, seed);
 }
@@ -77,7 +77,7 @@ void fm_rho8(const Array2D<E> &elevations, float *const props, const uint64_t se
 
 
 template<class E>
-void fm_rho4(const Array2D<E> &elevations, float *const props, const uint64_t seed){
+void fm_rho4(const Array2D<E> &elevations, float *const props, const uint64_t seed = 0){
   //Algorithm headers are taken care of in fm_fairfield_leymarie()
   detail::fm_fairfield_leymarie<Topology::D4>(elevations, props, seed);
 }

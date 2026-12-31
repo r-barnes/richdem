@@ -188,5 +188,5 @@ def test_seed(monkeypatch, tmp_path, dem):
             return src.read(1)
 
     np.testing.assert_array_equal(flow("-s", 5), flow("-s", 5))
-    # Seeds are random by default
-    assert np.any(flow() != flow())
+    assert np.any(flow("-s", 5) != flow("-s", 6))
+    np.testing.assert_array_equal(flow(), flow("-s", 0))

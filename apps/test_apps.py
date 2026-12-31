@@ -161,23 +161,17 @@ def test_flow_accumulation(tmp_path, method, nodata, dtype):
     assert a[19, 5] == a[19].max() > 50
 
 
-def test_seed_is_random_by_default(tmp_path):
-    dem = write(tmp_path / "dem.tif", np.random.default_rng(1).random((50, 50)))
-    results = []
-    for _ in range(2):
-        run("rd_flow_accumulation", dem, tmp_path / "out.tif", "-m", "Rho8")
-        results.append(read(tmp_path / "out.tif"))
-    assert np.any(results[0] != results[1])
-
-
-def test_seed(tmp_path):
+@pytest.mark.parametrize("method", ["Rho8", "Rho4"])
+def test_seed(tmp_path, method):
     dem = write(tmp_path / "dem.tif", np.random.default_rng(1).random((30, 30)))
-    results = []
-    for seed in (1, 1, 2):
-        run("rd_flow_accumulation", dem, tmp_path / "out.tif", "-m", "Rho8", "-s", seed)
-        results.append(read(tmp_path / "out.tif"))
-    np.testing.assert_array_equal(results[0], results[1])
-    assert (results[0] != results[2]).any()
+
+    def flow(*args):
+        run("rd_flow_accumulation", dem, tmp_path / "out.tif", "-m", method, *args)
+        return read(tmp_path / "out.tif")
+
+    np.testing.assert_array_equal(flow("-s", 1), flow("-s", 1))
+    assert (flow("-s", 1) != flow("-s", 2)).any()
+    np.testing.assert_array_equal(flow(), flow("-s", 0))
 
 
 @pytest.mark.parametrize(
