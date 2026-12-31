@@ -260,6 +260,72 @@ TEST_CASE_TEMPLATE("Flow accumulation is the same for every type", T, int32_t, i
 
 
 
+TEST_CASE("Rasters with more cells than can be addressed are refused"){
+  using A = Array2D<uint8_t>;
+  const uint64_t max_size = std::numeric_limits<A::i_t>::max();
+
+  //The limit itself, without making any raster. 65535 x 65537 = 2^32-1.
+  CHECK(A::checked_size(65535, 65537)==max_size);
+  CHECK(A::checked_size(1, max_size)==max_size);
+  CHECK_THROWS_AS(A::checked_size(65536, 65536), std::runtime_error);
+  CHECK_THROWS_AS(A::checked_size(1, max_size+1), std::runtime_error);
+  //2^32 x 2^32 would wrap to zero as a 64-bit product
+  CHECK_THROWS_AS(A::checked_size(max_size+1, max_size+1), std::runtime_error);
+
+  //The error comes before the memory is asked for, so the rest needs none. Without the
+  //error, each of these asks for a whole raster of 8-bit cells, which is 4.9 GB for
+  //70000 x 70000, and writes to as many cells as size() wraps to, which is 605,032,704.
+  {
+    A arr(3, 2, 7);
+    CHECK_THROWS_AS(arr.resize(70000, 70000), std::runtime_error);
+    //A raster which refused to change is as it was
+    CHECK(arr.width()==3);
+    CHECK(arr.height()==2);
+    CHECK(arr.countval(7)==6);
+  }
+  {
+    A arr(3, 2, 7);
+    CHECK_THROWS_AS(arr.resize(65536, 65536), std::runtime_error);
+  }
+  {
+    A arr(3, 2, 7);
+    CHECK_THROWS_AS(arr.expand(70000, 70000, 0), std::runtime_error);
+    CHECK(arr.width()==3);
+    CHECK(arr.height()==2);
+    CHECK(arr.countval(7)==6);
+  }
+  CHECK_THROWS_AS(A(70000, 70000), std::runtime_error);
+
+  //Nor is memory which belongs to someone else wrapped. It's never read here.
+  {
+    uint8_t mem = 0;
+    CHECK_THROWS_AS(A(&mem, 70000, 70000), std::runtime_error);
+  }
+
+  //The message gives the size asked for and the limit
+  {
+    A arr(3, 2, 7);
+    std::string msg;
+    try {
+      arr.resize(70000, 65536);
+    } catch(const std::runtime_error &e){
+      msg = e.what();
+    }
+    CHECK(msg.find("70000 x 65536")!=std::string::npos);
+    CHECK(msg.find("4294967295")!=std::string::npos);
+  }
+
+  //Ordinary sizes are as before
+  A arr(3, 2, 7);
+  arr.resize(5, 4, 1);
+  CHECK(arr.size()==20);
+  CHECK(arr.countval(1)==20);
+  arr.expand(6, 5, 2);
+  CHECK(arr.size()==30);
+  CHECK(arr.countval(1)==20);
+  CHECK(arr.countval(2)==10);
+}
+
 TEST_CASE("Flipping and transposing"){
   Array2D<int> odd  = {{1,2,3},{4,5,6}};
   Array2D<int> even = {{1,2,3,4},{5,6,7,8}};
