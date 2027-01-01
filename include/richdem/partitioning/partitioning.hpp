@@ -11,6 +11,7 @@
 #include <vector>
 #include <compare>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <array>
 #include <span>
@@ -115,7 +116,11 @@ struct Topology {
     // Bit d-1 denotes an upstream neighbor in direction d. Use the input
     // directions directly when no mask or outlet needs normalization.
     std::vector<uint8_t> flow, incoming;
-    uint8_t direction(Index v) const { return flow.empty() ? dirs[v] : flow[v]; }
+    Index selected_root = root;
+    uint8_t direction(Index v) const {
+        if (v == selected_root) return 0;
+        return flow.empty() ? dirs[v] : flow[v];
+    }
     std::array<int64_t, 9> offset{};
 
     Index downstream(Index v) const {
@@ -134,7 +139,8 @@ struct Topology {
 
     Topology(std::span<const uint8_t> directions, size_t height, size_t width,
              int nodata, const Mask& mask, const Mask& divider_mask,
-             void (*interrupt)() = nullptr, bool borrow = false)
+             void (*interrupt)() = nullptr, bool borrow = false,
+             std::optional<Index> root_cell = std::nullopt)
         : rows(checked_size(height)), cols(checked_size(width)),
           n(checked_size(directions.size())), dirs(directions.data()),
           dividers(divider_mask), check_interrupt(interrupt), incoming(n) {
@@ -144,6 +150,48 @@ struct Topology {
         dividers.validate(n);
         for (int d = 1; d <= 8; ++d)
             offset[d] = int64_t(dr[d]) * cols + dc[d];
+        // Each cell has one receiver. On ascent skip children already
+        // visited, retaining the incoming bitmaps for solver probes.
+        auto traverse = [&](Index outlet, auto discover) {
+            Index v = outlet;
+            unsigned remaining = discover(v);
+            while (true) {
+                if (remaining) {
+                    poll();
+                    v = Index(v + offset[1 + std::countr_zero(remaining)]);
+                    remaining = discover(v);
+                    continue;
+                }
+                poll();
+                order.push_back(v);
+                if (v == outlet) break;
+                int next = (direction(v) + 3) % 8 + 1;
+                v = downstream(v);
+                remaining = incoming[v] & (~0u << next);
+            }
+        };
+        if (root_cell) {
+            Index r = *root_cell;
+            if (r >= n || !mask.selected(r) || dirs[r] == nodata)
+                throw std::invalid_argument("root must be a valid selected cell");
+            if (dirs[r] > 8) throw std::invalid_argument("invalid D8 direction at root");
+            selected_root = r;
+            // Discover only upstream neighbors. Since each has one
+            // receiver, a repeated vertex can only be the starting cell.
+            traverse(r, [&](Index v) {
+                unsigned bits = 0;
+                for (int d = 1; d <= 8; ++d) {
+                    Index c = neighbor(v, d);
+                    if (c == root || dirs[c] != (d + 3) % 8 + 1 ||
+                        dirs[c] == nodata || !mask.selected(c)) continue;
+                    if (c == r) throw std::invalid_argument("D8 flow cycle at root");
+                    bits |= 1u << (d - 1);
+                }
+                incoming[v] = static_cast<uint8_t>(bits);
+                return bits;
+            });
+            return;
+        }
         size_t valid = n;
         if (!borrow || !mask.unrestricted() || nodata >= 0) {
             flow.assign(n, 255);
@@ -170,28 +218,11 @@ struct Topology {
                 flow[v] = 0;
             } else incoming[u] |= 1u << ((d + 3) % 8);
         }
-        // Stackless DFS. On ascent skip the child just completed and
-        // all earlier directions. Keep the bitmaps for subsequent probes.
         order.reserve(valid);
         for (Index outlet = 0; outlet < n; ++outlet) {
             poll();
             if (direction(outlet) != 0) continue;
-            Index v = outlet;
-            unsigned remaining = incoming[v];
-            while (true) {
-                if (remaining) {
-                    poll();
-                    v = Index(v + offset[1 + std::countr_zero(remaining)]);
-                    remaining = incoming[v];
-                    continue;
-                }
-                poll();
-                order.push_back(v);
-                if (v == outlet) break;
-                int next = (direction(v) + 3) % 8 + 1;
-                v = downstream(v);
-                remaining = incoming[v] & (~0u << next);
-            }
+            traverse(outlet, [&](Index v) { return incoming[v]; });
         }
         // In a single-receiver graph every cyclic component lacks an
         // outlet, so a complete traversal is equivalent to acyclicity.
@@ -854,9 +885,10 @@ PartitionResult partition_from_d8(
     std::span<const uint8_t> directions, size_t rows, size_t cols,
     PartitionIndex q, PartitionObjective objective, std::span<const T> weights = {},
     int nodata = -1, PartitionMask partition_mask = {}, PartitionMask divider_mask = {},
-    bool return_labels = false, void (*interrupt)() = nullptr) {
+    bool return_labels = false, void (*interrupt)() = nullptr,
+    std::optional<PartitionIndex> root_cell = std::nullopt) {
     Topology g(directions, rows, cols, nodata, partition_mask, divider_mask, interrupt,
-               objective != PartitionObjective::max_min);
+               objective != PartitionObjective::max_min, root_cell);
     return partition_detail::partition(g, q, objective, weights, return_labels);
 }
 
@@ -893,6 +925,16 @@ PartitionResult name##_partition_from_d8( \
     return partition_detail::partition_from_d8(directions, rows, cols, q, \
         partition_detail::PartitionObjective::name, weights, nodata, \
         partition_mask, divider_mask, return_labels); \
+} \
+template<class T = PartitionWeight> \
+PartitionResult name##_partition_from_d8( \
+    std::span<const uint8_t> directions, size_t rows, size_t cols, \
+    PartitionIndex q, std::span<const T> weights, int nodata, \
+    PartitionMask partition_mask, PartitionMask divider_mask, \
+    bool return_labels, PartitionIndex root_cell) { \
+    return partition_detail::partition_from_d8(directions, rows, cols, q, \
+        partition_detail::PartitionObjective::name, weights, nodata, \
+        partition_mask, divider_mask, return_labels, nullptr, root_cell); \
 } \
 template<class T = PartitionWeight> \
 PartitionResult name##_forest_partition( \

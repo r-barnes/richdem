@@ -22,8 +22,7 @@ def raster_function(objective):
 
 
 def graph_function(objective, forest):
-    pytest.importorskip("networkx.algorithms.tree.minmax_partitioning")
-    pytest.importorskip("networkx.algorithms.tree.equipartition")
+    pytest.importorskip("networkx")
     from richdem import networkx as rnx
 
     name = objective + ("_forest_partition" if forest else "_tree_partition")
@@ -264,12 +263,12 @@ def test_networkx_compatible_graph_api(objective, forest):
 
 
 @pytest.mark.parametrize("objective", ref.OBJECTIVES)
-def test_networkx_fork_against_oracle(objective):
+def test_bundled_tree_solver_against_oracle(objective):
     """Independently check the general-purpose algorithms, when installed."""
     nx = pytest.importorskip("networkx")
-    func = getattr(nx, objective + "_tree_partition", None)
-    if func is None:
-        pytest.skip("NetworkX fork's partitioning PRs are not installed")
+    from richdem import _tree_partition
+
+    func = getattr(_tree_partition, objective + "_tree_partition")
     for dirs, nodata, mask in cases():
         nodes, parent = ref.d8_forest(dirs, nodata, mask)
         if len(nodes) - len(parent) != 1:
@@ -972,7 +971,7 @@ def test_raster_api_contract():
     raster_signature = (
         "(flowdirs, q, nodata=None, weights=None, *, "
         "partition_mask=None, partition_mask_mode='include', "
-        "divider_mask=None, divider_mask_mode='include', return_labels=False)"
+        "divider_mask=None, divider_mask_mode='include', return_labels=False, root=None)"
     )
     for objective in ref.OBJECTIVES:
         raster = getattr(richdem, objective + "_partition_from_d8")
@@ -1096,3 +1095,56 @@ def test_fractional_weight_limit_is_explicit(objective):
     weights = np.array([[1.0, 1.0, 2.0**-63]])
     with pytest.raises(OverflowError, match="uint64.*integer units.*float32"):
         func(dirs, 2, weights=weights)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_rooted_river_system(objective):
+    func = raster_function(objective)
+    # Cell 6 drains into 7 and then 8. Seven neighbors drain into 6.
+    dirs = np.array([[6, 7, 8, 7, 7], [5, 5, 5, 5, 0], [4, 3, 2, 3, 3]], np.uint8)
+    original = dirs.copy()
+    nodes = {0, 1, 2, 5, 6, 10, 11, 12}
+    parent = {0: 6, 1: 6, 2: 6, 5: 6, 10: 6, 11: 6, 12: 6}
+    weights = np.full(dirs.shape, np.nan)
+    for v in nodes:
+        weights.flat[v] = v + 1
+    expected = {v: v + 1 for v in nodes}
+    for q in range(1, len(nodes) + 1):
+        result = func(dirs, q, root=(1, 1), weights=weights, return_labels=True)
+        check_result(result, dirs, nodes, parent, expected, q, objective)
+        flat = func(dirs, q, root=np.int64(6), weights=weights)
+        assert flat.labels is None
+        np.testing.assert_array_equal(flat.cut_edges, result.cut_edges)
+    np.testing.assert_array_equal(dirs, original)
+
+
+@pytest.mark.parametrize("objective", ref.OBJECTIVES)
+def test_root_with_masks_and_nodata(objective):
+    func = raster_function(objective)
+    dirs = np.array([[5, 5, 5, 5, 5, 5, 0]], dtype=np.uint8)
+    result = func(
+        dirs, 2, root=5, partition_mask=[1], partition_mask_mode="exclude",
+        divider_mask=[4], return_labels=True,
+    )
+    assert result.cut_edges.tolist() == [[3, 4]]
+    assert sorted(result.partition_weights) == [2, 2]
+    assert result.labels[0, [0, 1, 6]].tolist() == [-1, -1, -1]
+    dirs[0, 1] = 255
+    other = func(dirs, 2, root=(0, 5), nodata=255, return_labels=True)
+    np.testing.assert_array_equal(other.labels, result.labels)
+    assert func(dirs, 1, root=0, nodata=255).partition_weights.tolist() == [1]
+    with pytest.raises(ValueError):
+        func(dirs, 5, root=5, nodata=255)
+
+
+def test_root_validation_and_unrelated_cycles():
+    func = raster_function("min_max")
+    dirs = np.array([[5, 1, 5, 0, 255]], dtype=np.uint8)
+    assert func(dirs, 1, root=3, nodata=255).partition_weights.tolist() == [2]
+    with pytest.raises(ValueError, match="cycle"):
+        func(dirs, 1, root=0, nodata=255)
+    with pytest.raises(ValueError, match="root"):
+        func(dirs, 1, root=3, partition_mask=[2])
+    for root in (-1, 5, 4, True, 2.0, (1, 0), (0, 5), (0, -1), (0,), (False, 1)):
+        with pytest.raises(ValueError, match="root"):
+            func(dirs, 1, root=root, nodata=255)

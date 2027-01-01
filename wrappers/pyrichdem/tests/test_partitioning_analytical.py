@@ -133,18 +133,18 @@ def graph_cases(nx):
 
 
 @pytest.mark.parametrize("objective", ref.OBJECTIVES)
-@pytest.mark.parametrize("implementation", ["fork", "richdem"])
+@pytest.mark.parametrize("implementation", ["bundled", "richdem"])
 def test_known_graph_optima(objective, implementation):
     nx = pytest.importorskip("networkx")
-    if implementation == "fork":
-        func = getattr(nx, objective + "_tree_partition", None)
-        if func is None:
-            pytest.skip("NetworkX fork's partitioning PRs are not installed")
+    if implementation == "bundled":
+        from richdem import _tree_partition
+
+        func = getattr(_tree_partition, objective + "_tree_partition")
     else:
         func = graph_function(objective, False)
     for G, q, masses in graph_cases(nx):
         if not nx.is_tree(G):
-            if implementation == "fork":
+            if implementation == "bundled":
                 continue  # NetworkX PRs require a single tree.
             func = graph_function(objective, True)
         parts = func(G, q, node_weight="weight")

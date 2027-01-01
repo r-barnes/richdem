@@ -44,13 +44,16 @@ py::array_t<T> move_array(std::vector<V> values, std::vector<py::ssize_t> shape)
 py::tuple partition(py::array_t<uint8_t> dirs, PartitionIndex q, int nodata,
                     py::object weights, py::object partition_mask,
                     bool partition_exclude, py::object divider_mask,
-                    bool divider_exclude, int objective, bool return_labels) {
+                    bool divider_exclude, int objective, bool return_labels,
+                    py::object root_cell) {
     if (dirs.ndim() != 2 || !(dirs.flags() & py::array::c_style))
         throw std::invalid_argument("expected contiguous 2D directions");
     auto domain = mask_view(partition_mask, partition_exclude, dirs);
     auto dividers = mask_view(divider_mask, divider_exclude, dirs);
     auto directions = view<uint8_t>(dirs);
     const size_t rows = dirs.shape(0), cols = dirs.shape(1);
+    std::optional<PartitionIndex> outlet;
+    if (!root_cell.is_none()) outlet = root_cell.cast<PartitionIndex>();
     auto solve = [&](auto values) {
         // Inputs are borrowed and must not be mutated during the call.
         py::gil_scoped_release release;
@@ -59,7 +62,7 @@ py::tuple partition(py::array_t<uint8_t> dirs, PartitionIndex q, int nodata,
             values, nodata, domain, dividers, return_labels, [] {
                 py::gil_scoped_acquire acquire;
                 if (PyErr_CheckSignals() != 0) throw py::error_already_set();
-            });
+            }, outlet);
     };
     PartitionResult result;
     if (weights.is_none()) {

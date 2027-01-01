@@ -1,31 +1,20 @@
-"""Exact connected tree and forest partitioning for NetworkX graphs.
-
-Requires NetworkX with the tree equipartition extensions (PRs #1 and #3
-on the RichDEM author's fork). Native RichDEM does not depend on NetworkX.
-"""
+"""Exact connected tree and forest partitions using standard NetworkX."""
 
 from fractions import Fraction
 from math import isqrt, lcm
 from numbers import Integral
 
-try:
-    import networkx as nx
-    from networkx.algorithms.tree.equipartition import (
-        _Tree,
-        _first_true,
-        _lower_envelope,
-    )
-    from networkx.algorithms.tree.minmax_partitioning import (
-        _weight,
-        _minmax_probe,
-        _maxmin_probe,
-    )
-except ImportError as exc:
-    raise ImportError(
-        "richdem.networkx requires the r-barnes/networkx fork on branch "
-        "feature/tree-equipartition (PR #3, including PR #1). "
-        "Raster partitioning does not require NetworkX."
-    ) from exc
+import networkx as nx
+
+from . import _tree_partition as _tree
+from ._tree_partition import (
+    _Tree,
+    _first_true,
+    _lower_envelope,
+    _maxmin_probe,
+    _minmax_probe,
+    _weight,
+)
 
 
 def _integer_weights(values):
@@ -372,7 +361,7 @@ def _partition(
     divider_mask_mode,
 ):
     # Unit-weight trees need neither integer rescaling nor contraction.
-    # The fork checks tree type and partition count on the original graph.
+    # The tree solver checks tree type and partition count on the original graph.
     if (
         not forest
         and objective != "max_min"
@@ -382,7 +371,7 @@ def _partition(
         and divider_mask is None
         and partition_mask_mode == divider_mask_mode == "include"
     ):
-        return getattr(nx, objective + "_tree_partition")(G, q)
+        return getattr(_tree, objective + "_tree_partition")(G, q)
 
     Q, groups = _quotient(
         G,
@@ -399,7 +388,7 @@ def _partition(
         raise nx.NetworkXError(f"q must be an integer in [{r}, {len(Q)}]")
     q = int(q)
     if r == 1 and edge_weight is None:
-        parts = getattr(nx, objective + "_tree_partition")(Q, q, node_weight="weight")
+        parts = getattr(_tree, objective + "_tree_partition")(Q, q, node_weight="weight")
     else:
         parts = _Forest(Q, q).partition(objective)
     return [frozenset(v for i in part for v in groups[i]) for part in parts]

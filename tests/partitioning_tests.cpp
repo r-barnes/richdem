@@ -441,3 +441,14 @@ TEST_CASE("Partitioning: scale the full integral sum before testing overflow") {
     const std::array<Weight, 3> overflow{high, high, 1};
     CHECK_THROWS_AS(Weights(g, std::span<const Weight>(overflow)), std::overflow_error);
 }
+
+TEST_CASE("Partitioning: interior D8 root retains original flat IDs") {
+    const std::array<uint8_t, 6> dirs{5, 5, 0, 4, 3, 0};
+    // Cells 0, 3 and 4 drain into 1. Cell 2 is downstream.
+    auto result = min_max_partition_from_d8(
+        dirs, 2, 3, 1, {}, -1, {}, {}, true, 1);
+    CHECK(result.labels == std::vector<int32_t>{1, 1, -1, 1, 1, -1});
+    CHECK(result.partition_weights == std::vector<PartitionWeight>{4});
+    CHECK_THROWS_AS(min_max_partition_from_d8(
+        dirs, 2, 3, 1, {}, -1, {}, {}, false, UINT32_MAX), std::invalid_argument);
+}

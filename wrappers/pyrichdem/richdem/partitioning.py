@@ -81,6 +81,25 @@ def _directions(flowdirs, nodata):
     return out, 255
 
 
+def _root_index(root, shape):
+    if root is None:
+        return None
+
+    def index(value, size):
+        if (
+            isinstance(value, (bool, np.bool_))
+            or not isinstance(value, Integral)
+            or not 0 <= value < size
+        ):
+            raise ValueError("root must be an in-bounds flat index or (row, col)")
+        return int(value)
+
+    rows, cols = shape
+    if isinstance(root, tuple) and len(root) == 2:
+        return index(root[0], rows) * cols + index(root[1], cols)
+    return index(root, rows * cols)
+
+
 def _solve(
     flowdirs,
     q,
@@ -92,6 +111,7 @@ def _solve(
     divider_mask_mode,
     objective,
     return_labels,
+    root,
 ):
     if (
         isinstance(q, (bool, np.bool_))
@@ -124,6 +144,7 @@ def _solve(
         divider_mask_mode == "exclude",
         objective,
         return_labels,
+        _root_index(root, dirs.shape),
     )
     hi, lo, remainder, denominator, value_exponent = value
     whole = (hi << 64) | lo
@@ -161,6 +182,7 @@ def _entry_point(name, objective, doc):
         divider_mask=None,
         divider_mask_mode="include",
         return_labels=False,
+        root=None,
     ):
         return _solve(
             flowdirs,
@@ -173,6 +195,7 @@ def _entry_point(name, objective, doc):
             divider_mask_mode,
             objective,
             return_labels,
+            root,
         )
 
     partition.__name__ = partition.__qualname__ = name + "_partition_from_d8"
@@ -183,6 +206,10 @@ def _entry_point(name, objective, doc):
         "acceptable, use float32 or round to integer units. "
         "partition_weights is a NumPy array in label order, with dtype uint64 "
         "or object for fractions and larger integers."
+        "\n\nSet root to a zero-based (row, col) or row-major flat index to "
+        "partition only that cell and its upstream contributors. The root "
+        "must be selected. NoData and excluded cells stop the traversal. "
+        "With root=None the entire selected forest is partitioned."
         "\n\nSet return_labels=True to also allocate and return a label raster."
     )
     if objective >= 2:

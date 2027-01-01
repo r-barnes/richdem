@@ -71,12 +71,11 @@ richdem.networkx.min_max_tree_partition(
   the unmodified public node-only/edge-only solver on a lossy quotient.
   The edge-weighted restriction is a separate correctness requirement.
 
-Dependencies are layered: native RichDEM remains NumPy-only on the Python
-side; using the graph namespace requires NetworkX. Use the fork's general
-algorithms as the canonical implementation and reference until upstream
-availability is resolved. Install `r-barnes/networkx` from branch
-`feature/tree-equipartition` (PR #3, including #1). Standard NetworkX
-lacks the private helpers used by this optional module.
+The raster API works independently of NetworkX. For the graph API, install
+`richdem[graph]` or add standard NetworkX to an existing installation.
+RichDEM bundles the partitioning functions from r-barnes/networkx in
+`richdem._tree_partition` until upstream equivalents are available. The
+module records the source revision and does not register NetworkX dispatchers.
 
 ## Raster inputs and long solves
 
@@ -102,8 +101,33 @@ rd.min_max_partition_from_d8(
     flowdirs, q, nodata=None, weights=None, *,
     partition_mask=None, partition_mask_mode="include",
     divider_mask=None, divider_mask_mode="include",
-    return_labels=False,
+    return_labels=False, root=None,
 ) -> PartitionResult
+```
+
+To partition just the river system draining to one cell, use
+
+```python
+result = rd.min_range_partition_from_d8(
+    flowdirs, 4, root=(row, col), return_labels=True
+)
+```
+
+Give a zero-based (row, column) pair or a row-major flat index. The cell
+must be in bounds, selected and valid. It becomes the outlet even if it
+normally drains farther downstream. The walk follows incoming D8 links
+and stops at NoData and excluded cells. Divider masks restrict cuts only.
+Weights and part counts apply to this upstream tree, including the root.
+Cut indices retain their original raster coordinates and labels outside
+the tree are -1. Omitting `root` selects the whole eligible forest.
+
+The rooted traversal examines the eight neighbors of each reached cell.
+Direction conversion, masks and some work arrays can still require
+raster-sized storage. Each C++ D8 overload accepts a trailing flat root
+index after the label flag, for example
+
+```cpp
+richdem::min_max_partition_from_d8(dirs, rows, cols, q, {}, -1, {}, {}, true, root_cell);
 ```
 
 Automatic algorithm selection is internal. All implementations of an objective
@@ -141,7 +165,8 @@ or cannot complete, report the error rather than imply optimality.
   overrides NoData. Do not mutate caller-provided masks or allocate
   dense complements. Sparse exclusions should remain sparse.
 - Reject invalid directions, nonfinite unmasked directions and directed
-  cycles. Do not repair elevations or flow directions.
+  cycles in the selected domain. With a root, a cycle through that cell
+  raises an error and unrelated cycles are ignored.
 - A forest with n valid cells, r drainage trees and e eligible internal
   flow edges requires an integer q satisfying r <= q <= r+e <= n.
   With no divider mask, e=n-r and the upper limit is n.
@@ -244,9 +269,7 @@ the range and additive exact algorithms may become expensive as the scaled
 total grows. Alternative exact methods and certified comparisons can be
 chosen automatically. Preserve exactness whenever possible and never label
 a rounded/heuristic result as an established optimum. No resource-limit API
-or silent fallback to approximation is planned. The fork's present integer-only
-range and additive functions are an implementation limitation, not the design
-goal. The accumulation certification must not claim the original source
+or silent fallback to approximation is planned. The accumulation certification must not claim the original source
 weights before floating-point rounding are known.
 
 All deviations use the global mean W/q, where W is the sum of the selected
@@ -298,7 +321,7 @@ wider index type if necessary. Metadata is O(q), not O(n) unless q is large.
    paths, stars, diagonal directions, multiple roots and cycles.
 3. General graph API: compare all six objectives to the oracle on small
    weighted, unweighted, high-degree trees and forests. Retain the existing
-   NetworkX fork regression suite for weight validation and edge weights.
+   bundled tree solver regression suite for weight validation and edge weights.
 4. Native D8 API: compare actual objective, component connectivity, labels,
    cut edges, dividers, weights and bounds to the same oracle. Vary unit,
    local, precomputed accumulated and precomputed weighted-accumulated
@@ -364,7 +387,7 @@ for validation, accumulation certification and divider identification.
 ## Graph implementation status
 
 The graph namespace delegates single-component node-weighted instances to
-the public functions on the NetworkX fork (all six objectives). The general
+the bundled tree functions (all six objectives). The general
 forest solver reuses its greedy probes, interval feasibility oracle, subtree
 fold and additive dominance envelope. Counts are allocated globally across
 roots by dynamic programming; min-max and max-min use summed greedy
@@ -372,10 +395,9 @@ capacities instead. The common integer scaling of finite rational weights
 preserves exact objective comparisons, including for floating inputs.
 This can increase the pseudo-polynomial weight parameter substantially;
 there is no claim of polynomial runtime in the bit length of arbitrary
-floating-point inputs. The fork is currently a required dependency for
-this optional namespace. The native path is independent of it. For
+floating-point inputs. For
 unmasked unit-weight trees with default options, min-max and the four
-balanced objectives call the fork directly, avoiding a graph copy and
+balanced objectives call the bundled functions directly, avoiding a graph copy and
 the construction of singleton groups.
 
 ## Native implementation status
