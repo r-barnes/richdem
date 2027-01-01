@@ -150,3 +150,10 @@ Python            `richdem.fill_small_depressions(dem, max_size)`
 C++               `richdem::fill_small_depressions(...)`
 Command line      `rd_fill_depressions --max-size`
 ================= ===============================================
+
+
+Large DEMs
+----------
+
+`parallel_pf.exe` performs complete D8 depression filling on rasters too large
+for memory. See :doc:`tiled_algorithms` for commands and memory modes.
