@@ -1,4 +1,4 @@
-2026-12-29 (3.0.0rc1)
+2027-01-01 (3.0.0rc2)
 =====================
 
 This release replaces RichDEM's interface. Existing code will need to be changed.
@@ -82,6 +82,9 @@ C++:
   square cells.
 * `minimum_curvature()` and `maximum_curvature()` are new. They're available in Python and as
   command-line tools too.
+* River networks and trees can be divided into connected parts of similar weight, by any of six
+  measures. In C++, see `richdem/partitioning/partitioning.hpp`. In Python, see
+  `min_max_partition_from_d8()` and, for graphs, `richdem.networkx`.
 * Terrain attributes, surface area, and perimeter no longer copy the DEM, and filling
   floating-point DEMs uses less memory.
 * Tiled flow accumulation no longer slows down when many paths from other tiles join.
