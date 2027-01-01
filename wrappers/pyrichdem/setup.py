@@ -78,6 +78,11 @@ setuptools.setup(
     packages=["richdem"],
     ext_modules=[
         Pybind11Extension(
+            "richdem._partition", ["src/partition.cpp"],
+            include_dirs=[f"{RICHDEM}/include"],
+            depends=sorted(glob.glob(f"{RICHDEM}/include/richdem/partitioning/*.hpp")),
+        ),
+        Pybind11Extension(
             "richdem._richdem",
             ["src/pywrapper.cpp", *sorted(glob.glob(f"{RICHDEM}/src/**/*.cpp", recursive=True))],
             include_dirs=[f"{RICHDEM}/include"],

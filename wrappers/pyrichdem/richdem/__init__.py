@@ -28,6 +28,15 @@ import numpy as np
 from . import _richdem
 from ._richdem import Depression, Depressions
 from .plot import show
+from .partitioning import (
+    PartitionResult,
+    min_max_partition_from_d8,
+    max_min_partition_from_d8,
+    min_max_abs_dev_partition_from_d8,
+    min_range_partition_from_d8,
+    min_total_abs_dev_partition_from_d8,
+    min_sum_squared_dev_partition_from_d8,
+)
 
 __version__: str = _richdem.version
 
@@ -37,6 +46,7 @@ __all__ = [
     "Depressions",
     "NO_VALUE",
     "OCEAN",
+    "PartitionResult",
     "aspect",
     "breach_depressions",
     "breach_depressions_constrained",
@@ -62,7 +72,13 @@ __all__ = [
     "flow_proportions_rho4",
     "flow_proportions_rho8",
     "has_depressions",
+    "max_min_partition_from_d8",
     "maximum_curvature",
+    "min_max_abs_dev_partition_from_d8",
+    "min_max_partition_from_d8",
+    "min_range_partition_from_d8",
+    "min_sum_squared_dev_partition_from_d8",
+    "min_total_abs_dev_partition_from_d8",
     "minimum_curvature",
     "ocean_from_edge",
     "perimeter",
