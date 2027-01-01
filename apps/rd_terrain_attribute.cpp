@@ -24,7 +24,9 @@ const std::vector<std::string> ATTRIBUTES = {
     "aspect",
     "curvature",
     "planform_curvature",
-    "profile_curvature"};
+    "profile_curvature",
+    "minimum_curvature",
+    "maximum_curvature"};
 
 template <class T>
 int perform_algorithm(
@@ -56,6 +58,10 @@ int perform_algorithm(
     planform_curvature<T>(view(dem), view(result), cell.x, nd);
   } else if (attribute == "profile_curvature") {
     profile_curvature<T>(view(dem), view(result), cell.x, nd);
+  } else if (attribute == "minimum_curvature") {
+    minimum_curvature<T>(view(dem), view(result), cell.x, nd);
+  } else if (attribute == "maximum_curvature") {
+    maximum_curvature<T>(view(dem), view(result), cell.x, nd);
   } else {
     throw std::invalid_argument("Unrecognised attribute!");
   }

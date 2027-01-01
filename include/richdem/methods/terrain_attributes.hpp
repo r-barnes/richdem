@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <type_traits>
+#include <utility>
 
 #include <richdem/flowmet/elevation_drop.hpp>
 #include <richdem/common/logger.hpp>
@@ -210,6 +212,51 @@ static inline double terrain_profile_curvature(const Array2D<T> &elevations, con
   }
 }
 
+///The least and greatest curvatures of a surface.
+///
+///The surface which terrain_curvature_setup() fits has second derivatives of 2D and 2E
+///along the axes and a mixed derivative of F. The extremes of its curvature are the
+///eigenvalues of these: D+E+R and D+E-R, where R=hypot(D-E,F). As in terrain_curvature(),
+///convex surfaces are positive.
+///
+///One of these is a difference of numbers which may be nearly equal, so all of its digits
+///could be lost. Since the product of the eigenvalues is 4DE-F^2, it's found from the other.
+///
+///This can't recover what was lost when D, E, and F were themselves rounded to doubles. So,
+///if the surface is curved at an angle to the grid, the lesser eigenvalue is only meaningful
+///if it's more than about 1e-15 of the greater.
+static inline std::pair<double, double> terrain_extreme_curvatures(const TA_Setup_Curves_Vars &p){
+  const double largest = std::max({std::abs(p.D), std::abs(p.E), std::abs(p.F)});
+  if(largest==0){
+    return {0, 0};
+  }
+
+  //Scaling prevents the products from overflowing. Powers of two do so without rounding.
+  const int exponent = std::ilogb(largest);
+  const double d = std::scalbn(p.D, -exponent);
+  const double e = std::scalbn(p.E, -exponent);
+  const double f = std::scalbn(p.F, -exponent);
+
+  const double larger = d+e+std::copysign(std::hypot(d-e,f), d+e);
+  //4de-f^2, without losing digits if the terms are nearly equal
+  const double ff      = f*f;
+  const double product = std::fma(4*d, e, -ff)-std::fma(f, f, -ff);
+  const double smaller = product/larger;
+
+  const auto scale = [&](const double x){ return -100*std::scalbn(x, exponent); };
+  return std::minmax({scale(larger), scale(smaller)});
+}
+
+template<class T>
+static inline double terrain_minimum_curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell){
+  return terrain_extreme_curvatures(terrain_curvature_setup(elevations,x,y,cell)).first;
+}
+
+template<class T>
+static inline double terrain_maximum_curvature(const Array2D<T> &elevations, const int x, const int y, const CellSize cell){
+  return terrain_extreme_curvatures(terrain_curvature_setup(elevations,x,y,cell)).second;
+}
+
 /**
   @brief  Calculate a variety of terrain attributes
   @author Richard Barnes (rbarnes@umn.edu), Burrough (1998)
@@ -363,6 +410,42 @@ void ta_profile_curvature(
   RDLOG_ALG_NAME<<"Profile curvature attribute calculation";
   RDLOG_CITATION<<"Zevenbergen, L.W., Thorne, C.R., 1987. Quantitative analysis of land surface topography. Earth surface processes and landforms 12, 47–56.";
   terrain_processor(terrain_profile_curvature<T>, elevations, cell, profile_curvatures);
+}
+
+/**
+  @brief  Calculates the curvature in whichever direction it is least, per Wood 1996
+
+  @param[in]  &elevations   An elevation grid
+  @param[out] &curvatures   A curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
+*/
+template<class T>
+void ta_minimum_curvature(
+  const Array2D<T> &elevations,
+  Array2D<float>   &curvatures,
+  const CellSize cell
+){
+  RDLOG_ALG_NAME<<"Minimum curvature attribute calculation";
+  RDLOG_CITATION<<"Wood, J., 1996. The geomorphological characterisation of digital elevation models. PhD thesis, University of Leicester.";
+  terrain_processor(terrain_minimum_curvature<T>, elevations, cell, curvatures);
+}
+
+/**
+  @brief  Calculates the curvature in whichever direction it is greatest, per Wood 1996
+
+  @param[in]  &elevations   An elevation grid
+  @param[out] &curvatures   A curvature grid
+  @param[in]   cell        Dimensions of a cell, in the units of the elevations
+*/
+template<class T>
+void ta_maximum_curvature(
+  const Array2D<T> &elevations,
+  Array2D<float>   &curvatures,
+  const CellSize cell
+){
+  RDLOG_ALG_NAME<<"Maximum curvature attribute calculation";
+  RDLOG_CITATION<<"Wood, J., 1996. The geomorphological characterisation of digital elevation models. PhD thesis, University of Leicester.";
+  terrain_processor(terrain_maximum_curvature<T>, elevations, cell, curvatures);
 }
 
 }

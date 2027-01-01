@@ -122,6 +122,8 @@ def test_options(tool):
                 "curvature",
                 "planform_curvature",
                 "profile_curvature",
+                "minimum_curvature",
+                "maximum_curvature",
             )
         ),
     ],

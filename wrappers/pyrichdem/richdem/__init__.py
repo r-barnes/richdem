@@ -41,18 +41,12 @@ from .partitioning import (
 __version__: str = _richdem.version
 
 __all__ = [
-    "PartitionResult",
-    "min_max_partition_from_d8",
-    "max_min_partition_from_d8",
-    "min_max_abs_dev_partition_from_d8",
-    "min_range_partition_from_d8",
-    "min_total_abs_dev_partition_from_d8",
-    "min_sum_squared_dev_partition_from_d8",
-    "NO_VALUE",
-    "OCEAN",
     "Depression",
     "DepressionHierarchy",
     "Depressions",
+    "NO_VALUE",
+    "OCEAN",
+    "PartitionResult",
     "aspect",
     "breach_depressions",
     "breach_depressions_constrained",
@@ -78,6 +72,14 @@ __all__ = [
     "flow_proportions_rho4",
     "flow_proportions_rho8",
     "has_depressions",
+    "max_min_partition_from_d8",
+    "maximum_curvature",
+    "min_max_abs_dev_partition_from_d8",
+    "min_max_partition_from_d8",
+    "min_range_partition_from_d8",
+    "min_sum_squared_dev_partition_from_d8",
+    "min_total_abs_dev_partition_from_d8",
+    "minimum_curvature",
     "ocean_from_edge",
     "perimeter",
     "perlin_terrain",
@@ -845,6 +847,47 @@ def profile_curvature(
     """
     dem = _grid(dem, "DEM")
     return _richdem.profile_curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
+
+
+def minimum_curvature(
+    dem: np.ndarray, cell_size: float = 1, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Calculate curvature in whichever direction it is least.
+
+    From Wood (1996). This doesn't depend on the direction of the slope. It's negative in
+    valleys. The minimum and maximum curvatures add up to :py:func:`curvature`.
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, in the same units as the elevations.
+            Cells must be square.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``float32`` array of curvatures, multiplied by 100
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.minimum_curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
+
+
+def maximum_curvature(
+    dem: np.ndarray, cell_size: float = 1, nodata: Optional[Number] = None
+) -> np.ndarray:
+    """Calculate curvature in whichever direction it is greatest.
+
+    From Wood (1996). It's positive on ridges. See :py:func:`minimum_curvature`.
+
+    Args:
+        dem: Elevations
+        cell_size: Length of a cell's side, in the same units as the elevations.
+            Cells must be square.
+        nodata: Value of cells which aren't part of the terrain
+
+    Returns:
+        A ``float32`` array of curvatures, multiplied by 100
+    """
+    dem = _grid(dem, "DEM")
+    return _richdem.maximum_curvature(dem, float(cell_size), _nodata(nodata, dem.dtype))
 
 
 def topographic_wetness_index(

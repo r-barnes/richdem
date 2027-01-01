@@ -18,6 +18,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -84,42 +85,80 @@ Array2D<T> wrap(const GridView<T> &grid){
   return Array2D<T>(grid.data, grid.width, grid.height);
 }
 
-///Copy a grid into the form needed by the algorithms
+///Raise an error if a grid has values which the algorithms can't handle
 template<class T>
-Array2D<Work<T>> to_work(const GridView<const T> &grid, const std::optional<T> &no_data, const std::string &name){
+void check_values(const GridView<const T> &grid, const std::optional<T> &no_data, const std::string &name){
   using W = Work<T>;
   check_grid(grid, name);
 
-  Array2D<W> ret(grid.width, grid.height);
-  ret.set_no_data(work_no_data<W>());
-
-  bool not_finite   = false;
-  bool out_of_range = false;
-
-  #pragma omp parallel for reduction(||:not_finite) reduction(||:out_of_range)
+  bool bad = false;
+  #pragma omp parallel for reduction(||:bad)
   for(int64_t i=0;i<grid.size();i++){
     const T val = grid.data[i];
-    if(equals_no_data(val, no_data)){
-      ret(i) = work_no_data<W>();
-      continue;
-    }
     if constexpr(std::is_floating_point_v<T>){
-      not_finite = not_finite || !std::isfinite(val);
+      bad = bad || (!std::isfinite(val) && !equals_no_data(val, no_data));
     } else if constexpr(std::is_same_v<T, uint64_t>){
-      out_of_range = out_of_range || val>static_cast<uint64_t>(std::numeric_limits<W>::max());
+      bad = bad || (val>static_cast<uint64_t>(std::numeric_limits<W>::max()) && !equals_no_data(val, no_data));
     } else if constexpr(std::is_same_v<T, W>){
-      out_of_range = out_of_range || val==work_no_data<W>();
+      bad = bad || (val==work_no_data<W>() && !equals_no_data(val, no_data));
     }
-    ret(i) = static_cast<W>(val);
   }
 
-  if(not_finite){
-    throw std::invalid_argument(name+" contains infinite or NaN values which aren't marked as NoData!");
+  if(bad){
+    throw std::invalid_argument(name+(std::is_floating_point_v<T>
+      ? " contains infinite or NaN values which aren't marked as NoData!"
+      : " contains integers which are too large in magnitude!"
+    ));
   }
-  if(out_of_range){
-    throw std::invalid_argument(name+" contains integers which are too large in magnitude!");
-  }
+}
 
+///Whether writing to one grid would alter the other
+template<class T, class U>
+bool overlaps(const GridView<const T> &a, const GridView<U> &b){
+  const auto a0 = reinterpret_cast<std::uintptr_t>(a.data);
+  const auto b0 = reinterpret_cast<std::uintptr_t>(b.data);
+  return a0<b0+b.size()*sizeof(U) && b0<a0+a.size()*sizeof(T);
+}
+
+///Copy a grid into the form needed by the algorithms. If the algorithm's result will be
+///written to `out` then the copy uses its memory, if possible.
+template<class T>
+Array2D<Work<T>> to_work(
+  const GridView<const T> &grid, const std::optional<T> &no_data, const std::string &name, const GridView<T> &out = {}
+){
+  using W = Work<T>;
+  check_values(grid, no_data, name);
+
+  Array2D<W> ret;
+  if constexpr(std::is_same_v<T, W>){
+    //If the output is also the input, leave it alone in case the algorithm fails
+    if(out.data!=nullptr && !overlaps(grid, out)){
+      ret = wrap(out);
+    }
+  }
+  if(ret.empty()){
+    ret.resize(grid.width, grid.height);
+  }
+  ret.set_no_data(work_no_data<W>());
+
+  #pragma omp parallel for
+  for(int64_t i=0;i<grid.size();i++)
+    ret(i) = equals_no_data(grid.data[i], no_data) ? work_no_data<W>() : static_cast<W>(grid.data[i]);
+
+  return ret;
+}
+
+///View a grid without copying it. This is for algorithms which don't alter the grid and
+///don't mind what the NoData value is.
+template<class T>
+const Array2D<T> view_only(const GridView<const T> &grid, const std::optional<T> &no_data, const std::string &name){
+  check_values(grid, no_data, name);
+  auto ret = wrap(GridView<T>(const_cast<T*>(grid.data), grid.width, grid.height));
+  if(no_data){
+    ret.set_no_data(*no_data);
+  } else {
+    ret.clear_no_data();
+  }
   return ret;
 }
 
@@ -181,10 +220,14 @@ void attribute(
   const GridView<const T> &dem, const GridView<float> &out, const CellSize cell, const std::optional<T> &no_data, const F calculate
 ){
   check_cell_size(cell);
-  const auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
   auto result = wrap(out);
-  calculate(work, result, cell);
+  if(overlaps(dem, out)){
+    calculate(to_work<T>(dem, no_data, "The DEM"), result, cell); //Neighbours are read after cells are written
+  } else {
+    calculate(view_only<T>(dem, no_data, "The DEM"), result, cell);
+  }
 }
 
 ///Calculates an index using `calculate(specific catchment area, slope)`
@@ -266,8 +309,9 @@ void find_upslope_cells(const GridView<const uint8_t> &targets, const GridView<u
 
 template<class T>
 void fill_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
 
   switch(topology){
     case Topology::D8: fill_depressions_in_place<Topology::D8>(work); break;
@@ -282,8 +326,9 @@ void fill_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data,
 
 template<class T>
 void fill_depressions_epsilon(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology){
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
 
   switch(topology){
     case Topology::D8: fill_depressions_epsilon_in_place<Topology::D8>(work); break;
@@ -298,8 +343,9 @@ void fill_depressions_epsilon(GridView<const T> dem, GridView<T> out, NoData<T> 
 
 template<class T>
 void fill_small_depressions(GridView<const T> dem, GridView<T> out, uint64_t max_size, NoData<T> no_data, Topology topology){
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
 
   switch(topology){
     case Topology::D8: priority_flood_barnes2014_max_dep<Topology::D8>(work, max_size); break;
@@ -314,8 +360,9 @@ void fill_small_depressions(GridView<const T> dem, GridView<T> out, uint64_t max
 
 template<class T>
 void breach_depressions(GridView<const T> dem, GridView<T> out, NoData<T> no_data, Topology topology, double gradient){
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
 
   switch(topology){
     case Topology::D8: breach_depressions_in_place<Topology::D8>(work, gradient); break;
@@ -336,8 +383,9 @@ void breach_depressions_selective(
   if(!(max_depth>=0)){
     throw std::invalid_argument("The maximum depth must not be negative!");
   }
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
 
   switch(topology){
     case Topology::D8: selective_breaching_lindsay2016<Topology::D8>(work, max_length, max_depth, gradient); break;
@@ -358,8 +406,9 @@ void breach_depressions_constrained(
   if(!(max_depth>=0)){
     throw std::invalid_argument("The maximum depth must not be negative!");
   }
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
 
   switch(topology){
     case Topology::D8: constrained_breaching_lindsay2016<Topology::D8>(work, max_length, max_depth, gradient); break;
@@ -387,8 +436,9 @@ bool has_depressions(GridView<const T> dem, NoData<T> no_data, Topology topology
 
 template<class T>
 void resolve_flats(GridView<const T> dem, GridView<T> out, NoData<T> no_data){
-  auto work = to_work<T>(dem, no_data, "The DEM");
+  check_grid(dem, "The DEM");
   check_same_size(dem, "The DEM", out, "the output");
+  auto work = to_work<T>(dem, no_data, "The DEM", out);
   resolve_flats_epsilon(work);
   from_work<T>(work, out, no_data);
 }
@@ -546,12 +596,10 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
   const auto height = flowdirs.height;
 
   //Direction of the cell which receives flow from each cell, NO_FLOW if there isn't
-  //one, or NO_DATA if the cell is NoData, and the number of
-  //neighbours from which each cell awaits flow. The accumulation may overwrite the
-  //flow directions, so these must hold everything which is needed from them.
+  //one, or NO_DATA if the cell is NoData. The accumulation may overwrite the flow
+  //directions, so this must hold everything which is needed from them.
   constexpr uint8_t NO_DATA = 255;
   std::vector<uint8_t> directions(flowdirs.size(), NO_FLOW);
-  std::vector<uint8_t> dependencies(flowdirs.size(), 0);
 
   std::array<int64_t, 9> offsets;
   for(int n=0;n<=8;n++)
@@ -575,46 +623,19 @@ void flow_accumulation_from_d8(GridView<const T> flowdirs, GridView<double> accu
       continue;
     }
     directions[i] = n;
-    dependencies[i+offsets[n]]++;
   }
 
   fill_weights(accum, weights);
 
-  //A negative accumulation could be mistaken for NoData
-  if(weights.data!=nullptr){
-    for(int64_t i=0;i<accum.size();i++)
-      if(!(accum.data[i]>=0) && directions[i]!=NO_DATA){ //True for NaN
-        throw std::invalid_argument("The weights must not be negative or NaN!");
+  pass_flow_downstream(accum.data, accum.size(),
+    [&](const int64_t i){ return directions[i]==NO_DATA; },
+    [&](const int64_t i, const auto func){
+      if(directions[i]!=NO_FLOW && directions[i]!=NO_DATA){
+        func(i+offsets[directions[i]], 1);
       }
-  }
-
-  //Follow each flow path downstream until reaching a cell which still awaits
-  //flow from another path
-  constexpr uint8_t DONE = 255;
-  int64_t processed = 0;
-  for(int64_t start=0;start<flowdirs.size();start++){
-    int64_t c = start;
-    while(dependencies[c]==0){
-      dependencies[c] = DONE;
-      processed++;
-      if(directions[c]==NO_FLOW || directions[c]==NO_DATA){
-        break;
-      }
-      const auto ni = c+offsets[directions[c]];
-      accum.data[ni] += accum.data[c];
-      dependencies[ni]--;
-      c = ni;
-    }
-  }
-
-  if(processed!=flowdirs.size()){
-    throw std::invalid_argument("The flow directions contain a loop!");
-  }
-
-  for(int64_t i=0;i<flowdirs.size();i++)
-    if(directions[i]==NO_DATA){
-      accum.data[i] = ACCUM_NO_DATA;
-    }
+    },
+    "The flow directions"
+  );
 }
 
 
@@ -645,6 +666,16 @@ void profile_curvature(GridView<const T> dem, GridView<float> out, double cell, 
 }
 
 
+template<class T>
+void minimum_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_minimum_curvature(elevations, result, size); });
+}
+
+template<class T>
+void maximum_curvature(GridView<const T> dem, GridView<float> out, double cell, NoData<T> no_data){
+  attribute<T>(dem, out, CellSize{cell, cell}, no_data, [](const auto &elevations, auto &result, const CellSize size){ ta_maximum_curvature(elevations, result, size); });
+}
+
 
 template<class T>
 double surface_area(GridView<const T> dem, CellSize cell, double z_scale, NoData<T> no_data){
@@ -652,13 +683,13 @@ double surface_area(GridView<const T> dem, CellSize cell, double z_scale, NoData
   if(!std::isfinite(z_scale)){
     throw std::invalid_argument("The z-scale must be finite!");
   }
-  return dem_surface_area(to_work<T>(dem, no_data, "The DEM"), cell, z_scale);
+  return dem_surface_area(view_only<T>(dem, no_data, "The DEM"), cell, z_scale);
 }
 
 template<class T>
 double perimeter(GridView<const T> dem, CellSize cell, NoData<T> no_data){
   check_cell_size(cell);
-  return dem_perimeter(to_work<T>(dem, no_data, "The DEM"), cell);
+  return dem_perimeter(view_only<T>(dem, no_data, "The DEM"), cell);
 }
 
 
@@ -848,7 +879,9 @@ void fill_spill_merge(
   template double perimeter                   <T>(GridView<const T>, CellSize, NoData<T>);                                 \
   template void   curvature                   <T>(GridView<const T>, GridView<float>, double, NoData<T>);                  \
   template void   planform_curvature          <T>(GridView<const T>, GridView<float>, double, NoData<T>);                  \
-  template void   profile_curvature           <T>(GridView<const T>, GridView<float>, double, NoData<T>);
+  template void   profile_curvature           <T>(GridView<const T>, GridView<float>, double, NoData<T>);                  \
+  template void   minimum_curvature           <T>(GridView<const T>, GridView<float>, double, NoData<T>);                  \
+  template void   maximum_curvature           <T>(GridView<const T>, GridView<float>, double, NoData<T>);
 
 RICHDEM_INSTANTIATE(float)
 RICHDEM_INSTANTIATE(double)

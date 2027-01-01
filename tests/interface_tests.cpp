@@ -645,6 +645,141 @@ TEST_CASE("Interface: Surface area and perimeter"){
 
 
 
+TEST_CASE("Interface: Small curvatures aren't lost beside large ones"){
+  const auto check = [](const auto elevation, const double low, const double high){
+    std::vector<int64_t> dem;
+    for(int64_t y=-1;y<=1;y++)
+    for(int64_t x=-1;x<=1;x++)
+      dem.push_back(elevation(x,y));
+    std::vector<float> minimum(9), maximum(9);
+    minimum_curvature(cview(dem, 3), view(minimum, 3));
+    maximum_curvature(cview(dem, 3), view(maximum, 3));
+    CHECK(minimum[4]==static_cast<float>(low));
+    CHECK(maximum[4]==static_cast<float>(high));
+  };
+  constexpr int64_t K = 1'000'000'000'000'000'000;
+  for(const int64_t small: {-1, 1}){
+    check([&](int64_t x, int64_t y){ return  K*x*x+small*y*y; }, -200.*K, -200.*small);
+    check([&](int64_t x, int64_t y){ return -K*x*x+small*y*y; }, -200.*small, 200.*K);
+    //The same at 45 degrees, for which the second derivatives are 4M and 4*small
+    constexpr int64_t M = int64_t(1)<<50;
+    check([&](int64_t x, int64_t y){ return  M*(x+y)*(x+y)+small*(x-y)*(x-y); }, -400.*M, -400.*small);
+    check([&](int64_t x, int64_t y){ return -M*(x+y)*(x+y)+small*(x-y)*(x-y); }, -400.*small, 400.*M);
+  }
+
+  //At 45 degrees, doubles can't hold the sum of these. All that can be expected is that the
+  //error is small beside the larger curvature.
+  std::vector<int64_t> dem;
+  for(int64_t y=-1;y<=1;y++)
+  for(int64_t x=-1;x<=1;x++)
+    dem.push_back(K*(x+y)*(x+y)+(x-y)*(x-y));
+  std::vector<float> minimum(9), maximum(9);
+  minimum_curvature(cview(dem, 3), view(minimum, 3));
+  maximum_curvature(cview(dem, 3), view(maximum, 3));
+  CHECK(minimum[4]==static_cast<float>(-400.*K));
+  CHECK(std::abs(maximum[4]+400)<1e-15*400*K);
+}
+
+
+
+TEST_CASE("Interface: D8 directions and equivalent proportions accumulate the same flow"){
+  std::mt19937 gen(7);
+  int loops = 0;
+  for(int rep=0;rep<500;rep++){
+    const int width  = 1+gen()%8;
+    const int height = 1+gen()%8;
+    const int size   = width*height;
+    const bool loopy = gen()%2; //Whether cells can flow in any direction or only up and left
+    std::vector<uint8_t> dirs(size);
+    std::vector<float>   props(9*size, 0);
+    std::vector<double>  weights(size);
+    for(int i=0;i<size;i++){
+      weights[i] = gen()%10; //Integers, so that sums are exact
+      dirs[i]    = gen()%8==0 ? 255 : gen()%(loopy ? 9 : 5);
+      //Unlike D8 directions, proportions don't let cells on the edge direct flow
+      const bool edge = i%width==0 || i%width==width-1 || i/width==0 || i/width==height-1;
+      if(edge && dirs[i]!=255){
+        dirs[i] = NO_FLOW;
+      }
+    }
+    for(int i=0;i<size;i++){
+      const int n = dirs[i];
+      if(n==255){
+        for(int j=0;j<9;j++)
+          props[9*i+j] = NO_DATA_GEN;
+        continue;
+      }
+      if(n==NO_FLOW){
+        props[9*i] = NO_FLOW_GEN;
+      } else {
+        props[9*i]   = HAS_FLOW_GEN;
+        props[9*i+n] = 1;
+      }
+    }
+
+    std::vector<double> from_dirs(size), from_props(size);
+    bool dirs_loop = false, props_loop = false;
+    try {
+      flow_accumulation_from_d8<uint8_t>(cview(dirs, width), view(from_dirs, width), 255, cview(weights, width));
+    } catch(const std::invalid_argument&){ dirs_loop = true; }
+    try {
+      flow_accumulation(props.data(), view(from_props, width), cview(weights, width));
+    } catch(const std::invalid_argument&){ props_loop = true; }
+    CHECK(dirs_loop==props_loop);
+    CHECK(!(dirs_loop && !loopy));
+    if(!dirs_loop){
+      CHECK(from_dirs==from_props);
+    }
+    loops += dirs_loop;
+  }
+  CHECK(loops>0);
+}
+
+
+
+TEST_CASE("Interface: Terrain attributes can be written over the elevations"){
+  std::mt19937 gen(5);
+  std::vector<float> dem(30*20);
+  for(auto &z: dem)
+    z = gen()%10==0 ? -9999 : gen()%100;
+
+  using Attribute = void(*)(GridView<const float>, GridView<float>, double, NoData<float>);
+  const std::vector<Attribute> attributes = {
+    [](auto in, auto out, double cell, auto nd){ slope<float> (in, out, {cell, cell}, nd); },
+    [](auto in, auto out, double cell, auto nd){ aspect<float>(in, out, {cell, cell}, nd); },
+    curvature<float>, planform_curvature<float>, profile_curvature<float>, minimum_curvature<float>, maximum_curvature<float>
+  };
+  for(const auto attribute: attributes){
+    std::vector<float> out(dem.size());
+    attribute(cview(dem, 30), view(out, 30), 2, -9999);
+    auto in_place = dem;
+    attribute(cview(in_place, 30), view(in_place, 30), 2, -9999);
+    bool same = true;
+    for(size_t i=0;i<dem.size();i++)
+      same = same && (out[i]==in_place[i] || (std::isnan(out[i]) && std::isnan(in_place[i])));
+    CHECK(same);
+  }
+}
+
+
+
+TEST_CASE("Interface: Elevations survive errors when working in place"){
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  constexpr float max = std::numeric_limits<float>::max();
+
+  std::vector<float> dem = {9,9,9, 9,-1,9, 9,inf,9}; //Infinity isn't allowed
+  auto original = dem;
+  CHECK_THROWS_AS(fill_depressions(cview(dem, 3), view(dem, 3), -1.f), std::invalid_argument);
+  CHECK(dem==original);
+
+  dem      = {max,max,max,max, max,1,1,max, max,max,max,-1}; //Too high for a gradient
+  original = dem;
+  CHECK_THROWS(fill_depressions_epsilon(cview(dem, 4), view(dem, 4), -1.f, Topology::D4));
+  CHECK(dem==original);
+}
+
+
+
 TEST_CASE("Interface: Errors"){
   std::vector<double> dem(20, 1.0);
   std::vector<double> small(10);

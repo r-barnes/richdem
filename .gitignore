@@ -14,3 +14,5 @@ build/
 docs/.build/
 *.egg-info/
 docs/.build-log.txt
+# A redirect for an old address
+!docs/_extra/doc/
