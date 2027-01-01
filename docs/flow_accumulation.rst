@@ -209,3 +209,10 @@ C++               `richdem::upslope_cells_from_d8()`
 C++               `richdem::upslope_cells()`
 Command line      `rd_upslope_cells`
 ================= ==================================================================
+
+
+Large DEMs
+----------
+
+`parallel_d8_accum.exe` computes unweighted D8 flow accumulation from a tiled
+flow-direction raster. See :doc:`tiled_algorithms` for commands and memory modes.
