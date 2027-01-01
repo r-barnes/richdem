@@ -12,7 +12,7 @@ using namespace richdem;
 template <class T>
 int perform_algorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool flipH, Raster<T> raster) {
   auto& inp     = raster.grid;
-  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{{0, 1, 0, 0, 0, -1}});
 
   const int fwidth = 10;
 
@@ -38,9 +38,9 @@ int perform_algorithm(int minx, int maxx, int miny, int maxy, bool flipV, bool f
     cy         = maxx;
     int radius = miny;
     minx       = std::max(cx - radius, 0);
-    maxx       = std::min(cx + radius, inp.width() - 1);
+    maxx       = std::min<int64_t>(cx + radius, inp.width() - 1);
     miny       = std::max(cy - radius, 0);
-    maxy       = std::min(cy + radius, inp.height() - 1);
+    maxy       = std::min<int64_t>(cy + radius, inp.height() - 1);
   }
 
   if (minx > maxx) {

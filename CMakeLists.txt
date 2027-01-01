@@ -22,6 +22,24 @@ set(CMAKE_MACOSX_RPATH 1)
 set(BUILD_SHARED_LIBS ON)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
+# Applies to everything built here, but not to projects which link to RichDEM. This has to
+# come before the calls to `add_subdirectory`.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set(RICHDEM_WARNINGS_FOR "any|clang")
+  else()
+    set(RICHDEM_WARNINGS_FOR "any|gcc")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS cmake/warnings.txt)
+  file(STRINGS cmake/warnings.txt RICHDEM_WARNINGS REGEX "^(${RICHDEM_WARNINGS_FOR}) ")
+  list(TRANSFORM RICHDEM_WARNINGS REPLACE "^[a-z]+ " "")
+  # Warnings mustn't break the builds of projects which include this one
+  if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    list(REMOVE_ITEM RICHDEM_WARNINGS -Werror)
+  endif()
+  add_compile_options(${RICHDEM_WARNINGS})
+endif()
+
 add_subdirectory(apps)
 
 if(MPI_CXX_FOUND)
@@ -45,7 +63,6 @@ STRING(TIMESTAMP RICHDEM_TIMESTAMP UTC)
 
 add_library(richdem
   src/richdem.cpp
-  src/random.cpp
   src/gdal.cpp
   src/raster.cpp
   src/interface.cpp
@@ -97,7 +114,8 @@ endif()
 if(USE_GDAL AND GDAL_FOUND)
   message(STATUS "Compiling RichDEM with GDAL.")
   target_link_libraries(richdem PUBLIC ${GDAL_LIBRARY})
-  target_include_directories(richdem PUBLIC ${GDAL_INCLUDE_DIR})
+  # SYSTEM since warnings in GDAL's headers mustn't cause errors
+  target_include_directories(richdem SYSTEM PUBLIC ${GDAL_INCLUDE_DIR})
   target_compile_options(richdem PUBLIC -DUSEGDAL)
 else()
   message(WARNING "Compiling RichDEM without GDAL!")

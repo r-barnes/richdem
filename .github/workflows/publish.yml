@@ -11,6 +11,7 @@ on:
     paths:
       - .github/workflows/publish.yml
       - CHANGELOG.md
+      - cmake/warnings.txt
       - include/richdem/common/version.hpp
       - wrappers/pyrichdem/MANIFEST.in
       - wrappers/pyrichdem/pyproject.toml

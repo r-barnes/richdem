@@ -13,7 +13,7 @@
 using namespace richdem;
 
 template <class T>
-int perform_algorithm(const double zscale, std::string analysis, Raster<T> raster) {
+int perform_algorithm(const double zscale, Raster<T> raster) {
   const auto& elevation = raster.grid;
   const auto cell       = raster.meta.cell_size();
 
@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
 
   CLI11_PARSE(app, argc, argv);
 
-  const std::string analysis = print_richdem_header(argc, argv);
+  print_richdem_header(argc, argv);
 
-  return perform_algorithm(input, z_scale, analysis);
+  return perform_algorithm(input, z_scale);
 }

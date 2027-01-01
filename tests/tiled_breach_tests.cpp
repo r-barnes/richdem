@@ -531,7 +531,7 @@ TEST_CASE("Channels which can't be represented"){
   const auto for_functions = [](const auto &dem, const BreachOptions &options, const auto f){
     using T = std::decay_t<decltype(dem(0))>;
     f([=](){ auto d = dem; tiled::breach_depressions_with_limits<Topology::D4>(d, options); return d; });
-    f([=](){ return breach_tiles<Topology::D4, T>(dem, {0, 2, 4, dem.width()}, {0, dem.height()}, {false, false, false}, options); });
+    f([=](){ return breach_tiles<Topology::D4, T>(dem, {0, 2, 4, static_cast<int>(dem.width())}, {0, static_cast<int>(dem.height())}, {false, false, false}, options); });
     f([=](){ auto d = dem; selective_breaching_lindsay2016<Topology::D4>(d, options.length, options.depth, options.gradient); return d; });
     f([=](){ auto d = dem; constrained_breaching_lindsay2016<Topology::D4>(d, options.length, options.depth, options.gradient); return d; });
     f([=](){

@@ -30,8 +30,8 @@ std::vector<int> random_cuts(const int length, const int longest, std::mt19937 &
 
 template<class T>
 void set_block(Array2D<T> &grid, const int x0, const int y0, const int x1, const int y1, const T value){
-  for(int y=y0;y<std::min(grid.height(),y1);y++)
-  for(int x=x0;x<std::min(grid.width(), x1);x++)
+  for(int y=y0;y<std::min<int64_t>(grid.height(),y1);y++)
+  for(int x=x0;x<std::min<int64_t>(grid.width(), x1);x++)
     grid(x,y) = value;
 }
 
@@ -95,9 +95,9 @@ template<class T>
 int differences(const Array2D<T> &dem, const int tile_width, const int tile_height){
   std::vector<int> xs = {0}, ys = {0};
   while(xs.back()<dem.width())
-    xs.push_back(std::min(dem.width(), xs.back()+tile_width));
+    xs.push_back(std::min<int64_t>(dem.width(), xs.back()+tile_width));
   while(ys.back()<dem.height())
-    ys.push_back(std::min(dem.height(), ys.back()+tile_height));
+    ys.push_back(std::min<int64_t>(dem.height(), ys.back()+tile_height));
   return differences(dem, xs, ys, std::vector<bool>((xs.size()-1)*(ys.size()-1), false));
 }
 
