@@ -117,12 +117,62 @@ Sloping Channels
 ----------------------------
 
 Channels are flat by default. Each of the methods above can make them fall by a given
-amount with each cell instead, so that water flows along them without resolving flats::
+amount with each cell instead, so that water flows along them without resolving flats.
 
-    rd.breach_depressions(dem, nodata=-9999, gradient=0.001)
+The following commands perform complete breaching with a minimum drop of 0.001
+elevation units per cell. The Python example assumes a floating-point NumPy array
+`dem` with NoData of -9999. The C++ example uses a flat, row-major array `dem`
+of floats with dimensions `width` and `height`.
 
-In C++, `gradient` is the last argument. On the command line, it's `--gradient`. Elevations
-must be floating-point and precise enough for the gradient, or there's an error. The
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Language
+     - Command
+   * - Python
+     - .. code-block:: python
+
+          import richdem as rd
+          breached = rd.breach_depressions(dem, nodata=-9999,
+                                           gradient=0.001)
+   * - C++
+     - .. code-block:: cpp
+
+          #include <richdem/interface.hpp>
+          #include <vector>
+
+          std::vector<float> breached(width * height);
+          richdem::breach_depressions<float>(
+              {dem.data(), width, height},
+              {breached.data(), width, height},
+              -9999, richdem::Topology::D8, 0.001);
+   * - Command line
+     - .. code-block:: bash
+
+          rd_breach_depressions --gradient 0.001 dem.tif breached.tif
+
+The same option works for selective and constrained breaching. For example, in Python:
+
+.. code-block:: python
+
+    selective = rd.breach_depressions_selective(
+        dem, max_length=100, max_depth=5, nodata=-9999, gradient=0.001)
+    constrained = rd.breach_depressions_constrained(
+        dem, max_length=100, max_depth=5, nodata=-9999, gradient=0.001)
+
+In C++, pass `gradient` as the last argument to either limited-breaching function.
+On the command line, combine `--gradient` with the limits and, for constrained
+breaching, `--constrained`:
+
+.. code-block:: bash
+
+    rd_breach_depressions --max-length 100 --max-depth 5 \
+        --gradient 0.001 dem.tif selective.tif
+    rd_breach_depressions --constrained --max-length 100 --max-depth 5 \
+        --gradient 0.001 dem.tif constrained.tif
+
+Elevations must be floating-point and precise enough for the gradient, or there's an error. The
 gradient counts towards limits on depth. It only applies to channels: areas which were
 already flat, such as the bottoms of depressions, stay flat. If a DEM has no flat areas,
 then after complete breaching water can move downwards from every cell.
@@ -142,7 +192,8 @@ Large DEMs
 `parallel_breach.exe` performs complete, selective, and constrained breaching on DEMs which
 are too large for memory. It divides the DEM into tiles and processes each of them a fixed
 number of times. It also has a `--gradient` option. In C++, see
-`richdem/tiled/breach_depressions.hpp`.
+`richdem/tiled/breach_depressions.hpp`. See :doc:`tiled_algorithms` for commands and
+memory modes.
 
 Its channels can differ from those of the functions above since it follows the steepest
 path out of a depression when several are equally low, and it never raises pits.
