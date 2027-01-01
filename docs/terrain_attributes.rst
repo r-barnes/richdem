@@ -201,12 +201,23 @@ to rounding.
     minimum_curvature = rd.minimum_curvature(beau, nodata=-9999)
     rd.show(minimum_curvature, axes=False, cmap='jet', figsize=(8,5.5))
 
+.. plot::
+    :width: 800pt
+    :include-source:
+    :context: close-figs
+
+    maximum_curvature = rd.maximum_curvature(beau, nodata=-9999)
+    rd.show(maximum_curvature, axes=False, cmap='jet', figsize=(8,5.5))
+
 ================= ==================================================
 Language          Command
 ================= ==================================================
 Python            `richdem.minimum_curvature(dem)`
 C++               `richdem::minimum_curvature(...)`
 Command line      `rd_terrain_attribute --attrib minimum_curvature`
+Python            `richdem.maximum_curvature(dem)`
+C++               `richdem::maximum_curvature(...)`
+Command line      `rd_terrain_attribute --attrib maximum_curvature`
 ================= ==================================================
 
 
@@ -268,4 +279,33 @@ Language          Command
 Python            `richdem.stream_power_index(accum, slope)`
 C++               `richdem::stream_power_index(...)`
 Command line      `rd_stream_power_index`
+================= ==================================================
+
+
+
+Surface Area and Perimeter
+--------------------------------------
+
+    Jenness, J.S., 2004. Calculating landscape surface area from digital elevation models. Wildlife Society Bulletin 32, 829–839. doi:10.2193/0091-7648(2004)032[0829:CLSAFD]2.0.CO;2
+
+Unlike the attributes above, these are single numbers which describe the whole DEM.
+
+The surface area accounts for the terrain's slopes, so it's at least as large as the area seen
+from above. The perimeter is the length of the terrain's border with *NoData* and the edge
+of the grid::
+
+    area   = rd.surface_area(dem, cell_size=30, nodata=-9999)
+    length = rd.perimeter(dem, cell_size=30, nodata=-9999)
+
+If elevations and cells have different units, give `surface_area()` a `z_scale`, which is the
+number of horizontal units in a vertical unit.
+
+================= ==================================================
+Language          Command
+================= ==================================================
+Python            `richdem.surface_area(dem)`
+Python            `richdem.perimeter(dem)`
+C++               `richdem::surface_area(...)`
+C++               `richdem::perimeter(...)`
+C++ app           `rd_surface_area.exe`, which displays both
 ================= ==================================================
