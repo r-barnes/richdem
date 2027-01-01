@@ -86,6 +86,19 @@ mountain range were affecting weather:
 
     d8_fig = rd.show(accum, nodata=-1, zoom=(450,550,450,550), figsize=(8,5.5), axes=False, cmap='jet')
 
+Flow can also be accumulated from D8 :doc:`flow directions <flow_directions>`.
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.flow_accumulation(props)`
+Python            `richdem.flow_accumulation_from_d8(flowdirs)`
+C++               `richdem::flow_accumulation(...)`
+C++               `richdem::flow_accumulation_from_d8(...)`
+Command line      `rd_flow_accumulation`
+Large datasets    `parallel_d8_accum.exe`
+================= ==================================================================
+
 
 
 Altering Flow Proportions
@@ -106,7 +119,21 @@ Flow proportions can be altered before they're accumulated:
 
     rd.show(accum, nodata=-1, ignore=[0], figsize=(8,5.5), axes=False, cmap='jet', zoom=(450,550,450,550))
 
+If you've altered proportions, or made your own, `check_flow_proportions()` raises an error
+if any are NaN or infinite, or if a cell sends out more flow than it has::
 
+    rd.check_flow_proportions(props)
+
+================= ==================================================================
+Language          Command
+================= ==================================================================
+Python            `richdem.check_flow_proportions(props)`
+C++               `richdem::check_flow_proportions(...)`
+================= ==================================================================
+
+
+
+.. _least-cost-label:
 
 Accumulating Flow Without Altering the Terrain
 ----------------------------------------------
@@ -170,6 +197,8 @@ Command line      `rd_watersheds`
 ================= ==================================================================
 
 
+
+.. _upslope-label:
 
 Upslope Cells
 -------------------------

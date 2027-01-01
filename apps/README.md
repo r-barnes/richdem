@@ -59,16 +59,29 @@ The apps are as follows:
 **rd_surface_area**: Calculate surface area of a digital elevation model 
                      accounting for topography.
 
+**rd_d8_flowdirs**: Fill depressions and determine D8 flow directions, including
+                    those of flats.
+
+**rd_flood_for_flowdirs**: The same, but with the output oriented so that north is up.
+
+**rd_taudem_d8_to_richdem_d8**: Convert D8 flow directions from TauDEM's convention.
+
+**rd_loop_check**: Determine whether D8 flow directions contain a loop.
+
+**rd_depression_hierarchy**: Determine how depressions nest within and spill into
+                             each other.
+
+**rd_fill_spill_merge**: Move water downhill until it reaches the ocean or fills
+                         depressions.
+
+**rd_expand_dimensions**: Enlarge a raster by adding NoData cells to its right and
+                          bottom.
+
+**rd_hist**: Count the number of cells which have each value.
+
 TODO
 ====
 
-rd_d8_flowdirs
-rd_expand_dimensions
-rd_flood_for_flowdirs
-rd_hist
 rd_layout_check.py
 rd_layout_display.py
 rd_layout_find_square.py
-rd_loop_check
-rd_raster_to_tikz.py
-rd_taudem_d8_to_richdem_d8

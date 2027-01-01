@@ -37,7 +37,7 @@ Finding rivers
 Moving water across a landscape
 --------------------------------------
 
-Fill-Spill-Merge moves water downhill until it reaches the ocean or fills
+Fill-Spill-Merge (see :doc:`depression_hierarchy`) moves water downhill until it reaches the ocean or fills
 depressions.
 
 .. literalinclude:: ../wrappers/pyrichdem/examples/fill_spill_merge.py

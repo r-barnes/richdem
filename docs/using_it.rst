@@ -105,14 +105,50 @@ As A Handy Collection of Tools
 
 Compiling RichDEM with CMake produces a large number of useful programs in the
 `apps` directory which are essentially wrappers around standard uses of the RichDEM
-libraries. The `apps/README.md` file and the apps themselves
-contain documentation explaining what they all do.
+libraries. Besides the :ref:`command-line tools <command-line-tools>` above, these are:
+
+==================================== =====================================================
+App                                  Purpose
+==================================== =====================================================
+`rd_d8_flowdirs.exe`                 Fill depressions and determine D8 flow directions
+`rd_flood_for_flowdirs.exe`          The same, with the output oriented so that north is up
+`rd_taudem_d8_to_richdem_d8.exe`     Convert D8 flow directions from TauDEM's convention
+`rd_loop_check.exe`                  Check whether D8 flow directions contain a loop
+`rd_depressions_has.exe`             Check whether a DEM has depressions
+`rd_depressions_mask.exe`            Find the cells which are in depressions
+`rd_depression_hierarchy.exe`        Determine how depressions nest within each other
+`rd_fill_spill_merge.exe`            Move water into depressions
+`rd_surface_area.exe`                Calculate surface area and perimeter
+`rd_geotransform.exe`                Display or change a raster's geotransform
+`rd_projection.exe`                  Change a raster's projection
+`rd_no_data.exe`                     Display or change a raster's *NoData* value
+`rd_expand_dimensions.exe`           Enlarge a raster by adding *NoData* cells
+`rd_processing_history.exe`          Display a raster's processing history
+`rd_hist.exe`                        Count the cells which have each value
+`rd_raster_display.exe`              Print a raster to the terminal
+`rd_raster_inspect.exe`              Print part of a raster to the terminal
+==================================== =====================================================
+
+Run an app with `--help` to see its arguments.
 
 
 
 For Processing Large Datasets
 -----------------------------
 
-The :doc:`tiled_algorithms` process rasters too large to fit into RAM on a single
-computer or across an MPI cluster. The `programs` directory contains their source
-code and further details.
+The `programs` directory contains programs for DEMs which may be much larger than memory.
+They divide the DEM into tiles and use MPI to process these in parallel. The results don't
+depend on how the DEM is divided. Compiling them requires MPI and GDAL.
+
+================================== =======================================================
+Program                            Purpose
+================================== =======================================================
+`parallel_pf.exe`                  Fill depressions
+`parallel_breach.exe`              Breach depressions, optionally with limits
+`parallel_flat_resolution.exe`     Determine D8 flow directions, including those of flats
+`parallel_d8_accum.exe`            Accumulate flow from D8 flow directions
+================================== =======================================================
+
+See :doc:`tiled_algorithms` for commands, layout files and memory modes. Each also has a
+readme which explains how to use it. The functions in `richdem/tiled` can be used
+to do the same from C++.

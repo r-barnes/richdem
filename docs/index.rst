@@ -25,8 +25,10 @@ This is the documentation for version |release|.
    loading_data
    depression_filling
    depression_breaching
+   depression_hierarchy
    flat_resolution
    flow_metrics
+   flow_directions
    flow_accumulation
    partitioning
    tiled_algorithms
