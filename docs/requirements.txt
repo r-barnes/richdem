@@ -1,5 +1,6 @@
 breathe
 matplotlib
+networkx
 numpy
 sphinx
 sphinx_rtd_theme

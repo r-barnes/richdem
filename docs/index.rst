@@ -28,6 +28,7 @@ This is the documentation for version |release|.
    flat_resolution
    flow_metrics
    flow_accumulation
+   partitioning
    terrain_attributes
 
 .. toctree::
