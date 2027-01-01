@@ -149,5 +149,6 @@ Program                            Purpose
 `parallel_d8_accum.exe`            Accumulate flow from D8 flow directions
 ================================== =======================================================
 
-Each has a readme which explains how to use it. The functions in `richdem/tiled` can be used
+See :doc:`tiled_algorithms` for commands, layout files and memory modes. Each also has a
+readme which explains how to use it. The functions in `richdem/tiled` can be used
 to do the same from C++.

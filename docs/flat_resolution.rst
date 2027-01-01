@@ -35,7 +35,8 @@ available as `richdem::resolve_flats_flowdirs()`. The `rd_d8_flowdirs.exe` app u
 
 `parallel_flat_resolution.exe` finds the same flow directions for DEMs which are too large
 for memory. It divides the DEM into tiles and processes each of them twice, no matter how
-many tiles a flat covers. In C++, see `richdem/tiled/flat_resolution.hpp`.
+many tiles a flat covers. In C++, see `richdem/tiled/flat_resolution.hpp`. See :doc:`tiled_algorithms` for
+commands and memory modes.
 
 
 
