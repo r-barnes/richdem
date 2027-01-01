@@ -93,7 +93,7 @@ AccumulationSummary summarize_accumulation(
   //they lead: this way, no cell is followed twice.
   constexpr uint32_t UNKNOWN = AccumulationSummary::STAYS-1;
   Array2D<uint32_t> exits(flowdirs.width(), flowdirs.height(), UNKNOWN);
-  std::vector<typename Array2D<uint32_t>::i_t> path;
+  std::vector<uint32_t> path;
   ret.size.for_perimeter([&](int x, int y){
     const int x0 = x;
     const int y0 = y;

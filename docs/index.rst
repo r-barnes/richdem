@@ -1,6 +1,8 @@
 RichDEM --- High-Performance Terrain Analysis
 ==========================================================
 
+This is the documentation for version |release|.
+
 .. only: not latex
 
     Contents:

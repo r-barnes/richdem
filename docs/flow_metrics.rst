@@ -151,7 +151,7 @@ random factor and the neighbour with the steepest slope is chosen. The factor's
 distribution is such that, on a plane, flow paths go directly downhill on average.
 
 The `seed` argument determines the random numbers. The same seed always produces
-the same result.
+the same result. The default is 0.
 
 This is a convergent, stochastic flow method.
 
@@ -186,7 +186,7 @@ random factor and the neighbour with the steepest slope is chosen. The factor's
 distribution is such that, on a plane, flow paths go directly downhill on average.
 
 The `seed` argument determines the random numbers. The same seed always produces
-the same result.
+the same result. The default is 0.
 
 This is a convergent, stochastic flow method.
 

@@ -9,12 +9,12 @@ RichDEM uses parallel processing and state of the art algorithms to quickly
 process even very large DEMs.
 
 RichDEM offers a variety of flow metrics, such as D8 and D∞. It can flood or
-breach depressions. It can calculate flow accumulation, slops, curvatures, &c.
+breach depressions. It can calculate flow accumulation, slopes, curvatures, &c.
 
 RichDEM is available as a performant C++ library, a low-dependency Python
 package, and a set of command-line tools.
 
-- https://richdem.readthedocs.io/en/latest/
+- https://richdem.com/
 
 
 
@@ -95,6 +95,11 @@ Building
 
 RichDEM requires a C++ compiler to build. It is regularly tested with GCC and
 clang. It is not regularly tested with MS Visual Studio.
+
+Compiler warnings are errors, both when using *cmake* and when building the Python package.
+The exception is when another *cmake* project includes RichDEM, such as with `add_subdirectory`.
+The warnings are listed in `cmake/warnings.txt`. If a new compiler finds something which
+can't be fixed right away, add a line there such as `gcc -Wno-error=some-warning`.
 
 
 

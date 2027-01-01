@@ -21,6 +21,8 @@ Results which differ from those of previous versions:
 * D8 flow directions (`d8_flow_directions`) ignored the NoData value, so water didn't
   drain into NoData unless its value was lower than the terrain.
 * Fill-Spill-Merge mistook cells flowing into the first cell of the grid for pits.
+* The depression hierarchy treats -0.0 as 0.0. Previously, cells at -0.0 beside cells at 0.0
+  were taken out of order, which changed the depressions found.
 * Flow metrics drain cells into neighbouring NoData cells, as flow directions do.
   Previously, flow metrics ignored such neighbours.
 * D∞ and terrain attributes no longer lose small differences between large integers.
@@ -44,7 +46,7 @@ Results which differ from those of previous versions:
 * `rd_no_data.exe` rejects values which the cells can't hold. Previously, it altered them: 300
   became 44 for 8-bit cells. `rd_hist.exe` and `rd_raster_display.exe` print 8-bit integers,
   fractions, and NaN properly. `rd_compare.exe` compares different types by value.
-* Rho8 and Rho4 take a seed and don't depend on the number of threads.
+* Rho8 and Rho4 take a seed, which is 0 by default, and don't depend on the number of threads.
 
 C++:
 
@@ -57,7 +59,8 @@ C++:
 * `Array3D` is gone. Flow proportions are flat arrays of `float`.
 * `A2Array2D`, `TileRaster`, and `rd_merge_rasters_by_layout.exe` are gone. To merge tiles,
   use GDAL's `gdal_merge.py` or `gdalbuildvrt`.
-* `programs/tiled_flat_resolution`, which didn't compile, is gone until it's rewritten.
+* `programs/tiled_flat_resolution`, which didn't compile, has been replaced by
+  `parallel_flat_resolution`.
 * Code which nothing used is gone: `strahler.hpp`, `orlandini2003.hpp`, `seibert2007.hpp`,
   `garbrecht.hpp`, `d8_methods.hpp`, `dinf_methods.hpp`, `dinf_flowdirs.hpp`,
   `flat_resolution_dinf.hpp`, `communication_threads.hpp`, `iterators.hpp`, and
@@ -109,6 +112,13 @@ C++:
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.
+* The dimensions of `Array2D`, `RasterFileInfo`, `RasterWindow`, and `TileSize` are `int64_t`.
+  Making an `Array2D` whose dimensions are negative or too large throws
+  `std::invalid_argument`. Previously, this was only checked in debug builds.
+* `richdem/common/random.hpp` is gone, along with `seed_rand()`, `uniform_rand_int()`, and the
+  like. The first thread ignored its seed. Use `<random>` instead.
+* `Array2D::xy_t` and `Array2D::i_t` are gone. Use `int64_t` for coordinates and `uint32_t`
+  for the addresses of cells.
 * NoData is optional and can be NaN.
 * Functions which depend on the size of a cell take a `CellSize`.
 * Each flow metric has one name. `FM_OCallaghan`, `FM_FairfieldLeymarie`, `FM_Tarboton`,
@@ -167,6 +177,9 @@ Tiled programs:
 
 * Add `parallel_breach`, which breaches depressions using channels of limited length and
   depth. Channels can be made to slope so that they don't need flat resolution. See `richdem/tiled/breach_depressions.hpp`.
+* Add `parallel_flat_resolution`, which finds D8 flow directions, including those of flats.
+  Each tile is processed twice no matter how many tiles a flat covers. See
+  `richdem/tiled/flat_resolution.hpp`.
 * `parallel_priority_flood` drains water into NoData cells in the interior of a DEM.
   Previously, it filled them and the surrounding area.
 * `parallel_priority_flood` accepts tiles of any size.

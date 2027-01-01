@@ -36,11 +36,12 @@ The **command-line apps** have tests in `apps/test_apps.py`.
 Tiled Algorithms
 ================
 
-`richdem/tiled/fill_depressions.hpp` and `richdem/tiled/flow_accumulation.hpp` process
-DEMs which are divided into tiles. Randomized tests in `tests/tiled_tests.cpp` check
-that the results are identical to those of processing the whole DEM at once. They cover
+`richdem/tiled/fill_depressions.hpp`, `richdem/tiled/flat_resolution.hpp`, and
+`richdem/tiled/flow_accumulation.hpp` process DEMs which are divided into tiles.
+Randomized tests in `tests/tiled_tests.cpp` and `tests/tiled_flat_tests.cpp` check that the results are identical to those of processing the whole DEM at once. They cover
 tiles as small as one cell, *NoData* within tiles and across their edges, and missing
 tiles.
 
-`programs/test_programs.py` runs `parallel_priority_flood`, `parallel_d8_accum`, and `parallel_breach` using
+`programs/test_programs.py` runs `parallel_priority_flood`, `parallel_d8_accum`,
+`parallel_flat_resolution`, and `parallel_breach` using
 MPI and checks their output against independent implementations.

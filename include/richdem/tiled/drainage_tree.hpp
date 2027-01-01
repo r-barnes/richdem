@@ -122,7 +122,7 @@ namespace detail {
 
 ///Neighbours which come after a cell in row-major order. Using only these, each edge
 ///has a single representation. If water can't move diagonally, only the first 2 apply.
-constexpr std::array<uint8_t, 4> LATER_NEIGHBOURS = {D8_EAST, D8_SOUTH, 6, 8};
+constexpr std::array<uint8_t, 4> LATER_NEIGHBOURS = {{D8_EAST, D8_SOUTH, 6, 8}};
 
 template<Topology topo>
 constexpr int LATER_COUNT = topo==Topology::D8 ? 4 : 2;

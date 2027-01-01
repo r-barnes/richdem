@@ -44,28 +44,28 @@ typedef int8_t  flowdir_t;
 //D8 Neighbour Directions
 
 //Facet                 0   1   2   3   4  5  6  7   8
-constexpr std::array<int, 9> d8x = {0, -1, -1,  0,  1, 1, 1, 0, -1}; ///< x offsets of D8 neighbours, from a central cell
-constexpr std::array<int, 9> d8y = {0,  0, -1, -1, -1, 0, 1, 1,  1}; ///< y offsets of D8 neighbours, from a central cell
+constexpr std::array<int, 9> d8x = {{0, -1, -1,  0,  1, 1, 1, 0, -1}}; ///< x offsets of D8 neighbours, from a central cell
+constexpr std::array<int, 9> d8y = {{0,  0, -1, -1, -1, 0, 1, 1,  1}}; ///< y offsets of D8 neighbours, from a central cell
 ///Distances from a central cell to each of its D8 neighbours
-constexpr std::array<double, 9> d8r = {
+constexpr std::array<double, 9> d8r = {{
   0,
   1, std::numbers::sqrt2,
   1, std::numbers::sqrt2,
   1, std::numbers::sqrt2,
   1, std::numbers::sqrt2
-};
-constexpr std::array<bool, 9> n8_diag = {false,  false,  true,  false,  true, false, true, false,  true}; ///< True along diagonal directions, false along north, south, east, west
+}};
+constexpr std::array<bool, 9> n8_diag = {{false,  false,  true,  false,  true, false, true, false,  true}}; ///< True along diagonal directions, false along north, south, east, west
 constexpr int D8_WEST    = 1;
 constexpr int D8_NORTH   = 3;
 constexpr int D8_EAST    = 5;
 constexpr int D8_SOUTH   = 7;
 
-constexpr std::array<int, 5> d4x = {0, -1,  0, 1, 0}; ///< x offsets of D4 neighbours, from a central cell
-constexpr std::array<int, 5> d4y = {0,  0, -1, 0, 1}; ///< y offsets of D4 neighbours, from a central cell
-constexpr std::array<double, 5> d4r = {0, 1, 1, 1, 1};
+constexpr std::array<int, 5> d4x = {{0, -1,  0, 1, 0}}; ///< x offsets of D4 neighbours, from a central cell
+constexpr std::array<int, 5> d4y = {{0,  0, -1, 0, 1}}; ///< y offsets of D4 neighbours, from a central cell
+constexpr std::array<double, 5> d4r = {{0, 1, 1, 1, 1}};
 ///D8 number of each D4 neighbour. Flow proportions always use D8 numbering.
-constexpr std::array<int, 5> d4_to_d8 = {0, 1, 3, 5, 7};
-constexpr std::array<bool, 5> n4_diag = {false, false, false, false, false};
+constexpr std::array<int, 5> d4_to_d8 = {{0, 1, 3, 5, 7}};
+constexpr std::array<bool, 5> n4_diag = {{false, false, false, false, false}};
 constexpr int D4_WEST  = 1;
 constexpr int D4_NORTH = 2;
 constexpr int D4_EAST  = 3;
@@ -74,9 +74,9 @@ constexpr int D4_SOUTH = 4;
 ///@brief Directions from neighbours to the central cell.
 ///Neighbours are labeled 0-8. This is the inverse direction leading from a
 ///neighbour to the central cell.
-constexpr std::array<int, 9> d8_inverse = {0,5,6,7,8,1,2,3,4};
+constexpr std::array<int, 9> d8_inverse = {{0,5,6,7,8,1,2,3,4}};
 
-constexpr std::array<int, 5> d4_inverse = {0, 3, 4, 1, 2};
+constexpr std::array<int, 5> d4_inverse = {{0, 3, 4, 1, 2}};
 
 ///Convert from RichDEM flowdirs to ArcGIS flowdirs
 constexpr uint8_t d8_arcgis[9] = {0,16,32,64,128,1,2,4,8};

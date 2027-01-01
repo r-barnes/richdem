@@ -12,15 +12,29 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: C++ unit tests
+    name: C++ unit tests with ${{ matrix.cxx }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each compiler has warnings which the other lacks
+        include:
+          - cc: clang
+            cxx: clang++
+          - cc: gcc
+            cxx: g++
+    # Used by both CMake and the Python package. The tests compare their results, which can
+    # differ by rounding if the compilers differ.
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ libgdal-dev libopenmpi-dev libboost-iostreams-dev
+          sudo apt-get install -y clang cmake g++ libgdal-dev libopenmpi-dev libboost-iostreams-dev libomp-dev
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

@@ -33,6 +33,10 @@ It does so by adjusting the elevations of the DEM's cells.
 It can also assign flow directions without adjusting elevations. In C++, this is
 available as `richdem::resolve_flats_flowdirs()`. The `rd_d8_flowdirs.exe` app uses it.
 
+`parallel_flat_resolution.exe` finds the same flow directions for DEMs which are too large
+for memory. It divides the DEM into tiles and processes each of them twice, no matter how
+many tiles a flat covers. In C++, see `richdem/tiled/flat_resolution.hpp`.
+
 
 
 Elevation Adjustment

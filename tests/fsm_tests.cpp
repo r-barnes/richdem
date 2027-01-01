@@ -753,3 +753,47 @@ TEST_CASE("DH serialization"){
   CHECK(wtd == recovered_wtd);
 }
 #endif
+
+
+
+TEST_CASE("Radix heap takes negative zero as zero"){
+  //-0.0 equals 0.0, so it may be pushed after 0.0 has been popped
+  radix_heap::pair_radix_heap<float, int> pq;
+  pq.push( 0.0f, 1);
+  pq.push( 1.0f, 2);
+  CHECK(pq.top_value()==1);
+  pq.pop();
+  pq.push(-0.0f, 3);
+  CHECK(pq.top_value()==3);
+  pq.pop();
+  CHECK(pq.top_value()==2);
+}
+
+
+
+TEST_CASE("Depression hierarchy takes negative zero as zero"){
+  //Two DEMs whose cells are equal, since -0.0==0.0, have the same hierarchy
+  std::mt19937 gen(1);
+  const float values[] = {-0.0f, 0.0f, 0.0f, 1, 2, -1};
+  for(int t=0;t<1000;t++){
+    Array2D<float> with_negative_zero(6, 5, 0);
+    Array2D<float> without(6, 5, 0);
+    for(auto i=without.i0();i<without.size();i++){
+      const float v = values[gen()%6];
+      with_negative_zero(i) = v;
+      without(i)            = (v==0) ? 0.0f : v;
+    }
+
+    Array2D<dh_label_t> labels1  (6, 5, NO_DEP ), labels2  (6, 5, NO_DEP );
+    Array2D<flowdir_t>  flowdirs1(6, 5, NO_FLOW), flowdirs2(6, 5, NO_FLOW);
+    labels1.set_edges(OCEAN);
+    labels2.set_edges(OCEAN);
+
+    const auto deps1 = get_depression_hierarchy<float, Topology::D8>(with_negative_zero, labels1, flowdirs1);
+    const auto deps2 = get_depression_hierarchy<float, Topology::D8>(without,            labels2, flowdirs2);
+
+    REQUIRE(deps1.size()==deps2.size());
+    REQUIRE(labels1==labels2);
+    REQUIRE(flowdirs1==flowdirs2);
+  }
+}

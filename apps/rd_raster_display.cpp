@@ -11,7 +11,7 @@ using namespace richdem;
 
 template <class T>
 int perform_algorithm(bool flipH, bool flipV, Raster<T> raster) {
-  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  const auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{{0, 1, 0, 0, 0, -1}});
 
   std::cerr << "Geotransform: ";
   for (auto const x : gt)

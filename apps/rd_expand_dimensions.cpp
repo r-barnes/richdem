@@ -3,6 +3,7 @@
 #include <richdem/io/raster.hpp>
 #include <richdem/ui/cli_options.hpp>
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
@@ -10,7 +11,7 @@
 using namespace richdem;
 
 template <class T>
-int perform_algorithm(std::string outname, int new_width, int new_height, std::string analysis, Raster<T> raster) {
+int perform_algorithm(std::string outname, int64_t new_width, int64_t new_height, std::string analysis, Raster<T> raster) {
   if (new_width < raster.grid.width()) {
     std::cerr << "Desired width is smaller than DEM's current width!" << std::endl;
     return -1;
@@ -41,8 +42,8 @@ int main(int argc, char** argv) {
   app.add_option("input", input, "Raster")->required();
   app.add_option("output", output, "Larger raster")->required();
 
-  int width  = 0;
-  int height = 0;
+  int64_t width  = 0;
+  int64_t height = 0;
   app.add_option("width", width, "Width of the output")->required();
   app.add_option("height", height, "Height of the output")->required();
 

@@ -23,6 +23,7 @@ BUILD = Path(os.environ.get("RICHDEM_BUILD", "build")).resolve()
 FILL = BUILD / "programs/parallel_priority_flood/parallel_pf.exe"
 FILL_COMPRESSED = FILL.with_name("parallel_pf_with_compression.exe")
 BREACH = BUILD / "programs/parallel_breach/parallel_breach.exe"
+FLATS = BUILD / "programs/parallel_flat_resolution/parallel_flat_resolution.exe"
 ACCUMULATE = BUILD / "programs/parallel_d8_accum/parallel_d8_accum.exe"
 
 #: RichDEM's flow directions, as (dy, dx). 0 is no flow.
@@ -302,6 +303,110 @@ def test_accumulate_layout(tmp_path, flipped):
     expected = accumulate(flowdirs, nodata)
     expected[flowdirs == nodata] = -1
     check_layout(out, expected, tile, missing, flipped)
+
+
+def steps_from(sources, flat, dem):
+    """One more than the distance to the nearest source at the same elevation, walking through flats"""
+    steps = np.zeros(flat.shape, dtype=int)
+    queue = [tuple(c) for c in np.argwhere(sources)]
+    for c in queue:
+        steps[c] = 1
+    for y, x in queue:
+        for _, ny, nx, inside in neighbours(flat.shape, y, x):
+            if inside and flat[ny, nx] and dem[ny, nx] == dem[y, x] and steps[ny, nx] == 0:
+                steps[ny, nx] = steps[y, x] + 1
+                queue.append((ny, nx))
+    return steps
+
+
+def flat_directions(dem, nodata):
+    """D8 flow directions, including those of flats"""
+    flowdirs = np.zeros(dem.shape, dtype=np.uint8)
+    flowdirs[dem == nodata] = 255
+    height, width = dem.shape
+    # The edges of the DEM drain outwards
+    edges = {(0, 0): 2, (0, width - 1): 4, (height - 1, width - 1): 6, (height - 1, 0): 8}
+    for y, x in np.argwhere(dem != nodata):
+        if (y, x) in edges:
+            flowdirs[y, x] = edges[y, x]
+        elif x in (0, width - 1):
+            flowdirs[y, x] = 1 if x == 0 else 5
+        elif y in (0, height - 1):
+            flowdirs[y, x] = 3 if y == 0 else 7
+        else:
+            around = [(n, dem[ny, nx]) for n, ny, nx, _ in neighbours(dem.shape, y, x)]
+            holes = sorted((1 - n % 2, n) for n, z in around if z == nodata)
+            slopes = [(-(float(dem[y, x]) - z) / (1 if n % 2 else 2**0.5), n) for n, z in around]
+            if holes:
+                flowdirs[y, x] = holes[0][1]
+            elif min(slopes)[0] < 0:
+                flowdirs[y, x] = min(slopes)[1]
+
+    flat = flowdirs == 0
+    low = np.zeros(dem.shape, dtype=bool)
+    high = np.zeros(dem.shape, dtype=bool)
+    for y, x in np.argwhere(flat):
+        for _, ny, nx, _ in neighbours(dem.shape, y, x):
+            low[ny, nx] |= dem[ny, nx] == dem[y, x] and not flat[ny, nx]
+            high[y, x] |= dem[ny, nx] > dem[y, x]
+    towards = steps_from(low, flat, dem)
+    increments = 2 * towards - steps_from(high, flat, dem)
+    increments[low] = increments.min() - 1
+    for y, x in np.argwhere(flat & (towards > 0)):
+        flowdirs[y, x] = min(
+            (increments[ny, nx], 1 - n % 2, n)
+            for n, ny, nx, _ in neighbours(dem.shape, y, x)
+            if dem[ny, nx] == dem[y, x]
+        )[2]
+    return flowdirs
+
+
+def lakes(shape, dtype, nodata):
+    """Terrain with flats which cover many tiles and have islands, once it's filled"""
+    dem = terrain(shape, dtype, nodata)
+    rng = np.random.default_rng(6)
+    dem[5:-5, 5:-5] = np.where(rng.random((shape[0] - 10, shape[1] - 10)) < 0.9, 3, dem[5:-5, 5:-5])
+    dem[20:35, 30:70] = 50
+    return fill(dem, nodata)[0]
+
+
+@pytest.mark.parametrize("retention", ("@evict", "@retain", "disk"))
+@pytest.mark.parametrize("processes,tile", ((1, (40, 30)), (4, (7, 93)), (4, (9, 8)), (2, (-1, -1))))
+@pytest.mark.parametrize("dtype,nodata", (("float32", -9999), ("int16", 32767)))
+def test_flats(tmp_path, retention, processes, tile, dtype, nodata):
+    dem = lakes((93, 121), dtype, nodata)
+    write(tmp_path / "dem.tif", dem, nodata)
+    out = tmp_path / "out"
+    out.mkdir()
+    if retention == "disk":
+        retention = tmp_path / "cache-%n-"
+    mpirun(
+        processes, FLATS, "-w", tile[0], "-h", tile[1],
+        "one", retention, tmp_path / "dem.tif", out / "%n.tif",
+    )  # fmt: skip
+    result, count = read_tiles(out, dem.shape, "uint8")
+    assert (count == 1).all()
+    assert (result != 0).all()  # Everything drains
+    np.testing.assert_array_equal(result, flat_directions(dem, nodata))
+    assert not list(tmp_path.glob("cache*"))
+
+
+@pytest.mark.parametrize("flipped", (False, True))
+def test_flats_layout(tmp_path, flipped):
+    """Tiles from separate files. Some are missing. North can be at the bottom."""
+    nodata = -9999
+    tile = 20
+    dem = lakes((60, 80), "float32", nodata)
+    missing = {(0, 0), (1, 2)}
+    for ty, tx in missing:
+        dem[ty * tile : (ty + 1) * tile, tx * tile : (tx + 1) * tile] = nodata
+
+    out = tmp_path / "out"
+    out.mkdir()
+    split(tmp_path, dem, nodata, tile, missing, flipped)
+    mpirun(3, FLATS, "many", "@evict", tmp_path / "in.layout", out / "%f.tif")
+
+    check_layout(out, flat_directions(dem, nodata), tile, missing, flipped)
 
 
 def breach(tmp_path, dem, nodata, *args, processes=1, retention="@retain"):

@@ -4,6 +4,7 @@ add_executable(richdem_unittests
   test_main.cpp
   tests.cpp
   tiled_breach_tests.cpp
+  tiled_flat_tests.cpp
   tiled_tests.cpp
 )
 
