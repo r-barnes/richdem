@@ -35,8 +35,8 @@ River and tree partitioning
 ---------------------------
 
 The :doc:`partitioning` functions use a separate header and require C++20.
-The six objective prefixes have the same meanings as in Python. Append
-``_partition_from_d8``, ``_tree_partition`` or ``_forest_partition``.
+See :ref:`partitioning-functions` for all 18 public function names. In C++,
+use the ``richdem::`` namespace for the raster, tree and forest functions.
 
 .. code-block:: cpp
 

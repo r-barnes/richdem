@@ -116,6 +116,49 @@ are often convenient. RichDEM scales binary fractions exactly and raises
 range and deviation objectives can require substantial time and memory
 for large scaled weights or many parts.
 
+.. _partitioning-functions:
+
+Available functions
+-------------------
+
+All six objectives are available for each of the following input types. The
+names below are the public Python functions.
+
+D8 raster (``richdem``)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``richdem.min_max_partition_from_d8``
+* ``richdem.max_min_partition_from_d8``
+* ``richdem.min_max_abs_dev_partition_from_d8``
+* ``richdem.min_range_partition_from_d8``
+* ``richdem.min_total_abs_dev_partition_from_d8``
+* ``richdem.min_sum_squared_dev_partition_from_d8``
+
+NetworkX tree (``richdem.networkx``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``richdem.networkx.min_max_tree_partition``
+* ``richdem.networkx.max_min_tree_partition``
+* ``richdem.networkx.min_max_abs_dev_tree_partition``
+* ``richdem.networkx.min_range_tree_partition``
+* ``richdem.networkx.min_total_abs_dev_tree_partition``
+* ``richdem.networkx.min_sum_squared_dev_tree_partition``
+
+NetworkX forest (``richdem.networkx``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``richdem.networkx.min_max_forest_partition``
+* ``richdem.networkx.max_min_forest_partition``
+* ``richdem.networkx.min_max_abs_dev_forest_partition``
+* ``richdem.networkx.min_range_forest_partition``
+* ``richdem.networkx.min_total_abs_dev_forest_partition``
+* ``richdem.networkx.min_sum_squared_dev_forest_partition``
+
+In C++, all 18 function names above are available in the ``richdem::``
+namespace (for example, ``richdem::min_range_tree_partition``), through
+``<richdem/partitioning/partitioning.hpp>``. See :doc:`cpp_api` for C++
+argument conventions and :doc:`python_api` for Python signatures.
+
 NetworkX trees and forests
 --------------------------
 
