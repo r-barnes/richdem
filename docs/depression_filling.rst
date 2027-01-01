@@ -16,6 +16,28 @@ Lindsay (2016) provides a typology. This typology is followed here.
 .. image:: imgs/lindsay2016_depression_typology.png
 
 
+Checking for Depressions
+----------------------------
+
+`has_depressions()` determines whether there are cells which water can't leave without moving
+uphill. Water can leave by way of the edge of the grid or *NoData* cells. Flats with an outlet
+aren't depressions::
+
+    rd.has_depressions(dem, nodata=-9999)
+
+To describe depressions or move water between them, see :doc:`depression_hierarchy`.
+
+================= ===================================================
+Language          Command
+================= ===================================================
+Python            `richdem.has_depressions(dem)`
+C++               `richdem::has_depressions(...)`
+C++ app           `rd_depressions_has.exe`
+C++ app           `rd_depressions_mask.exe` marks cells in depressions
+================= ===================================================
+
+
+
 Original DEM
 ----------------------------
 
