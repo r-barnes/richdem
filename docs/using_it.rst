@@ -113,7 +113,6 @@ contain documentation explaining what they all do.
 For Processing Large Datasets
 -----------------------------
 
-The `programs` directory contains several programs which have not been converted
-to libraries. This is usually because their functionality is specific and they
-are unlikely to be useful as a library. Each directory contains a
-readme explaining the purpose of the program.
+The :doc:`tiled_algorithms` process rasters too large to fit into RAM on a single
+computer or across an MPI cluster. The `programs` directory contains their source
+code and further details.
