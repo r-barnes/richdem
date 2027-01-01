@@ -227,16 +227,18 @@ inline std::vector<std::vector<double>> solve_accumulation(const std::vector<Acc
   needs a byte for each of the tile's cells. Either way, the time taken is at most
   proportional to the tile's size.
 
+  Besides that byte per cell, the entries and the flow held at junctions need memory
+  proportional to the perimeter. This is negligible for most tiles, but not for very narrow
+  ones, in which nearly every cell is on the perimeter.
+
   @param[in]     flowdirs  The tile's flow directions
   @param[in,out] accum     Accumulation from summarize_accumulation()
   @param[in]     entering  This tile's flow from solve_accumulation()
 */
 template<class T>
 void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, const std::vector<double> &entering){
-  using i_t = typename Array2D<T>::i_t;
-
   struct Entry {
-    i_t cell;
+    uint32_t cell;
     double flow;
   };
 
@@ -253,7 +255,7 @@ void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, con
   }
 
   //Moves to the next cell downstream. Returns false if flow stops or leaves the tile.
-  const auto advance = [&](i_t &c){
+  const auto advance = [&](uint32_t &c){
     const int n        = flowdirs(c);
     const auto [x, y]  = flowdirs.i_to_xy(c);
     const int nx       = x+d8x[n];
@@ -290,7 +292,7 @@ void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, con
     while(arrivals(c)++==0 && advance(c)){}
   }
 
-  std::unordered_map<i_t, double> held;
+  std::unordered_map<uint32_t, double> held;
   for(const auto &entry: entries){
     auto c    = entry.cell;
     auto flow = entry.flow;
@@ -303,7 +305,9 @@ void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, con
         break;
       }
       if(arriving & HELD){
-        flow += held[c];
+        const auto waiting = held.find(c);
+        flow += waiting->second;
+        held.erase(waiting);
       }
       accum(c) += flow;
     } while(advance(c));

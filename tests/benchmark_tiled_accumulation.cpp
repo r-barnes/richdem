@@ -115,7 +115,7 @@ bool benchmark(const std::string &name, const Array2D<uint8_t> &dirs, const uint
   });
 
   const double ms = measure(before, finished, [&](auto &accum){ tiled::finish_accumulation(dirs, accum, entering); });
-  std::printf("%-8s %6d %8u %12lld", name.c_str(), dirs.width(), entered, static_cast<long long>(steps));
+  std::printf("%-8s %6lld %8u %12lld", name.c_str(), static_cast<long long>(dirs.width()), entered, static_cast<long long>(steps));
   if(steps>=TOO_MANY){
     std::printf("+ %12s %12.4f\n", "skipped", ms);
     return true;

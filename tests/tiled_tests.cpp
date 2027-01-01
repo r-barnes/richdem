@@ -347,6 +347,19 @@ TEST_CASE("Finishing a tile handles paths which join, few paths, and fractions o
     channel(x,y)  = up ? (y>0 ? 3 : 5) : (y<N-1 ? 7 : 5);
   }
 
+  //Nearly every cell is on the perimeter, and flow joins at each of them
+  Array2D<uint8_t> narrow(N, 1, 5);
+  narrow.set_no_data(255);
+  {
+    Array2D<double> accum;
+    const auto summary = tiled::summarize_accumulation(narrow, accum);
+    tiled::finish_accumulation(narrow, accum, std::vector<double>(summary.size.perimeter(), 1));
+    bool right = true;
+    for(int x=0;x<N;x++)
+      right = right && accum(x,0)==2*(x+1); //Half is generated here and half enters
+    CHECK(right);
+  }
+
   for(auto *const flowdirs: {&comb, &channel})
   for(const int every: {1, 7, 64}){
     //No other cells generate flow, so the results are due to finish_accumulation()

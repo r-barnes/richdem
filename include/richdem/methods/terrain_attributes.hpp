@@ -221,6 +221,10 @@ static inline double terrain_profile_curvature(const Array2D<T> &elevations, con
 ///
 ///One of these is a difference of numbers which may be nearly equal, so all of its digits
 ///could be lost. Since the product of the eigenvalues is 4DE-F^2, it's found from the other.
+///
+///This can't recover what was lost when D, E, and F were themselves rounded to doubles. So,
+///if the surface is curved at an angle to the grid, the lesser eigenvalue is only meaningful
+///if it's more than about 1e-15 of the greater.
 static inline std::pair<double, double> terrain_extreme_curvatures(const TA_Setup_Curves_Vars &p){
   const double largest = std::max({std::abs(p.D), std::abs(p.E), std::abs(p.F)});
   if(largest==0){

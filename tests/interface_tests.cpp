@@ -666,6 +666,18 @@ TEST_CASE("Interface: Small curvatures aren't lost beside large ones"){
     check([&](int64_t x, int64_t y){ return  M*(x+y)*(x+y)+small*(x-y)*(x-y); }, -400.*M, -400.*small);
     check([&](int64_t x, int64_t y){ return -M*(x+y)*(x+y)+small*(x-y)*(x-y); }, -400.*small, 400.*M);
   }
+
+  //At 45 degrees, doubles can't hold the sum of these. All that can be expected is that the
+  //error is small beside the larger curvature.
+  std::vector<int64_t> dem;
+  for(int64_t y=-1;y<=1;y++)
+  for(int64_t x=-1;x<=1;x++)
+    dem.push_back(K*(x+y)*(x+y)+(x-y)*(x-y));
+  std::vector<float> minimum(9), maximum(9);
+  minimum_curvature(cview(dem, 3), view(minimum, 3));
+  maximum_curvature(cview(dem, 3), view(maximum, 3));
+  CHECK(minimum[4]==static_cast<float>(-400.*K));
+  CHECK(std::abs(maximum[4]+400)<1e-15*400*K);
 }
 
 

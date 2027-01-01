@@ -189,7 +189,9 @@ curvatures in whichever directions they are least and greatest. Unlike profile a
 curvature, they don't depend on the direction of the slope, so they're also meaningful where
 the terrain is flat. The two add up to the curvature described above.
 
-Minimum curvature is negative in valleys. Maximum curvature is positive on ridges.
+Minimum curvature is negative in valleys. Maximum curvature is positive on ridges. If the
+two differ in magnitude by a factor of more than about 10\ :sup:`15`, the smaller may be lost
+to rounding.
 
 .. plot::
     :width: 800pt
