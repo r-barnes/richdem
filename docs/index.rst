@@ -29,6 +29,7 @@ This is the documentation for version |release|.
    flow_metrics
    flow_accumulation
    partitioning
+   tiled_algorithms
    terrain_attributes
 
 .. toctree::
