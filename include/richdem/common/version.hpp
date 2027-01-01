@@ -11,7 +11,7 @@
 #include <iostream>
 
 ///Version of RichDEM. CMake and the Python package's setup.py read it from here.
-#define RICHDEM_VERSION "3.0.0rc1"
+#define RICHDEM_VERSION "3.0.0rc2"
 
 namespace richdem {
 
