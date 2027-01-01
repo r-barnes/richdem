@@ -80,6 +80,11 @@ C++:
   `rd_fill_spill_merge.exe`. They report errors, including non-finite elevations which
   aren't marked as NoData, instead of crashing or claiming success. Curvatures require
   square cells.
+* `minimum_curvature()` and `maximum_curvature()` are new. They're available in Python and as
+  command-line tools too.
+* Terrain attributes, surface area, and perimeter no longer copy the DEM, and filling
+  floating-point DEMs uses less memory.
+* Tiled flow accumulation no longer slows down when many paths from other tiles join.
 * Every app has `--help`. Choices and limits are named options: `--method`, `--exponent`, and
   `--seed` for `rd_flow_accumulation.exe`; `--attrib` and `--zscale` for
   `rd_terrain_attribute.exe`; `--zscale` for `rd_surface_area.exe`; `--max-size` for

@@ -416,6 +416,12 @@ PYBIND11_MODULE(_richdem, m) {
   m.def("profile_curvature", [](const py::array &dem, double cell, const py::object &no_data){
     return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ profile_curvature(iv, ov, cell, nd); });
   });
+  m.def("minimum_curvature", [](const py::array &dem, double cell, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ minimum_curvature(iv, ov, cell, nd); });
+  });
+  m.def("maximum_curvature", [](const py::array &dem, double cell, const py::object &no_data){
+    return attribute(dem, no_data, [&](const auto &iv, const auto &ov, const auto &nd){ maximum_curvature(iv, ov, cell, nd); });
+  });
 
   m.def("perlin_terrain", [](const uint32_t size, const uint32_t seed){
     py::array_t<double> out({size, size});

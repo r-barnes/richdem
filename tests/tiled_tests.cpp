@@ -327,6 +327,66 @@ TEST_CASE("Accumulating flow in tiles is the same as in the whole grid"){
 
 
 
+TEST_CASE("Finishing a tile handles paths which join, few paths, and fractions of flow"){
+  constexpr int N = 64;
+  //Every row flows right into the last column, which flows down
+  Array2D<uint8_t> comb(N, N, 5);
+  comb.set_no_data(255);
+  for(int y=0;y<N;y++)
+    comb(N-1,y) = y<N-1 ? 7 : NO_FLOW;
+  //All rows join a channel which winds back and forth over the rest of the tile
+  Array2D<uint8_t> channel(N, N, NO_FLOW);
+  channel.set_no_data(255);
+  for(int y=0;y<N;y++){
+    channel(0,y) = 5;
+    channel(1,y) = y<N-1 ? 7 : 5;
+  }
+  for(int x=2;x<N;x++)
+  for(int y=0;y<N;y++){
+    const bool up = x%2==0;
+    channel(x,y)  = up ? (y>0 ? 3 : 5) : (y<N-1 ? 7 : 5);
+  }
+
+  //Nearly every cell is on the perimeter, and flow joins at each of them
+  Array2D<uint8_t> narrow(N, 1, 5);
+  narrow.set_no_data(255);
+  {
+    Array2D<double> accum;
+    const auto summary = tiled::summarize_accumulation(narrow, accum);
+    tiled::finish_accumulation(narrow, accum, std::vector<double>(summary.size.perimeter(), 1));
+    bool right = true;
+    for(int x=0;x<N;x++)
+      right = right && accum(x,0)==2*(x+1); //Half is generated here and half enters
+    CHECK(right);
+  }
+
+  for(auto *const flowdirs: {&comb, &channel})
+  for(const int every: {1, 7, 64}){
+    //No other cells generate flow, so the results are due to finish_accumulation()
+    Array2D<double> weights(N, N, 0), accum;
+    const auto summary = tiled::summarize_accumulation(*flowdirs, accum, {weights.data(), N, N});
+    std::vector<double> entering(summary.size.perimeter(), 0);
+    for(int y=0;y<N;y+=every){
+      entering[summary.size.index(0,y)] = 0.1+y/3.;
+      weights(0,y)                      = 0.1+y/3.;
+    }
+    tiled::finish_accumulation(*flowdirs, accum, entering);
+
+    //The same flow, but generated within the tile
+    Array2D<double> expected(N, N);
+    flow_accumulation_from_d8<uint8_t>(
+      {flowdirs->data(), N, N}, {expected.data(), N, N}, uint8_t(255), {weights.data(), N, N}
+    );
+    double worst = 0;
+    for(auto i=accum.i0();i<accum.size();i++)
+      worst = std::max(worst, std::abs(accum(i)-expected(i)));
+    CHECK(worst<1e-9);
+    CHECK(expected.max()>0);
+  }
+}
+
+
+
 TEST_CASE("Loops between tiles are detected"){
   //1 flows left and 5 flows right
   Array2D<uint8_t> left(1, 1, 5), right(1, 1, 1);

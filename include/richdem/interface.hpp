@@ -453,6 +453,22 @@ void planform_curvature(GridView<const T> dem, GridView<float> out, double cell 
 template<class T>
 void profile_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
 
+///Curvature in whichever direction it is least. Wood (1996)
+///
+///Unlike profile and planform curvature, this and maximum_curvature() don't depend on the
+///direction of the slope, so they're also meaningful where the terrain is flat. The two
+///add up to curvature(). Valleys have negative minimum curvatures and ridges have positive
+///maximum curvatures. See curvature() for the arguments.
+///
+///If the two differ in magnitude by a factor of more than about 1e15, the smaller may be
+///lost to rounding.
+template<class T>
+void minimum_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
+
+///Curvature in whichever direction it is greatest. See minimum_curvature().
+template<class T>
+void maximum_curvature(GridView<const T> dem, GridView<float> out, double cell = 1, NoData<T> no_data = std::nullopt);
+
 /**
   @brief Calculate where water tends to gather. Beven and Kirkby (1979)
 

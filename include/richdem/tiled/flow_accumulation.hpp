@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace richdem::tiled {
@@ -216,28 +217,101 @@ inline std::vector<std::vector<double>> solve_accumulation(const std::vector<Acc
 /**
   @brief Finish accumulating flow within a tile
 
+  Each cell's entering flow is added to every cell downstream of it. If this is only a
+  small part of the tile's size in work, that's all there is to it, and the time taken is
+  proportional to the perimeter plus the lengths of the paths.
+
+  But many paths may join and share a long tail. So, once the work exceeds a fixed fraction
+  of the tile's size, the paths which remain are counted at each cell and their flow is held
+  at each junction until all of it has arrived. This visits each cell at most twice, but
+  needs a byte for each of the tile's cells. Either way, the time taken is at most
+  proportional to the tile's size.
+
+  Besides that byte per cell, the entries and the flow held at junctions need memory
+  proportional to the perimeter. This is negligible for most tiles, but not for very narrow
+  ones, in which nearly every cell is on the perimeter.
+
   @param[in]     flowdirs  The tile's flow directions
   @param[in,out] accum     Accumulation from summarize_accumulation()
   @param[in]     entering  This tile's flow from solve_accumulation()
 */
 template<class T>
 void finish_accumulation(const Array2D<T> &flowdirs, Array2D<double> &accum, const std::vector<double> &entering){
+  struct Entry {
+    uint32_t cell;
+    double flow;
+  };
+
   const TileSize size{flowdirs.width(), flowdirs.height()};
-  size.for_perimeter([&](int x, int y){
+  std::vector<Entry> entries;
+  size.for_perimeter([&](const int x, const int y){
     const auto flow = entering.at(size.index(x,y));
-    if(flow==0){
-      return;
-    }
-    while(flowdirs.in_grid(x,y) && !flowdirs.is_no_data(x,y)){
-      accum(x,y) += flow;
-      const int n = flowdirs(x,y);
-      if(n==NO_FLOW){
-        break;
-      }
-      x += d8x[n];
-      y += d8y[n];
+    if(flow!=0 && !flowdirs.is_no_data(x,y)){
+      entries.push_back({flowdirs.xy_to_i(x,y), flow});
     }
   });
+  if(entries.empty()){
+    return;
+  }
+
+  //Moves to the next cell downstream. Returns false if flow stops or leaves the tile.
+  const auto advance = [&](uint32_t &c){
+    const int n        = flowdirs(c);
+    const auto [x, y]  = flowdirs.i_to_xy(c);
+    const int nx       = x+d8x[n];
+    const int ny       = y+d8y[n];
+    if(n==NO_FLOW || !flowdirs.in_grid(nx,ny) || flowdirs.is_no_data(nx,ny)){
+      return false;
+    }
+    c = flowdirs.xy_to_i(nx,ny);
+    return true;
+  };
+
+  //Clearing `arrivals` and visiting cells twice costs more than this many steps
+  const int64_t max_steps = flowdirs.size()/32;
+  int64_t steps = 0;
+  size_t first  = 0; //First entry which hasn't been dealt with
+  for(;first<entries.size() && steps<=max_steps;first++){
+    auto c = entries[first].cell;
+    do {
+      accum(c) += entries[first].flow;
+      steps++;
+    } while(advance(c));
+  }
+  entries.erase(entries.begin(), entries.begin()+first);
+  if(entries.empty()){
+    return;
+  }
+
+  //Number of paths which arrive at each cell, whether from upstream or another tile. HELD
+  //is added if some of their flow is waiting there.
+  constexpr uint8_t HELD = 128;
+  Array2D<uint8_t> arrivals(flowdirs.width(), flowdirs.height(), 0);
+  for(const auto &entry: entries){
+    auto c = entry.cell;
+    while(arrivals(c)++==0 && advance(c)){}
+  }
+
+  std::unordered_map<uint32_t, double> held;
+  for(const auto &entry: entries){
+    auto c    = entry.cell;
+    auto flow = entry.flow;
+    do {
+      auto &arriving = arrivals(c);
+      arriving--;
+      if((arriving & ~HELD)!=0){ //Another path will take it from here
+        held[c]  += flow;
+        arriving |= HELD;
+        break;
+      }
+      if(arriving & HELD){
+        const auto waiting = held.find(c);
+        flow += waiting->second;
+        held.erase(waiting);
+      }
+      accum(c) += flow;
+    } while(advance(c));
+  }
 }
 
 }
