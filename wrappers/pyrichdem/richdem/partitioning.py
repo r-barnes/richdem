@@ -1,5 +1,6 @@
 """Direct D8 partitioning. The native kernels do not materialize graphs."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from numbers import Integral
@@ -95,7 +96,16 @@ def _root_index(root, shape):
         return int(value)
 
     rows, cols = shape
-    if isinstance(root, tuple) and len(root) == 2:
+    if isinstance(root, np.ma.MaskedArray):
+        raise TypeError("root must not be a masked array")
+    if isinstance(root, np.ndarray):
+        if root.ndim != 1:
+            raise ValueError("root array must be one-dimensional")
+    if (
+        isinstance(root, (Sequence, np.ndarray))
+        and not isinstance(root, (str, bytes))
+        and len(root) == 2
+    ):
         return index(root[0], rows) * cols + index(root[1], cols)
     return index(root, rows * cols)
 
@@ -206,9 +216,12 @@ def _entry_point(name, objective, doc):
         "acceptable, use float32 or round to integer units. "
         "partition_weights is a NumPy array in label order, with dtype uint64 "
         "or object for fractions and larger integers."
-        "\n\nSet root to a zero-based (row, col) or row-major flat index to "
+        "\n\nSet root to a zero-based (row, col) sequence, 1-D integer array, "
+        "or row-major flat index to "
         "partition only that cell and its upstream contributors. The root "
         "must be selected. NoData and excluded cells stop the traversal. "
+        "Only the root itself is checked for an invalid direction code. "
+        "Invalid codes elsewhere can silently disconnect upstream branches. "
         "With root=None the entire selected forest is partitioned."
         "\n\nSet return_labels=True to also allocate and return a label raster."
     )

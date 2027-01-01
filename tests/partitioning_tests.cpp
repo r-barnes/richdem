@@ -17,20 +17,20 @@ using RasterFunction = PartitionResult (*)(std::span<const uint8_t>, size_t, siz
     PartitionIndex, std::span<const T>, int, PartitionMask, PartitionMask, bool);
 
 template<class T>
-constexpr std::array<GraphFunction<T>, 6> tree_functions{
+constexpr std::array<GraphFunction<T>, 6> tree_functions{{
     min_max_tree_partition<T>, max_min_tree_partition<T>,
     min_max_abs_dev_tree_partition<T>, min_range_tree_partition<T>,
-    min_total_abs_dev_tree_partition<T>, min_sum_squared_dev_tree_partition<T>};
+    min_total_abs_dev_tree_partition<T>, min_sum_squared_dev_tree_partition<T>}};
 template<class T>
-constexpr std::array<GraphFunction<T>, 6> forest_functions{
+constexpr std::array<GraphFunction<T>, 6> forest_functions{{
     min_max_forest_partition<T>, max_min_forest_partition<T>,
     min_max_abs_dev_forest_partition<T>, min_range_forest_partition<T>,
-    min_total_abs_dev_forest_partition<T>, min_sum_squared_dev_forest_partition<T>};
+    min_total_abs_dev_forest_partition<T>, min_sum_squared_dev_forest_partition<T>}};
 template<class T>
-constexpr std::array<RasterFunction<T>, 6> raster_functions{
+constexpr std::array<RasterFunction<T>, 6> raster_functions{{
     min_max_partition_from_d8<T>, max_min_partition_from_d8<T>,
     min_max_abs_dev_partition_from_d8<T>, min_range_partition_from_d8<T>,
-    min_total_abs_dev_partition_from_d8<T>, min_sum_squared_dev_partition_from_d8<T>};
+    min_total_abs_dev_partition_from_d8<T>, min_sum_squared_dev_partition_from_d8<T>}};
 
 // The independent oracle enumerates cut sets and reconstructs connected
 // components from the remaining undirected edges. Small test weights
@@ -83,7 +83,7 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
         std::vector<PartitionEdge> edges;
         for (PartitionIndex v = 1; v < n; ++v) {
             if (!tree && rng() % 5 == 0) continue;
-            PartitionEdge edge{v, static_cast<PartitionIndex>(rng() % v)};
+            PartitionEdge edge{{v, static_cast<PartitionIndex>(rng() % v)}};
             if (rng() % 2) std::swap(edge[0], edge[1]);
             edges.push_back(edge);
         }
@@ -125,7 +125,7 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
                 unsigned bits = 0;
                 for (auto [u, v] : result.cut_edges) {
                     auto it = std::find_if(edges.begin(), edges.end(), [&](auto edge) {
-                        return edge == PartitionEdge{u, v} || edge == PartitionEdge{v, u};
+                        return edge == PartitionEdge{{u, v}} || edge == PartitionEdge{{v, u}};
                     });
                     REQUIRE(it != edges.end());
                     bits |= 1u << (it - edges.begin());
@@ -154,7 +154,7 @@ TEST_CASE("Partitioning: C++ forest against exhaustive oracle") {
 TEST_CASE("Partitioning: C++ analytical trees and validation") {
     constexpr PartitionIndex n = 2000;
     std::vector<PartitionEdge> star;
-    for (PartitionIndex v = 1; v < n; ++v) star.push_back({0, v});
+    for (PartitionIndex v = 1; v < n; ++v) star.push_back({{0, v}});
     for (int o = 0; o < 6; ++o) {
         auto cuts = tree_functions<PartitionWeight>[o](n, star, 5, {}, {}, {}, false);
         CHECK(cuts.labels.empty());
@@ -165,11 +165,11 @@ TEST_CASE("Partitioning: C++ analytical trees and validation") {
         std::sort(result.partition_weights.begin(), result.partition_weights.end());
         CHECK(result.partition_weights == std::vector<PartitionWeight>{1, 1, 1, 1, n - 4});
     }
-    std::vector<PartitionEdge> cycle{{0, 1}, {1, 2}, {2, 0}};
+    std::vector<PartitionEdge> cycle{{{0, 1}}, {{1, 2}}, {{2, 0}}};
     CHECK_THROWS_AS(min_max_forest_partition(4, cycle, 2), std::invalid_argument);
-    std::vector<PartitionEdge> repeated{{0, 1}, {1, 0}};
+    std::vector<PartitionEdge> repeated{{{0, 1}}, {{1, 0}}};
     CHECK_THROWS_AS(min_max_forest_partition(3, repeated, 2), std::invalid_argument);
-    std::vector<PartitionEdge> path{{0, 1}, {1, 2}, {2, 3}};
+    std::vector<PartitionEdge> path{{{0, 1}}, {{1, 2}}, {{2, 3}}};
     std::vector<PartitionIndex> exclude{1};
     CHECK_THROWS_AS(min_max_tree_partition(4, path, 2, {},
         PartitionMask(std::span<const PartitionIndex>(exclude), true)), std::invalid_argument);
@@ -198,7 +198,7 @@ TEST_CASE("Partitioning: C++ D8 cut-only results") {
 
 TEST_CASE("Partitioning: named defaults and exact large objective") {
     const std::vector<uint8_t> dirs{5, 0};
-    const std::vector<PartitionEdge> edges{{0, 1}};
+    const std::vector<PartitionEdge> edges{{{0, 1}}};
 #define CHECK_DEFAULTS(name) \
     CHECK(name##_partition_from_d8(dirs, 1, 2, 2).labels.empty()); \
     CHECK(name##_tree_partition(2, edges, 2).labels.empty()); \
@@ -281,8 +281,8 @@ TEST_CASE("Partitioning: D8 streaming uses the live subtree count") {
 TEST_CASE("Partitioning: streaming D8 cuts match indexed optima in all directions") {
     // All eight neighbors drain to the center. An explicit all-true
     // divider mask forces the indexed implementation on the same tree.
-    const std::array<uint8_t, 9> dirs{6, 7, 8, 5, 0, 1, 4, 3, 2};
-    const std::array<bool, 9> all{true, true, true, true, true, true, true, true, true};
+    const std::array<uint8_t, 9> dirs{{6, 7, 8, 5, 0, 1, 4, 3, 2}};
+    const std::array<bool, 9> all{{true, true, true, true, true, true, true, true, true}};
     std::mt19937 rng(512);
     for (int trial = 0; trial < 50; ++trial) {
         std::array<PartitionWeight, 9> weights;
@@ -308,7 +308,7 @@ TEST_CASE("Partitioning: streaming D8 cuts match indexed optima in all direction
 
 TEST_CASE("Partitioning: borrowed directions and off-grid outlets") {
     using namespace partition_detail;
-    const std::array<uint8_t, 4> path{5, 5, 5, 0};
+    const std::array<uint8_t, 4> path{{5, 5, 5, 0}};
     Topology raw(path, 1, 4, -1, {}, {}, nullptr, true);
     CHECK(raw.flow.empty());
     CHECK(raw.downstream(2) == 3);
@@ -316,11 +316,11 @@ TEST_CASE("Partitioning: borrowed directions and off-grid outlets") {
 
     // An off-grid link requires normalization. Subsequent directions
     // must still be validated, including the internal missing-data code.
-    const std::array<uint8_t, 4> split{1, 1, 5, 0};
+    const std::array<uint8_t, 4> split{{1, 1, 5, 0}};
     auto result = min_max_partition_from_d8(split, 1, 4, 3);
     CHECK(result.objective_value.whole_lo == 2);
     CHECK(split[0] == 1);
-    const std::array<uint8_t, 3> invalid{1, 255, 0};
+    const std::array<uint8_t, 3> invalid{{1, 255, 0}};
     CHECK_THROWS_AS(min_max_partition_from_d8(invalid, 1, 3, 2), std::invalid_argument);
 }
 
@@ -328,8 +328,8 @@ TEST_CASE("Partitioning: three-part absolute deviation reaches its lower bound")
     using namespace partition_detail;
     // With three signed deviations summing to zero, one sign occurs at
     // most once. The positive sum equals the largest absolute deviation.
-    const std::array<uint8_t, 5> path{5, 5, 5, 5, 0};
-    const std::array<Weight, 5> weights{1, 7, 3, 1, 2};
+    const std::array<uint8_t, 5> path{{5, 5, 5, 5, 0}};
+    const std::array<Weight, 5> weights{{1, 7, 3, 1, 2}};
     auto result = min_total_abs_dev_partition_from_d8<Weight>(path, 1, 5, 3, weights);
     // Parts 8, 3 and 3 have absolute deviations summing to 20/3.
     CHECK(result.objective_value.whole_lo == 6);
@@ -338,9 +338,9 @@ TEST_CASE("Partitioning: three-part absolute deviation reaches its lower bound")
 }
 
 TEST_CASE("Partitioning: uniform chains balance counts and respect dividers") {
-    const std::array<uint8_t, 10> dirs{5,5,5,5,5,5,5,5,5,0};
-    const std::array<double, 10> weights{1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5};
-    const std::array<PartitionIndex, 2> allowed{1, 7};
+    const std::array<uint8_t, 10> dirs{{5,5,5,5,5,5,5,5,5,0}};
+    const std::array<double, 10> weights{{1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5,1.5}};
+    const std::array<PartitionIndex, 2> allowed{{1, 7}};
     for (int code = 2; code < 6; ++code) {
         auto solve = raster_functions<double>[code];
         auto a = solve(dirs, 1, dirs.size(), 3, weights, -1, {}, {}, true);
@@ -356,9 +356,9 @@ TEST_CASE("Partitioning: uniform chains balance counts and respect dividers") {
 TEST_CASE("Partitioning: one split or one merge with forced groups") {
     // The two trees have equal total mass. Eligible dividers leave
     // six groups of masses 1, 7, 4 and 3, 3, 6.
-    const std::array<uint8_t, 8> dirs{5,5,5,0,5,5,5,0};
-    const std::array<PartitionWeight, 8> weights{1,2,5,4,3,3,1,5};
-    const std::array<PartitionIndex, 4> allowed{1, 3, 5, 6};
+    const std::array<uint8_t, 8> dirs{{5,5,5,0,5,5,5,0}};
+    const std::array<PartitionWeight, 8> weights{{1,2,5,4,3,3,1,5}};
+    const std::array<PartitionIndex, 4> allowed{{1, 3, 5, 6}};
     for (int code = 2; code < 6; ++code) {
         for (PartitionIndex q : {3u, 5u}) {
             auto result = raster_functions<PartitionWeight>[code](
@@ -389,7 +389,7 @@ TEST_CASE("Partitioning: interacting merges on a weighted star") {
     std::vector<PartitionEdge> edges;
     std::vector<int64_t> weights{1};
     for (PartitionIndex v = 1; v < 32; ++v) {
-        edges.push_back({v, 0});
+        edges.push_back({{v, 0}});
         weights.push_back(v + 1);
     }
     // All eight merges share the center. Swapping an attached leaf
@@ -425,25 +425,25 @@ TEST_CASE("Partitioning: a component price can certify intermediate tied counts"
 
 TEST_CASE("Partitioning: scale the full integral sum before testing overflow") {
     using namespace partition_detail;
-    const std::array<uint8_t, 3> dirs{5, 5, 0};
+    const std::array<uint8_t, 3> dirs{{5, 5, 0}};
     Topology g(dirs, 1, 3, -1, {}, {});
     const Weight high = Weight(1) << 63;
-    const std::array<Weight, 3> powers{high, high, high};
+    const std::array<Weight, 3> powers{{high, high, high}};
     Weights w(g, std::span<const Weight>(powers));
     CHECK(w.exponent == 63);
     CHECK(w.total == 3);
     CHECK(w.largest == 1);
-    const std::array<Weight, 3> carry{high, high, 2};
+    const std::array<Weight, 3> carry{{high, high, 2}};
     Weights shifted(g, std::span<const Weight>(carry));
     CHECK(shifted.exponent == 1);
     CHECK(shifted.total == high + 1);
     CHECK(shifted.largest == high / 2);
-    const std::array<Weight, 3> overflow{high, high, 1};
+    const std::array<Weight, 3> overflow{{high, high, 1}};
     CHECK_THROWS_AS(Weights(g, std::span<const Weight>(overflow)), std::overflow_error);
 }
 
 TEST_CASE("Partitioning: interior D8 root retains original flat IDs") {
-    const std::array<uint8_t, 6> dirs{5, 5, 0, 4, 3, 0};
+    const std::array<uint8_t, 6> dirs{{5, 5, 0, 4, 3, 0}};
     // Cells 0, 3 and 4 drain into 1. Cell 2 is downstream.
     auto result = min_max_partition_from_d8(
         dirs, 2, 3, 1, {}, -1, {}, {}, true, 1);

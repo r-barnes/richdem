@@ -11,7 +11,7 @@ using namespace richdem;
 
 template <class T>
 int perform_algorithm(std::string outputfile, std::vector<std::string> values, std::string analysis, Raster<T> raster) {
-  auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  auto gt = raster.meta.geotransform.value_or(std::array<double, 6>{{0, 1, 0, 0, 0, -1}});
 
   for (size_t i = 0; i < gt.size(); i++) {
     if (values.at(i) != "x") {

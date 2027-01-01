@@ -29,7 +29,7 @@ class ManagedVector {
     // & operator is defined similar to <<.  Likewise, when the class Archive
     // is a type of input archive the & operator is defined similar to >>.
     template<class Archive>
-    void save(Archive & ar, const unsigned int version) const {
+    void save(Archive & ar, const unsigned int /*version*/) const {
       ar & _size;
       for(size_t i=0;i<_size;i++){
         ar & _data[i];
@@ -37,7 +37,7 @@ class ManagedVector {
     }
 
     template<class Archive>
-    void load(Archive & ar, const unsigned int version){
+    void load(Archive & ar, const unsigned int /*version*/){
       ar & _size;
       _owned = true;
       _data.reset(new T[_size]);

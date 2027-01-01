@@ -137,7 +137,7 @@ struct RegionDistances {
 namespace boundary_distances_detail {
 
 struct Rectangle {
-  int min_x, min_y, max_x, max_y;
+  int64_t min_x, min_y, max_x, max_y;
 };
 
 ///Distances for a region which is a rectangle, so there's nothing to walk around
@@ -281,8 +281,8 @@ class OuterFaceSweep {
   }
 
   Vertex cell(const int x, const int y) const { return (y+1)*stride+(x+1); }
-  int x_of(const Vertex v) const { return v%stride-1; }
-  int y_of(const Vertex v) const { return v/stride-1; }
+  int64_t x_of(const Vertex v) const { return v%stride-1; }
+  int64_t y_of(const Vertex v) const { return v/stride-1; }
 
   ///Join the faces of a region using the edges which aren't in the tree of shortest paths.
   ///`start` has the outer face to its right.

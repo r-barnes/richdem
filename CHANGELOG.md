@@ -46,7 +46,7 @@ Results which differ from those of previous versions:
 * `rd_no_data.exe` rejects values which the cells can't hold. Previously, it altered them: 300
   became 44 for 8-bit cells. `rd_hist.exe` and `rd_raster_display.exe` print 8-bit integers,
   fractions, and NaN properly. `rd_compare.exe` compares different types by value.
-* Rho8 and Rho4 take a seed and don't depend on the number of threads.
+* Rho8 and Rho4 take a seed, which is 0 by default, and don't depend on the number of threads.
 
 C++:
 
@@ -107,6 +107,13 @@ C++:
 * `Array2D` no longer holds filenames, projections, geotransforms, or other
   metadata. Use `Raster`, `read_raster`, and `write_raster` from
   `richdem/io/raster.hpp` instead.
+* The dimensions of `Array2D`, `RasterFileInfo`, `RasterWindow`, and `TileSize` are `int64_t`.
+  Making an `Array2D` whose dimensions are negative or too large throws
+  `std::invalid_argument`. Previously, this was only checked in debug builds.
+* `richdem/common/random.hpp` is gone, along with `seed_rand()`, `uniform_rand_int()`, and the
+  like. The first thread ignored its seed. Use `<random>` instead.
+* `Array2D::xy_t` and `Array2D::i_t` are gone. Use `int64_t` for coordinates and `uint32_t`
+  for the addresses of cells.
 * NoData is optional and can be NaN.
 * Functions which depend on the size of a cell take a `CellSize`.
 * Each flow metric has one name. `FM_OCallaghan`, `FM_FairfieldLeymarie`, `FM_Tarboton`,

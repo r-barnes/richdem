@@ -868,7 +868,7 @@ PartitionResult partition(const Topology& g, Index q, PartitionObjective objecti
     result.objective_value = result.lower_bound = result.upper_bound =
         objective_value(result.partition_weights, code, result.weight_exponent);
     result.cut_edges.reserve(candidate.cuts.size());
-    for (Index v : candidate.cuts) result.cut_edges.push_back({v, g.downstream(v)});
+    for (Index v : candidate.cuts) result.cut_edges.push_back({{v, g.downstream(v)}});
     if (labels) {
         result.labels.assign(g.n, -1);
         visit_parts(g, candidate.cuts, [&](Index v, Index part) {

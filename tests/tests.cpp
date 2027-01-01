@@ -55,7 +55,7 @@ TEST_CASE("Reading part of a raster"){
     grid(i) = i;
   grid.set_no_data(3);
   RasterMetadata meta;
-  meta.geotransform = {100, 2, 0.5, 900, 0.25, -3};
+  meta.geotransform = std::array<double,6>{{100, 2, 0.5, 900, 0.25, -3}};
   write_raster(name, grid, meta, "test");
 
   const auto part = read_raster<int16_t>(name, RasterWindow{2, 1, 4, 3});
@@ -65,7 +65,7 @@ TEST_CASE("Reading part of a raster"){
   for(int y=0;y<3;y++)
   for(int x=0;x<4;x++)
     CHECK(part.grid(x,y)==grid(x+2,y+1));
-  CHECK(*part.meta.geotransform==std::array<double,6>{104.5, 2, 0.5, 897.5, 0.25, -3});
+  CHECK(*part.meta.geotransform==std::array<double,6>{{104.5, 2, 0.5, 897.5, 0.25, -3}});
 
   CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{4, 0, 4, 1}));
   CHECK_THROWS(read_raster<int16_t>(name, RasterWindow{0, 5, 1, 1}));
@@ -79,7 +79,7 @@ TEST_CASE("Metadata passes from input rasters to output rasters"){
 
   //A rotated geotransform for which the cells are 5x10
   RasterMetadata meta;
-  meta.geotransform = {{100,3,-8,200,4,6}};
+  meta.geotransform = std::array<double,6>{{100,3,-8,200,4,6}};
   meta.tags         = {{"SOURCE","survey=7"}};
   {
     OGRSpatialReference srs;
@@ -285,17 +285,14 @@ TEST_CASE( "Array2D works" ) {
       14 15 16 17 18 19 20
     */
 
-    {
-      const auto [x, y] = arr.i_to_xy(0);
-      REQUIRE( x==0 );
-      REQUIRE( y==0 );
-    }
+    //When using OpenMP, Clang 18 can't compile checks of structured bindings
+    const auto first = arr.i_to_xy(0);
+    REQUIRE( first.first ==0 );
+    REQUIRE( first.second==0 );
 
-    {
-      const auto [x,y] = arr.i_to_xy(arr.size()-1);
-      REQUIRE( x==arr.width()-1  );
-      REQUIRE( y==arr.height()-1 );
-    }
+    const auto last = arr.i_to_xy(arr.size()-1);
+    REQUIRE( last.first ==arr.width()-1  );
+    REQUIRE( last.second==arr.height()-1 );
 
     REQUIRE( arr.xy_to_i(2,1)==9  );
     REQUIRE( arr.xy_to_i(6,2)==20 );
@@ -321,6 +318,57 @@ TEST_CASE( "Array2D works" ) {
     REQUIRE( arr(2,2)==4 );
     REQUIRE( arr(0,0)==4 );
             }
+
+  SUBCASE("Neighbours by displacement"){
+    const Array2D<int> arr(3, 2);
+    constexpr auto lowest  = std::numeric_limits<int64_t>::lowest();
+    constexpr auto highest = std::numeric_limits<int64_t>::max();
+    for(int y=0;y<2;y++)
+    for(int x=0;x<3;x++){
+      const auto i = arr.xy_to_i(x,y);
+      for(int dy=-3;dy<=3;dy++)
+      for(int dx=-4;dx<=4;dx++)
+        CHECK(arr.n_to_i(i,dx,dy)==(arr.in_grid(x+dx,y+dy) ? arr.xy_to_i(x+dx,y+dy) : arr.NO_I));
+      for(const auto far: {lowest, highest}){
+        CHECK(arr.n_to_i(i,far,0)==arr.NO_I);
+        CHECK(arr.n_to_i(i,0,far)==arr.NO_I);
+      }
+    }
+  }
+
+  SUBCASE("Invalid dimensions"){
+    const int64_t too_wide = int64_t{1}<<31;
+    //Would be 1 if truncated to 32 bits
+    const int64_t wraps    = (int64_t{1}<<32)+1;
+
+    CHECK_THROWS_AS(Array2D<uint8_t>(-1, 5),          std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(5, -1),          std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(-5, -5),         std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(too_wide, 1),    std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(1, too_wide),    std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(wraps, 1),       std::invalid_argument);
+    //Each dimension is fine, but there would be more cells than addresses
+    CHECK_THROWS_AS(Array2D<uint8_t>(65536, 65536),   std::invalid_argument);
+
+    uint8_t cell = 3;
+    CHECK_THROWS_AS(Array2D<uint8_t>(&cell, 0, 1),     std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(&cell, 1, -1),    std::invalid_argument);
+    CHECK_THROWS_AS(Array2D<uint8_t>(&cell, wraps, 1), std::invalid_argument);
+
+    //Failures leave the raster as it was
+    Array2D<int> arr = {{1,2},{3,4}};
+    CHECK_THROWS_AS(arr.resize(-1, 2),        std::invalid_argument);
+    CHECK_THROWS_AS(arr.expand(-1, 2, 0),     std::invalid_argument);
+    CHECK_THROWS_AS(arr.expand(wraps, 2, 0),  std::invalid_argument);
+    CHECK_THROWS(arr.expand(1, 2, 0));
+    CHECK(arr==Array2D<int>{{1,2},{3,4}});
+
+    arr.expand(3, 3, 9);
+    CHECK(arr==Array2D<int>{{1,2,9},{3,4,9},{9,9,9}});
+
+    //Empty rasters are allowed
+    CHECK(Array2D<int>(0, 0).size()==0);
+  }
 
   SUBCASE("Copy test"){
     Array2D<float> arr0(3,5,4);

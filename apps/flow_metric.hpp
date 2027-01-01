@@ -1,6 +1,5 @@
 #pragma once
 
-#include <richdem/common/random.hpp>
 #include <richdem/interface.hpp>
 #include <richdem/ui/cli_options.hpp>
 
@@ -25,7 +24,7 @@ inline CLI::Option* add_flow_metric(CLI::App& app, FlowMetric& metric, const std
                           ->check(CLI::IsMember({"D8", "D4", "Rho8", "Rho4", "Dinf", "Quinn", "Holmgren", "Freeman"}));
   app.add_option(
       "-e,--exponent", metric.exponent, "Required by Holmgren (suggested: 4-6) and Freeman (suggested: 1.1)");
-  app.add_option("-s,--seed", metric.seed, "Used by Rho8 and Rho4. Random if it isn't given");
+  app.add_option("-s,--seed", metric.seed, "Used by Rho8 and Rho4. 0 if it isn't given");
 
   app.callback([&metric]() {
     const auto& method       = metric.method;
@@ -49,7 +48,7 @@ template <class T>
 std::vector<float> flow_proportions(const FlowMetric& metric, const richdem::Array2D<T>& dem) {
   const auto nd       = no_data(dem);
   const auto exponent = metric.exponent.value_or(0);
-  const auto seed     = metric.seed ? *metric.seed : richdem::uniform_bits<uint64_t>();
+  const auto seed     = metric.seed.value_or(0);
 
   std::vector<float> props(9 * static_cast<size_t>(dem.size()));
 

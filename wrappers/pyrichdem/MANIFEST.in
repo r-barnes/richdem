@@ -2,5 +2,6 @@
 recursive-include lib/richdem/include/richdem *.hpp
 recursive-include lib/richdem/include/cereal *
 recursive-include lib/richdem/src *.cpp *.h
+include lib/richdem/warnings.txt
 
 recursive-include tests *.py

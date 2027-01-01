@@ -104,7 +104,7 @@ Candidate BasicSolver<Mass>::single_merge(int objective) {
         if (group(v) == v && p != root) residual[group(p)] -= residual[v];
     }
     // At most two of the three lightest groups can be endpoints.
-    std::array<Index, 3> light{root, root, root};
+    std::array<Index, 3> light{{root, root, root}};
     Weight largest = 0;
     if (objective < 4) for (Index v : g.order) {
         g.poll();

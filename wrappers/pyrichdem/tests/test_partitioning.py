@@ -1148,3 +1148,28 @@ def test_root_validation_and_unrelated_cycles():
     for root in (-1, 5, 4, True, 2.0, (1, 0), (0, 5), (0, -1), (0,), (False, 1)):
         with pytest.raises(ValueError, match="root"):
             func(dirs, 1, root=root, nodata=255)
+
+
+def test_root_coordinate_sequences():
+    func = raster_function("min_max")
+    dirs = np.array([[5, 5, 0]], dtype=np.uint8)
+    for root in ([0, 2], np.argwhere(dirs == 0)[0], range(2)):
+        result = func(dirs, 1, root=root)
+        assert result.partition_weights.tolist() == [int(root[1]) + 1]
+    for root in ([True, 2], [0], [0, 3], np.array(1), np.array([[0, 2]]),
+                 np.array([0.0, 2.0]), "02", bytes([0, 2])):
+        with pytest.raises(ValueError, match="root"):
+            func(dirs, 1, root=root)
+    with pytest.raises(TypeError, match="root"):
+        func(dirs, 1, root=np.ma.array([0, 2], mask=[False, True]))
+
+
+def test_root_limits_direction_validation():
+    func = raster_function("min_max")
+    dirs = np.array([[5, 77, 5, 0]], dtype=np.uint8)
+    for root in (None, 1):
+        with pytest.raises(ValueError, match="invalid D8 direction"):
+            func(dirs, 1, root=root)
+    result = func(dirs, 1, root=3, return_labels=True)
+    assert result.partition_weights.tolist() == [2]
+    assert result.labels.tolist() == [[-1, -1, 1, 1]]

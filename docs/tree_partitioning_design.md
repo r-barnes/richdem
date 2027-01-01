@@ -113,13 +113,20 @@ result = rd.min_range_partition_from_d8(
 )
 ```
 
-Give a zero-based (row, column) pair or a row-major flat index. The cell
+Give a zero-based (row, column) sequence or 1-D integer array, or a
+row-major flat index. The cell
 must be in bounds, selected and valid. It becomes the outlet even if it
 normally drains farther downstream. The walk follows incoming D8 links
 and stops at NoData and excluded cells. Divider masks restrict cuts only.
 Weights and part counts apply to this upstream tree, including the root.
 Cut indices retain their original raster coordinates and labels outside
 the tree are -1. Omitting `root` selects the whole eligible forest.
+
+With a root, only the root itself is checked for an invalid direction code.
+An invalid direction elsewhere cannot point to the current cell, so the
+walk silently omits that cell and any contributors behind it. For example,
+with directions `[[5, 77, 5, 0]]` and `root=3`, only cells 2 and 3 are
+included. Without a root, code 77 raises an error.
 
 The rooted traversal examines the eight neighbors of each reached cell.
 Direction conversion, masks and some work arrays can still require

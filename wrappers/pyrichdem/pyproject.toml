@@ -29,7 +29,7 @@ classifiers = [
 cli = ["rasterio"]
 graph = ["networkx"]
 plot = ["matplotlib"]
-test = ["pytest", "rasterio", "matplotlib"]
+test = ["pytest", "networkx", "rasterio", "matplotlib"]
 
 [project.scripts]
 rd_fill_depressions = "richdem.cli:fill_depressions"

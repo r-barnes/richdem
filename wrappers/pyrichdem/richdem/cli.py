@@ -258,7 +258,7 @@ def _add_metric(parser: argparse.ArgumentParser, required: bool, description: st
         help="Required by Holmgren (suggested: 4-6) and Freeman (suggested: 1.1)",
     )
     parser.add_argument(
-        "-s", "--seed", type=_count, help="Used by Rho8 and Rho4. Random if it isn't given"
+        "-s", "--seed", type=_count, help="Used by Rho8 and Rho4. 0 if it isn't given"
     )
 
 

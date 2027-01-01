@@ -59,7 +59,7 @@ namespace richdem {
        to each cell to form a gradient away from higher terrain; cells not in a
        flat will have a value of 0.
 */
-static void build_away_gradient(
+inline void build_away_gradient(
   const Array2D<int8_t>    &flats,
   Array2D<int32_t>         &flat_mask,
   std::deque<GridCell>     &high_edges,
@@ -150,7 +150,7 @@ static void build_away_gradient(
        terrain with the gradient towards lower terrain; cells not in a flat
        have a value of 0.
 */
-static void build_towards_combined_gradient(
+inline void build_towards_combined_gradient(
   Array2D<int8_t>        &flats,
   Array2D<int32_t>       &flat_mask,
   std::deque<GridCell>   &low_edges,

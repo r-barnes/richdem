@@ -16,7 +16,7 @@ int perform_algorithm(std::string outputname, std::string analysis, Raster<T> ra
   auto& elevations = raster.grid;
 
   // Orientate the raster so that x increases to the east and y to the south
-  const auto gt    = raster.meta.geotransform.value_or(std::array<double, 6>{0, 1, 0, 0, 0, -1});
+  const auto gt    = raster.meta.geotransform.value_or(std::array<double, 6>{{0, 1, 0, 0, 0, -1}});
   const bool flipH = gt[1] < 0;
   const bool flipV = gt[5] > 0;
 

@@ -178,3 +178,15 @@ def test_compare(monkeypatch, tmp_path, dem, capsys):
     with pytest.raises(SystemExit) as different:
         run(monkeypatch, cli.compare, dem[0], tmp_path / "a.tif")
     assert different.value.code == 1
+
+
+def test_seed(monkeypatch, tmp_path, dem):
+    def flow(*args):
+        out = tmp_path / "out.tif"
+        run(monkeypatch, cli.flow_accumulation, dem[0], out, "-m", "Rho8", *args)
+        with rasterio.open(out) as src:
+            return src.read(1)
+
+    np.testing.assert_array_equal(flow("-s", 5), flow("-s", 5))
+    assert np.any(flow("-s", 5) != flow("-s", 6))
+    np.testing.assert_array_equal(flow(), flow("-s", 0))
